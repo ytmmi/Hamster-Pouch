@@ -366,6 +366,19 @@ function SettingRow({
   onReset: (decl: SettingDecl) => void;
 }): JSX.Element {
   const value = raw === undefined ? decl.default : decodeSettingValue(decl, raw);
+  /**
+   * 值是否**偏离声明缺省**（决定要不要给「恢复默认」）。
+   *
+   * 比较口径必须收口在这一处，否则数字会假阳性：`numberInput` / `slider` 落库是字符串
+   * （`encodeSettingValue` 的 `String(value)`），声明缺省是数字（如 `default: 100`），
+   * 直接 `raw !== decl.default` 会得到 `"100" !== 100` = 恒真。因此统一走
+   * `encodeSettingValue(decl.default)`——它与写入路径是同一个序列化函数，两边编码天然一致；
+   * `raw === undefined`（从未写过）直接视为未改动。
+   */
+  const changedFromDefault =
+    raw !== undefined &&
+    decl.default !== undefined &&
+    raw !== encodeSettingValue(decl.default);
   // 声明了 `requires_capability` 的设置项在**无法确认授权**时按"未授权"置灰并说明
   // （`docs/spec/settings-standard.md` 第 8 节软告警 1）：本版能力授权通道尚未接线，
   // 因此该字段一旦声明即置灰，而不是静默当作已授权。
@@ -452,13 +465,23 @@ function SettingRow({
           </span>
         )}
       </div>
-      <div className="settings-row-control">
-        {control()}
-        {raw !== undefined && (
-          <button className="menu-item small" onClick={() => onReset(decl)}>
+      {/*
+        值区：控制件在右、「恢复默认」在控制件**左边**（2026-11-24 用户口径，原先在右边）。
+        只在该项的值与声明缺省**不同**时才给这个按钮——从未改过的项上它是必然无效果的空操作
+        （与图书封面的「恢复默认」同一取舍）。容器里两项的直接顺序就是视觉顺序：
+        DOM 在前 = 左边，因此按钮写在控制件之前，不靠 `order` / `row-reverse` 之类的魔法。
+      */}
+      <div className="settings-row-value">
+        {changedFromDefault && (
+          <button
+            className="menu-item small settings-reset"
+            onClick={() => onReset(decl)}
+            title={t("settings.reset")}
+          >
             {t("settings.reset")}
           </button>
         )}
+        <div className="settings-row-control">{control()}</div>
       </div>
     </div>
   );

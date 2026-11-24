@@ -78,6 +78,12 @@
    - **z 序只是第一道**：宿主在浮层打开时给工作区加 **`inert`**（`AppUiApp.tsx` 的 `.app-workspace`），让命中测试与键盘焦点**根本到不了下层**。两者互为兜底——只靠 z-index，任何新增浮动层或主题改动 `--dv-overlay-z-index` 都可能再次翻转；只靠 `inert`，则视觉上仍可能被浮层压在下面。
    - 浮层根节点声明 `role="dialog"` + **`aria-modal="true"`**（与 `.task-overlay` 的浮窗 / 确认框一致）。
    - **判据进 `pnpm check:settings`**（第 9 节第 8.6 组）：断言的是**数量关系**（设置层 > dockview 最高交互层、设置层 < 右键菜单/浮窗），不是某个魔数——改 `OVERLAY_Z_BASE`、叠放高度域或设置层高，只要关系被破坏就红。
+8. **设置行的取值区：标签在左，取值在右；取值区内部「恢复默认」在控制件左边**（2026-11-24 用户口径，D243）：
+   - 一行设置项的次序固定为**标签 → 取值**；取值区内部的次序是**「恢复默认」→ 控制件**（按钮在控制件的**左边**，此前在右边）。
+   - 次序**只由 DOM 顺序**表达（按钮写在控制件之前），容器用 `justify-content: flex-end` 让整组贴行尾；**不许**用 `row-reverse` / `order` 之类的反向技巧——源码里读到的顺序必须等于用户看到的顺序，否则"改一行样式就把操作挪走"永远不会被复核者发现。
+   - 「恢复默认」**只在该项的值与声明缺省不同时**出现：值从未写过、或写回的就是缺省值时，它是一个必然无效果的空操作（与图书封面的「恢复默认」同一取舍）。判定统一用 `encodeSettingValue(decl.default)` 比较——`numberInput` / `slider` 落库是字符串而声明缺省是数字，直接比标量会得到 `"100" !== 100` 恒真。
+   - 按钮是**次级操作**：`.settings-reset` 用弱化的前景色、不换行，不与控制件抢注意力。
+   - **判据进 `pnpm check:settings-ui`**（第 9 节）：断言值区容器贴行尾且不含反向技巧、按钮的 DOM 位置在控制件之前、按钮带 `.settings-reset`、渲染条件是 `changedFromDefault` 且比较走 `encodeSettingValue`。与第 9 节末条同口径，锚的是**源码结构**而非浏览器实测：这条口径的两个失败模式（顺序反了、按钮恒显示）都是结构层面的，改一处就红。
 
 ## 3. 大类
 
@@ -275,6 +281,7 @@
   9. **（2026-11 新增，D141）层级与指针隔离**（第 2 节规则 7）：从源码读出 dockview 侧的最高交互层（`OVERLAY_Z_BASE` + `OVERLAY_HEIGHT_MAX` + 100）与 `.settings-overlay` / `.context-menu` / `.task-overlay` 的 z-index，断言**设置层严格高于前者、严格低于后两者**；再断言 `.app-workspace` 绑定 `inert={settingsOpen}`、浮层根节点带 `aria-modal="true"`，以及源码注释里**不再残留「设置浮层 60」**的旧口径（口径必须与实现一致）。
 - **`node tools/settings-overlay-hittest-verify.mjs`**（**（2026-11 新增，D141）真机命中验证**）：上一项门禁只读**源码文本**、比较两个数字大小，证明不了"浏览器真的把点击判给了设置界面"（`calc()` 变量、主题根上的 `--dv-overlay-z-index`、`pointer-events` 的继承都可能让纸面推导在真实渲染里不成立——缺陷 0027 就是同类教训）。本验证器用无头 Edge 加载仓库**真实的** `styles.css` + dockview 的 `dockview.css`，拼与实现**同构**的 DOM，让 `document.elementFromPoint()`（**命中测试本身**）回答"这个点归谁"，跑三个夹具：`fixed`（z-index 1150 + 无 `inert`，中心点必须归 `.settings-overlay`）、`regress`（把设置层按回修复前的 60，中心点必须被浮动浮层抢走 = 本条缺陷的**回退即红对照**）、`inert`（层叠仍是旧的 60 但工作区带 `inert`，命中也**不得**进入 `.app-workspace`——证明两道防线各自独立有效）。实测 **6/6 通过**（2026-11-06）。
 
+- **`pnpm check:settings-ui`**（2026-11-24 新增，D243）：设置行的排版口径（第 2 节规则 8）——值区容器 `justify-content: flex-end` 且不含 `row-reverse` / `order`；「恢复默认」按钮的 DOM 位置在控制件之前、带 `.settings-reset`、且不再渲染在控制件内部；渲染条件是 `changedFromDefault`、偏离判定与写入路径共用 `encodeSettingValue`。变异实测三处各 8/9 并点名（把按钮挪到控制件之后 / 条件退回"写过值就给" / CSS 加 `row-reverse`）。
 - **`cargo test -p hp-core`**：设置声明的硬错误清单、`kind` 输入类白名单、插件键前缀强制、同名 id 冲突拒绝；**（2026-09 新增）** 校验镜像的落库键/`kind`/`scope`、值校验分级、`select` 必须有可选项、以及"仅 `repo` 项拼 `repoId`"（`crates/hp-core/src/setting_registry.rs` 的 4 个用例）。
 - **回归**：现有三项设置（`ui.theme` / `ui.language` / `layout.syncBlueprint`）必须能在新界面里找到并读写（**零行为变化**）。
 - **（2026-09 补记）显示格式类宿主设置的"行为"由 `pnpm check:panels` 的元数据面板段断言**：体积两制（1024 / 1000）且按体积自适应、日期三格式 ± 时间开关、时长/码率/帧率、ffprobe / EXIF 解析夹具，以及"面板真的消费它并按媒体类型自适应渲染"。分工：`check:settings` 管**声明合法与镜像不漂移**，该段管**显示正确**。

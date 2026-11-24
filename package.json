@@ -39,6 +39,7 @@
     "check:control-facts": "cargo run -q -p hp-core --bin dump-control-facts && git diff --exit-code -- packages/config/src/controlFacts.generated.ts",
     "check:panels": "node --no-warnings --import ./tools/blueprint-check-register.mjs tools/check-panels.mjs",
     "check:settings": "node --no-warnings --import ./tools/blueprint-check-register.mjs tools/check-settings.mjs",
+    "check:settings-ui": "node tools/check-settings-ui.mjs",
     "gen:setting-facts": "node --no-warnings --import ./tools/blueprint-check-register.mjs tools/gen-setting-facts.mjs",
     "check:setting-facts": "node --no-warnings --import ./tools/blueprint-check-register.mjs tools/gen-setting-facts.mjs --check",
     "gen:panel-facts": "node --no-warnings --import ./tools/blueprint-check-register.mjs tools/gen-panel-facts.mjs",

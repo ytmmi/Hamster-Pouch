@@ -5359,10 +5359,26 @@ button.danger {
   flex-direction: column;
 }
 
+.settings-row-value {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .settings-row-control {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+/*
+ * 「恢复默认」= 控制件**左边**的次级操作（2026-11-24 用户口径：原先在右边）。
+ * 它比取值更次要：弱化一档前景色、不抢焦点，且只在真的偏离缺省时出现。
+ */
+.settings-reset {
+  color: var(--fg-dim);
+  white-space: nowrap;
 }
 
 .settings-search-results {

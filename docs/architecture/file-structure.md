@@ -239,6 +239,8 @@ apps/desktop/src/app_ui/
     SettingsApp.tsx     # 左侧大类/二级 + 右侧分节设置 + 顶部搜索；浮层根 `role="dialog"` +
                         #   `aria-modal="true"`，层级 1150 与工作区 `inert` 见 D141——`styles.css` 的
                         #   `.settings-overlay` 那段注释是层级依据的**唯一出处**（其它地方只引用，不复述数字）
+                        #   设置行的内部次序（标签 → 取值；取值区里「恢复默认」在控制件左边，D243）见
+                        #   `docs/spec/settings-standard.md` 第 2 节规则 8，判据是 `pnpm check:settings-ui`
     settingsRegistry.ts # 设置注册表（宿主项 + 面板项 + 插件项；`kind` 只取控件输入类）
     McpServiceStatus.tsx # 「MCP」大类底部的服务状态块（D119）：运行状态 / 端点 / 令牌 /
                         #   工具数，端点与令牌可一键复制；`mcp_status` 命令的唯一界面消费点
