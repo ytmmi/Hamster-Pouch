@@ -947,7 +947,6 @@ dependencies = [
 name = "hp-dto"
 version = "0.1.0"
 dependencies = [
- "hp-core",
  "serde",
  "ts-rs",
 ]
