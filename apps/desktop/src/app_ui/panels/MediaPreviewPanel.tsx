@@ -756,7 +756,6 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
           includeNested={showNestedFiles}
           onToggleNested={setShowNestedFiles}
           onOpen={openFolder}
-          theme={app.theme}
           t={app.t}
         />
       )}

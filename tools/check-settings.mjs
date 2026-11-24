@@ -507,8 +507,22 @@ check(
     /value_change/.test(controlRendererSwitchSrc) &&
     !/hp-control-switch|hp-control-checkbox|type="checkbox"/.test(controlRendererSwitchSrc),
 );
-// "所有的勾选框都是胶囊按钮"：`app_ui` 里**不得**再出现原生复选框输入。
-// 递归扫描（这是唯一能保证"所有"的判据——逐点断言总会漏掉新加的那一处）。
+/**
+ * 胶囊开关的**作用域是设置项**（口径细化，2026-11-24 用户裁定）。
+ *
+ * 此前本门禁递归扫描**整个 `app_ui`**，要求任何地方都不得出现原生复选框。那条口径
+ * 过宽：胶囊开关表达的是"某条**长期生效的偏好**现在是开还是关"（设置项、控件标准的
+ * `switch` / `checkbox`、菜单与蓝图里的布尔项）。而**筛选器**里的勾选是"这一次列出
+ * 哪些条目"的表单式布尔值——它不落库、不跨会话，用原生复选框才对（勾选框与文案同行、
+ * 点文字即可切换）。
+ *
+ * 因此断言按**表面**收窄到"设置项与控件标准"这一族：
+ *   - `settings/`：全部设置界面（`switch` / `checkbox` 两种 kind 都渲染成胶囊）；
+ *   - `shared/control/`：面板内控件标准的开关类控件；
+ *   - 宿主外壳里的布尔项（菜单、蓝图）：它们同样是"长期状态"，不是一次性的筛选。
+ * 面板里的**筛选面**（媒体预览的后缀筛选、子文件夹分区）不在本清单内，用原生复选框。
+ */
+
 /** 去掉块注释（含 JSX 注释）后再判——注释里提到标签名或属性名不算违规。 */
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "");
 function tsxFilesUnder(dir) {
@@ -520,13 +534,21 @@ function tsxFilesUnder(dir) {
   }
   return out;
 }
-const nativeCheckboxFiles = tsxFilesUnder(join(ROOT, "apps/desktop/src/app_ui"))
+// 布尔项归属"设置表面"的四处：设置界面本身、控件标准的渲染器、顶部功能条、蓝图面板。
+const settingsSurfaceFiles = [
+  ...tsxFilesUnder(join(ROOT, "apps/desktop/src/app_ui/settings")),
+  ...tsxFilesUnder(join(ROOT, "apps/desktop/src/app_ui/shared/control")),
+  join(ROOT, "apps/desktop/src/app_ui/menu/MenuBar.tsx"),
+  join(ROOT, "apps/desktop/src/app_ui/panels/BlueprintPanel.tsx"),
+  join(ROOT, "apps/desktop/src/app_ui/panels/BlueprintInspector.tsx"),
+];
+const nativeCheckboxInSettings = settingsSurfaceFiles
   .filter((file) => /type="checkbox"/.test(stripComments(readFileSync(file, "utf8"))))
   .map((file) => file.slice(ROOT.length + 1));
 check(
-  "`app_ui` 内不再出现原生复选框输入（所有勾选框都走胶囊开关）",
-  nativeCheckboxFiles.length === 0,
-  nativeCheckboxFiles.join(", ") || "0 处",
+  "设置面（全部设置 / 控件标准 / 菜单与蓝图布尔项）不出现原生复选框（一律胶囊开关）",
+  nativeCheckboxInSettings.length === 0,
+  nativeCheckboxInSettings.join(", ") || "0 处",
 );
 const labelWrapSources = [
   "apps/desktop/src/app_ui/settings/SettingsApp.tsx",

@@ -1370,8 +1370,16 @@ button.danger {
   flex: none;
   font-size: 12px;
   color: var(--fg-dim);
+  cursor: pointer;
   user-select: none;
   white-space: nowrap;
+}
+
+/* 原生复选框：尺寸交给浏览器（系统缩放与高对比度主题会改它），只压掉默认外边距。 */
+.mp-divider-check input[type="checkbox"] {
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--focus-ring);
 }
 
 .mp-grid {
@@ -2068,19 +2076,13 @@ button.danger {
   background: var(--active-bg);
 }
 
-/* 复选框（在**后缀名前面**）：未选中是描边空框，选中是实心块。 */
-.mp-ext-box {
+/* 行内的原生复选框：只固定占位与配色，尺寸交给浏览器（用户缩放 / 系统设置会改它，
+   写死宽高反而在 125% / 150% 缩放下显得偏小）。 */
+.mp-ext-row input[type="checkbox"] {
   flex: none;
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--bg-2);
-}
-
-.mp-ext-box.on {
-  border-color: var(--accent-border);
-  background: var(--focus-ring);
+  margin: 0;
+  accent-color: var(--focus-ring);
+  cursor: pointer;
 }
 
 .mp-ext-name {

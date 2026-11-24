@@ -296,10 +296,8 @@ check(
   /facets\.filter\(/.test(mediaToolbarSrc) &&
     /rows\.map\(/.test(mediaToolbarSrc) &&
     !/\b(jpg|jpeg|png|gif|webp|mp4|mov|mp3|flac|wav)\b/.test(stripComments(mediaToolbarSrc)) &&
-    // 立体复选框在名字之前：`mp-ext-box` 的 span 必须先于 `mp-ext-name`。
-    /className=\{on \? "mp-ext-box on" : "mp-ext-box"\}[\s\S]{0,200}?className="mp-ext-name"/.test(
-      mediaToolbarSrc,
-    ) &&
+    // 原生复选框在名字之前（用户口径）：`type="checkbox"` 必须先于 `mp-ext-name`。
+    /type="checkbox"[\s\S]{0,300}?className="mp-ext-name"/.test(mediaToolbarSrc) &&
     /className="mp-ext-count">\{facet\.count\}</.test(mediaToolbarSrc) &&
     // 选择后**不回显**已选后缀（用户口径 2026-11-24）：触发按钮里只能有「类型 + ▾」，
     // 不得再出现 `mp-dd-value`（那是"永远有一个生效取值"的下拉才需要的形态）。
@@ -310,8 +308,9 @@ check(
       mediaToolbarSrc,
     ) &&
     !/x: rect\.right/.test(mediaToolbarSrc) &&
-    // 勾选态用 `aria-pressed`（可点按钮，不是只读列表）。
-    /aria-pressed=\{on\}/.test(mediaToolbarSrc) &&
+    // 一行就是一个 `<label>`：点整行都能切换（原生复选框的既有语义，不用自己接 click）。
+    /<label[\s\S]{0,200}?className="mp-ext-row"/.test(mediaToolbarSrc) &&
+    /checked=\{on\}/.test(mediaToolbarSrc) &&
     /onToggle\(facet\.ext\)/.test(mediaToolbarSrc),
 );
 
@@ -1632,11 +1631,12 @@ check(
   // 组件：没有文件夹就 `null`——这条判断必须在组件里，调用点漏写就会留下一根空横线。
   /if \(folders\.length === 0\) return null;/.test(mediaFoldersSource) &&
     // 勾选框在**横线那一行**里，且缺省勾选由面板的 `useState(true)` 给出。
-    // 勾选框走**胶囊开关**（`app_ui` 不得出现原生复选框，见 `check:settings` 第 8.5 节）。
-    /<div className="mp-divider">[\s\S]{0,500}?<SwitchToggle[\s\S]{0,300}?label=\{t\("media\.showNestedFiles"\)\}/.test(
+    // 勾选框是**原生复选框**（用户口径 2026-11-24：胶囊开关只用于设置项，筛选面用原生）。
+    /<div className="mp-divider">[\s\S]{0,400}?<input[\s\S]{0,120}?type="checkbox"[\s\S]{0,200}?t\("media\.showNestedFiles"\)/.test(
       mediaFoldersSource,
     ) &&
-    !/type="checkbox"/.test(mediaFoldersSource) &&
+    // 反向：分区不是设置项，不得再塞胶囊开关进来（判 JSX 用法，注释里提到组件名不算）。
+    !/<SwitchToggle/.test(mediaFoldersSource) &&
     /const \[showNestedFiles, setShowNestedFiles\] = useState\(true\);/.test(mediaPanelSrc) &&
     // 卡片排在上面、横线在下面（子文件夹在上、文件在下）。
     /className="mp-folder-row"[\s\S]{0,2000}?className="mp-divider"/.test(mediaFoldersSource) &&

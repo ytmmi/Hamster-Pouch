@@ -153,8 +153,9 @@
 - **`kind` 只能取输入类控件**：设置项是**值**，不是动作，因此 `button` 不允许；布局/展示/集合/反馈类的 `kind` 用作设置项即**硬错误**（同 `docs/spec/panel-standard.md` 第 5.3 节）。
 - **`switch` 与 `checkbox` 语义不同、外观相同**（宿主渲染口径）：
   - `switch` = 立即生效的开关；`checkbox` = 表单式布尔值——两者**都是**胶囊按钮（胶囊 + 圆形滑块，**滑块位置与胶囊颜色**共同表示开/关），`role="switch"` + `aria-checked`，文案走 `aria-label`（D27）。
-  - **宿主只维护一种勾选框外观**：`apps/desktop/src/app_ui/shared/SwitchToggle.tsx` 是唯一实现，设置项（两种 kind）、面板内控件标准的 `switch` / `checkbox`、菜单与蓝图里的布尔项（插件启用、带结构创建、浮层显隐/隐藏标签）全部走它。
-  - 门禁 `pnpm check:settings` 断言：`app_ui` 内**不得**再出现原生复选框输入（递归扫描，这是"所有勾选框都是胶囊"的唯一可靠判据）、以及 `<label>` 不得包住该组件（label 不允许包含其它可交互元素，用 `<span>` 容器 + `label` 属性替代）。
+  - **宿主只维护一种设置项勾选框外观**：`apps/desktop/src/app_ui/shared/SwitchToggle.tsx` 是唯一实现，设置项（两种 kind）、面板内控件标准的 `switch` / `checkbox`、菜单与蓝图里的布尔项（插件启用、带结构创建、浮层显隐/隐藏标签）全部走它。
+  - **作用域是"设置表面"，不是整个 `app_ui`**（2026-11-24 用户裁定）：胶囊开关表达"某条**长期生效的偏好**现在是开还是关"；**筛选器**里的勾选是"这一次列出哪些条目"的表单式布尔值（不落库、不跨会话），用原生复选框——勾选框与文案同行、点文字即可切换。面板筛选面（媒体预览的后缀筛选、子文件夹分区）因此是原生复选框。
+  - 门禁 `pnpm check:settings` 断言：**设置表面**（`settings/`、`shared/control/`、`MenuBar`、蓝图面板与检查器）内**不得**出现原生复选框输入、以及 `<label>` 不得包住胶囊开关（label 不允许包含其它可交互元素，用 `<span>` 容器 + `label` 属性替代）。
 - **`options` 只属于 `select`**：`select` **必须**给 `options`（否则无从渲染，硬错误）；其它 `kind` 带 `options` 即**硬错误**（歧义即拒绝）。`options[].title_key` 是 i18n 键，**不得内联选项文字**（D27）；`options[].value` 必须是**标量**，且不得重复。
   > 与控件标准的差别：控件标准里 `select` 的候选来自 `bind`（`options_kind = static`/`bound`，见 `docs/spec/control-standard.md` 第 4 节）；**设置项没有数据绑定**，候选是**声明期的静态列表**，故用 `options` 承载。
 - **设置项不新增能力**：设置项不是绕过 `repo.read` / `repo.write` / `fs.*` 授权的通道；由设置项触发的写操作仍按对应能力在该仓库单独校验。

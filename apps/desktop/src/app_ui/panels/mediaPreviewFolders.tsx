@@ -17,21 +17,20 @@
  * 卡片是 `<button>`（与缩略图单元、列表行一致）：可聚焦、可回车触发，读屏也能读成按钮。
  * 点击 = 把面板的 `dirPath` 设为这个子目录（`source.panel` 的既有导航口径）。
  *
- * ## 选框为什么是**胶囊开关**而不是原生复选框
+ * ## 选框用**原生复选框**（用户口径 2026-11-24 明确）
  *
- * 用户口径称作「选框」，但宿主只允许**一种**勾选框形态：`shared/SwitchToggle.tsx`
- * 的胶囊开关（`role="switch"` + `aria-checked`），`pnpm check:settings` 断言
- * `app_ui` 内**不得**出现原生复选框输入（该门禁按字面量递归扫描，注释里提到也算）。
- * 图标/卡片这类视觉细节可以按面板定制，"开关长什么样"不行——同一个布尔量在设置、
- * 控件标准与本面板里必须同形。
+ * 胶囊开关（`shared/SwitchToggle.tsx`）的适用范围是**设置项**：立即生效的偏好、
+ * 控件标准里的 `switch` / `checkbox`、菜单与蓝图里的布尔项。它们表达的是"某个
+ * 长期状态现在是开还是关"，用胶囊能一眼读出状态。
+ *
+ * 本处是**列表筛选器的一部分**：它只决定文件区这一次列出哪些条目，不是一条要长期
+ * 保存的偏好。这类"勾选一组条目"的表单式布尔值用原生复选框——勾选框与文案在同一行，
+ * 点文字也能切换，观感与「类型」筛选弹层一致（同属本面板的筛选面）。
  */
 
 import type { JSX } from "react";
 
-import type { ThemeName } from "@hamster-pouch/ui";
-
 import type { Translate } from "../i18n";
-import { SwitchToggle } from "../shared/SwitchToggle";
 import { FolderIcon } from "./shared/icons";
 import type { FolderFacet } from "./mediaPreviewView";
 
@@ -44,8 +43,6 @@ export interface MediaPreviewFoldersProps {
   onToggleNested: (next: boolean) => void;
   /** 打开一个子文件夹（相对当前层级的第一层名字，不含分隔符）。 */
   onOpen: (folder: string) => void;
-  /** 当前主题（胶囊开关的取色来自 `@hamster-pouch/ui` 的 token 表）。 */
-  theme: ThemeName;
   t: Translate;
 }
 
@@ -61,7 +58,6 @@ export function MediaPreviewFolders({
   includeNested,
   onToggleNested,
   onOpen,
-  theme,
   t,
 }: MediaPreviewFoldersProps): JSX.Element | null {
   if (folders.length === 0) return null;
@@ -86,19 +82,18 @@ export function MediaPreviewFolders({
         ))}
       </div>
       {/* 横线 + 选框：线占满剩余宽度，选框贴在右端（截图里的位置）。
-          容器用 `<span>` + 文字节点而不是 `<label>`：`<label>` 不得包住其它可交互元素
-          （胶囊开关自己是 `<button role="switch">`），文案改由它的 `label` 属性承载。 */}
+          原生复选框包在 `<label>` 里：点文字也能切换，且它就是"勾选一组条件"的表单控件
+          （胶囊开关留给设置项，见文件头的说明）。 */}
       <div className="mp-divider">
         <span className="mp-divider-line" aria-hidden="true" />
-        <span className="mp-divider-check">
-          <SwitchToggle
+        <label className="mp-divider-check">
+          <input
+            type="checkbox"
             checked={includeNested}
-            theme={theme}
-            onChange={onToggleNested}
-            label={t("media.showNestedFiles")}
+            onChange={(e) => onToggleNested(e.target.checked)}
           />
           <span>{t("media.showNestedFiles")}</span>
-        </span>
+        </label>
       </div>
     </div>
   );

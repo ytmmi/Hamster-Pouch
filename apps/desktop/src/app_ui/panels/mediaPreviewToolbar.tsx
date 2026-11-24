@@ -164,21 +164,24 @@ export function ExtensionFilterDropdown({
               ) : (
                 rows.map((facet) => {
                   const on = selectedSet.has(facet.ext);
+                  // 一行 = 一个 `<label>` 包住「原生复选框 + 后缀名 + 条目数」：点这一行任意位置
+                  // 都切换勾选（原生复选框的既有语义，不用自己接 click），复选框仍在**后缀名前面**
+                  // （用户口径）。用户口径 2026-11-24：筛选面的勾选一律用原生复选框，胶囊开关
+                  // 只留给设置项——这里是"勾选一组条件"，不是一条要长期保存的偏好。
                   return (
-                    <button
+                    <label
                       key={facet.ext === "" ? " ext:none" : facet.ext}
-                      type="button"
                       className="mp-ext-row"
-                      aria-pressed={on}
                       title={extensionLabel(facet.ext, t)}
-                      onClick={() => onToggle(facet.ext)}
                     >
-                      {/* 复选框在**后缀名前面**（用户口径）；用方块而不是 ✓，好与菜单里的
-                          勾选行区分开：这里是"多选筛选"，不是"打标"。 */}
-                      <span className={on ? "mp-ext-box on" : "mp-ext-box"} aria-hidden="true" />
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={() => onToggle(facet.ext)}
+                      />
                       <span className="mp-ext-name">{extensionLabel(facet.ext, t)}</span>
                       <span className="mp-ext-count">{facet.count}</span>
-                    </button>
+                    </label>
                   );
                 })
               )}
