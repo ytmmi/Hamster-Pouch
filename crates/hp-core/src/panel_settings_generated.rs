@@ -18,7 +18,7 @@ pub const PANEL_SETTING_DECLS: &[SettingDeclFact] = &[
         owner_id: Some("media"),
         kind: "select",
         scope: SettingScope::App,
-        options: &["tile", "adaptive", "masonry"],
+        options: &["tile", "adaptive", "masonry", "name"],
         requires_capability: None,
     },
     SettingDeclFact {

@@ -546,7 +546,9 @@ apps/desktop/src/app_ui/
     mediaPreviewData.ts     # 面板取数（全库游标翻页 + 排序后的条目流）
     mediaPreviewPaging.ts   # 游标翻页的纯逻辑（drainPages：严格前进 + 页数上限两道循环安全闸门）
     mediaPreviewSession.ts  # 面板设置读取与本会话覆盖（四条设置的缺省/覆盖口径）
-    mediaPreviewToolbar.tsx # 顶部工具条（模式/后缀名多选筛选/计数/尺寸滑条/视图与排序下拉）
+    mediaPreviewToolbar.tsx # 顶部工具条（后缀名多选筛选/计数/尺寸滑条/视图与排序下拉）
+                            #   2026-11-24：**「预览图 / 文件名」模式开关已删除**，列表并入视图
+                            #   （`MEDIA_VIEW_MODES` 第四项 `name`），容器形态由 `mediaPreviewMode(view)` 派生
                             #   后缀筛选（D239）：候选与每项计数由 `extensionFacet` 从**当前来源/相册**的
                             #   条目算出（不写死清单），复选框在后缀名前，一个都不勾 = 显示全部；
                             #   弹层复用 portal 的 `ContextMenu`，关闭判定与工具条下拉共用 `shouldCloseDropdown`

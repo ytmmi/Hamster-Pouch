@@ -446,6 +446,11 @@ export function thumbPixelSize(
     case "masonry":
       longEdge = size * Math.max(1, 1 / safeRatio);
       break;
+    case "name":
+      // 列表视图不画缩略图；按方块返回，保持"每个视图都有定义"比返回 0 更安全
+      // （0 会被下游当异常值处理，而这里只是没有像素要求）。
+      longEdge = size;
+      break;
   }
   return Math.ceil(longEdge * safeDpr);
 }

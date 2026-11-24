@@ -121,6 +121,7 @@ export function useMediaViewState(panelApi?: PanelRenderCtx["api"]): MediaViewSt
   // 排序覆盖在共享 store（图像查看器同步消费；快照稳定引用，供 useSyncExternalStore）。
   const sortSession = useSyncExternalStore(subscribeMediaSort, getMediaSortSession, getMediaSortSession);
 
+  // 视图含 `name`（文件名列表，D239 追加）：缺省仍是「自适应」；非法/未注册回落它。
   const view: MediaViewMode =
     viewOverride ?? (isMediaViewMode(defaultView) ? defaultView : "adaptive");
   const imageSize = clampImageSize(imageSizeOverride ?? defaultImageSize);

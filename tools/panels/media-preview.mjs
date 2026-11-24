@@ -1163,18 +1163,25 @@ check(
     /new ResizeObserver\(measure\)/.test(mediaFamilySrc),
 );
 check(
-  "工具条顺序：模式 → 后缀筛选 → 计数 → 尺寸滑条 → 视图 / 排序下拉（滑条仍在「视图」左边）",
-  // 后缀筛选排在模式切换之后、计数之前（用户口径「面板顶端的筛选」，位置不改）；
+  "工具条顺序：后缀筛选 → 计数 → 尺寸滑条 → 视图 / 排序下拉（滑条仍在「视图」左边）",
+  // 后缀筛选打头（原本前面还有一个「预览图 / 文件名」模式开关，D239 追加已删除）；
   // 滑条块在 `<ToolbarDropdown labelKey="media.settings.view"` 之前。
-  // （2026-09 第四轮拆分：工具条整块渲染落在 `mediaPreviewToolbar.tsx`；D239 换掉了筛选本体。）
-  /<ExtensionFilterDropdown[\s\S]*?className="mp-count"[\s\S]*?className="mp-size"/.test(mediaToolbarSrc) &&
-  /className="mp-size"[\s\S]*?<ToolbarDropdown\s+labelKey="media\.settings\.view"/.test(mediaToolbarSrc) &&
+  // （2026-09 第四轮拆分：工具条整块渲染落在 `mediaPreviewToolbar.tsx`。）
+  // 工具条的第一个控件就是后缀筛选（模式开关删除后它前移），顺序为
+  // 筛选 → 计数 → 尺寸滑条 → 视图 / 排序下拉。
+  /<div className="mp-toolbar">\s*\{[\s\S]{0,600}?<ExtensionFilterDropdown/.test(mediaToolbarSrc) &&
+    /<ExtensionFilterDropdown[\s\S]*?className="mp-count"[\s\S]*?className="mp-size"/.test(
+      mediaToolbarSrc,
+    ) &&
+    /className="mp-size"[\s\S]*?<ToolbarDropdown\s+labelKey="media\.settings\.view"/.test(
+      mediaToolbarSrc,
+    ) &&
     /min=\{MEDIA_IMAGE_SIZE_MIN\}/.test(mediaToolbarSrc) &&
     /max=\{MEDIA_IMAGE_SIZE_MAX\}/.test(mediaToolbarSrc) &&
     /value=\{imageSize\}/.test(mediaToolbarSrc) &&
     /onChange=\{\(e\) => onChooseImageSize\(Number\(e\.target\.value\)\)\}/.test(mediaToolbarSrc) &&
-    // 与视图下拉同一处置：只在「预览图」模式下有效。
-    /disabled=\{viewMode !== "thumb"\}/.test(mediaToolbarSrc) &&
+    // 列表视图（`name`）没有缩略图：尺寸滑条按**派生出的容器形态**置灰，并给出原因。
+    /disabled=\{previewMode !== "thumb"\}/.test(mediaToolbarSrc) &&
     // 夹紧与「本会话记住」在会话状态模块（`chooseImageSize`），工具条只转发。
     /const clamped = clampImageSize\(next\);/.test(mediaFamilySrc),
 );
@@ -1208,11 +1215,33 @@ check(
   `sortKeys=${[...mediaView.MEDIA_SORT_KEYS].join(",")} directions=${[...mediaView.SORT_DIRECTIONS].join(",")}`,
 );
 check(
-  "「视图」下拉只在「预览图」模式下有效（列表模式下置灰并给出原因）",
-  /disabled=\{viewMode !== "thumb"\}/.test(mediaToolbarSrc) &&
-    /disabledHint=\{t\("media\.viewOnlyInThumb"\)\}/.test(mediaToolbarSrc) &&
+  "「预览图 / 文件名」模式开关已删除，列表并入视图；尺寸滑条按派生出的容器形态置灰",
+  // 用户口径（2026-11-24）：「顶端的预览图 / 文件名切换取消，文件名并入视图，为在视图增加文件名」。
+  // 反向锚点：工具条里不得再出现模式开关（`mp-toggle` 与它的一对按钮 / 回调）。
+  !/mp-toggle/.test(mediaToolbarSrc) &&
+    !/onViewModeChange/.test(mediaToolbarSrc) &&
+    !/setViewMode/.test(mediaPanelSrc) &&
+    // 视图取值域含 `name`，且它由**视图**派生容器形态（不是第二个 state）。
+    eqList([...mediaView.MEDIA_VIEW_MODES], ["tile", "adaptive", "masonry", "name"]) &&
+    mediaView.mediaPreviewMode("name") === "name" &&
+    mediaView.mediaPreviewMode("tile") === "thumb" &&
+    mediaView.mediaPreviewMode("adaptive") === "thumb" &&
+    mediaView.mediaPreviewMode("masonry") === "thumb" &&
+    /const viewMode = mediaPreviewMode\(view\);/.test(mediaPanelSrc) &&
+    // 列表视图没有缩略图 → 尺寸滑条按**派生形态**置灰并给出原因；「视图」下拉自己不再置灰
+    //（列表就是它的第四项，置灰等于把用户刚选中的项禁掉）。
+    /disabled=\{previewMode !== "thumb"\}/.test(mediaToolbarSrc) &&
+    /title=\{\s*previewMode !== "thumb"\s*\?\s*t\("media\.sizeOnlyInThumb"\)/.test(
+      mediaToolbarSrc,
+    ) &&
+    !/disabledHint=\{t\("media\.viewOnlyInThumb"\)\}/.test(mediaToolbarSrc) &&
     // 下拉组件本身必须接住 `disabled`（否则"置灰"只是面板一厢情愿）。
     /disabled=\{disabled\}/.test(mediaDropdownSrc) &&
+    // **所有**工具条弹层（视图 / 排序 / 后缀筛选）都锚在按钮**左下角**：弹层左边缘与所属
+    // 按钮左边缘平齐（用户口径 2026-11-24）。两个组件各锚一次，两边都要钉住。
+    /x: rect\.left, y: rect\.bottom \+ 2/.test(mediaDropdownSrc) &&
+    !/x: rect\.right/.test(mediaDropdownSrc) &&
+    !/x: rect\.right/.test(mediaToolbarSrc) &&
     // 工具条只接面板传下来的 `t`（同一份 i18n 函数，不是工具条自建一份文案）。
     /<MediaPreviewToolbar[\s\S]{0,900}?t=\{app\.t\}/.test(mediaPanelSrc) &&
     /import \{ ToolbarDropdown, type DropdownOption \} from "\.\/mediaPreviewDropdown";/.test(

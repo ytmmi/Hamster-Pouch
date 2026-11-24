@@ -214,6 +214,8 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
     // 这里声明的才是缺省值——用户没在面板里改过时，面板显示的就是这里选的值。
     // 取值域与 `panels/mediaPreviewView.ts` 的枚举逐项对齐（`pnpm check:panels` 断言）；
     // 排序两项之间用 `divider_before` 在「全部设置」里画一条横线（视图 / 排序两组）。
+    // **`name`（文件名列表）是第四种视图**（2026-11-24）：顶端的「预览图 / 文件名」模式开关
+    // 已删除，列表并入本下拉——"怎么排"只有一个入口。
     settings: [
       {
         key: "view",
@@ -224,6 +226,7 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
           { value: "tile", title_key: "media.settings.view.tile" },
           { value: "adaptive", title_key: "media.settings.view.adaptive" },
           { value: "masonry", title_key: "media.settings.view.masonry" },
+          { value: "name", title_key: "media.settings.view.name" },
         ],
       },
       {
@@ -236,7 +239,7 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
         default: 160,
       },
       {
-        // 是否显示缩略图下的文件名（三种「预览图」视图共用；「文件名」列表视图不受影响
+        // 是否显示缩略图下的文件名（三种缩略图视图共用；`name` 列表视图不受影响
         // ——那里的文件名就是条目本身）。缺省显示 = 与既有观感一致（零行为变化）。
         // 这是**总开关**：关掉即三类都不显示，下面三个分项随之失效。
         key: "showFileName",

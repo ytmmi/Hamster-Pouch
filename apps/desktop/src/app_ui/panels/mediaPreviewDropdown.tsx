@@ -97,9 +97,11 @@ export function ToolbarDropdown({
         onClick={() => {
           const rect = btnRef.current?.getBoundingClientRect();
           if (!rect) return;
-          // 锚在按钮**右下角**：右越界时 `ContextMenu` 会翻到该点的左侧，
-          // 正好与按钮右边缘对齐（右上角的面板按钮必然贴着右边界）。
-          setAnchor((prev) => (prev ? null : { x: rect.right, y: rect.bottom + 2 }));
+          // 锚在按钮**左下角**：弹层左边缘与按钮左边缘平齐（用户口径 2026-11-24
+          //「媒体预览的其他选择窗也改为左边缘和其所属的左边缘平齐」）。
+          // 右键对齐的观感是"从右边滑出来的下拉"，而按钮在工具条里并非贴着右边界；
+          // 左对齐才符合"点这里就在这下面展开"。右越界时 `ContextMenu` 仍会翻到左侧兜底。
+          setAnchor((prev) => (prev ? null : { x: rect.left, y: rect.bottom + 2 }));
         }}
       >
         <span className="mp-dd-label">{t(labelKey)}</span>

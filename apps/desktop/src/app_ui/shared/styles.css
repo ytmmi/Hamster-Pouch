@@ -1278,26 +1278,8 @@ button.danger {
   display: flex;
   align-items: center;
   gap: 8px;
-  /* 面板窄到放不下「模式 + 筛选 + 计数 + 两个下拉」时换行，而不是把右侧下拉挤没。 */
+  /* 面板窄到放不下「筛选 + 计数 + 尺寸 + 两个下拉」时换行，而不是把右侧下拉挤没。 */
   flex-wrap: wrap;
-}
-
-.mp-toggle {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.mp-toggle button {
-  border: none;
-  border-radius: 0;
-}
-
-.mp-toggle button.active {
-  background: var(--active-bg);
-  color: var(--active-fg);
-  border: 1px solid var(--accent-border);
 }
 
 .mp-count {

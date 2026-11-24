@@ -24,14 +24,35 @@ export const MEDIA_PANEL_ID = "media";
  *   不必相同**；
  * - `masonry`（瀑布流）：**列宽固定**（与平铺同宽）、**行高随图像宽高比**变化，列内纵向堆叠。
  *
- * 三者的**图片尺寸**是同一个值（CSS 变量 `--mp-image-size`）：平铺 / 瀑布流落在**宽度**上
+ * - `name`（文件名）：**列表**——每行一条，媒体类型徽标 + 相对路径 + 体积。
+ *
+ * 前三者的**图片尺寸**是同一个值（CSS 变量 `--mp-image-size`）：平铺 / 瀑布流落在**宽度**上
  * （两者因此永远同宽、列数也一致），自适应落在**目标行高**上。取值域见 `MEDIA_IMAGE_SIZE_*`。
+ * `name` 不消费图片尺寸（没有缩略图，尺寸滑条在该视图下置灰）。
  *
  * 与图像查看器胶片栏的 `filmstripView` 同口径：`tile` = 统一方形 + 裁剪填满；
  * `adaptive` = 按图像自身宽高比完整显示（胶片栏固定的是**厚度**，这里由每行反推高度）。
+ *
+ * **`name` 是第四种视图**（D240 / 2026-11-24 用户口径：「顶端的预览图 / 文件名切换取消，文件名并入
+ * 视图，为在视图增加文件名」）：此前面板顶端另有一个「预览图 / 文件名」**模式**开关，
+ * 它与「视图」下拉是两个正交的控件，而"列表"本来只是第四种排布方式——两处都能决定
+ * "怎么排"，用户得先切模式再切视图。合并后只剩一个下拉，列表就是其中一项。
  */
-export const MEDIA_VIEW_MODES = ["tile", "adaptive", "masonry"] as const;
+export const MEDIA_VIEW_MODES = ["tile", "adaptive", "masonry", "name"] as const;
 export type MediaViewMode = (typeof MEDIA_VIEW_MODES)[number];
+
+/** 条目容器的形态：缩略图网格 / 文件名列表（由视图**派生**，不再是独立开关）。 */
+export type MediaPreviewMode = "thumb" | "name";
+
+/**
+ * 视图 → 容器形态：只有 `name` 视图用列表，其余三种都是缩略图网格。
+ *
+ * 面板据此决定渲染哪个容器、恢复哪个滚动位置、开哪套虚拟化。写成纯函数而不是在面板里
+ * 散布 `view === "name"`，是为了让"哪些视图共用同一个容器"只有一处判定（门禁也直接断言它）。
+ */
+export function mediaPreviewMode(view: MediaViewMode): MediaPreviewMode {
+  return view === "name" ? "name" : "thumb";
+}
 
 /** 排序键（面板右上角「排序」下拉）：名称 / 时间 / 大小 / 类型。 */
 export const MEDIA_SORT_KEYS = ["name", "time", "size", "type"] as const;

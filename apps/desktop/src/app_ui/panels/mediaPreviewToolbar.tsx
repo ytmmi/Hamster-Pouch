@@ -1,11 +1,15 @@
 /**
- * 媒体预览面板：**顶部工具条**（模式切换 / 后缀名筛选 / 计数 / 图片尺寸滑条 / 视图与排序下拉）。
+ * 媒体预览面板：**顶部工具条**（后缀名筛选 / 计数 / 图片尺寸滑条 / 视图与排序下拉）。
  *
  * 从 `MediaPreviewPanel.tsx` 拆出来的（单文件 1200 行硬上限，`pnpm check:line-count`）。
  *
  * 工具条只渲染、不改语义：两个下拉的清单**由取值域派生**（不写第二份清单，见
  * `mediaPreviewView.ts`），缺省值与「本会话覆盖」的规则在 `mediaPreviewSession.ts`。
- * 「视图」下拉只在「预览图」模式下有效（列表模式置灰并给出原因）——它只改变缩略图的排布方式。
+ *
+ * 「预览图 / 文件名」的**模式开关已删除**（2026-11-24 用户口径：「顶端的预览图 / 文件名切换
+ * 取消，文件名并入视图，为在视图增加文件名」）：列表只是第四种**视图**（`name`），
+ * 与平铺 / 自适应 / 瀑布流并列在同一个下拉里。于是"怎么排"只有一个入口，
+ * 不再需要"先切模式、再切视图"两步。
  *
  * ## 后缀名筛选（2026-11-24 / D239）
  *
@@ -39,12 +43,10 @@ import {
   shouldCloseDropdown,
   type ExtensionFacet,
   type MediaSortKey,
+  type MediaPreviewMode,
   type MediaViewMode,
   type SortDirection,
 } from "./mediaPreviewView";
-
-/** 模式：预览图（三种视图）/ 文件名列表。 */
-export type MediaPreviewMode = "thumb" | "name";
 
 /** 视图 / 排序键 / 方向 → i18n 键（与注册表候选的 `title_key` 同形）。 */
 function viewLabelKey(view: MediaViewMode): TranslationKey {
@@ -189,8 +191,12 @@ export function ExtensionFilterDropdown({
 }
 
 export interface MediaPreviewToolbarProps {
-  viewMode: MediaPreviewMode;
-  onViewModeChange: (mode: MediaPreviewMode) => void;
+  /**
+   * 条目容器的形态（由**视图**派生：`name` 视图 = 列表，其余 = 缩略图网格）。
+   *
+   * 它不是独立开关——工具条因此只读它、不再改它：尺寸滑条与「视图」下拉是否置灰都看它。
+   */
+  previewMode: MediaPreviewMode;
   /** 当前来源/相册里真实存在的后缀与条目数（下拉候选的唯一来源）。 */
   extensions: readonly ExtensionFacet[];
   /** 已勾选的后缀（空数组 = 不筛，显示全部）。 */
@@ -219,8 +225,7 @@ export interface MediaPreviewToolbarProps {
 
 /** 面板顶部工具条（受控：所有取值与回调都由面板传入）。 */
 export function MediaPreviewToolbar({
-  viewMode,
-  onViewModeChange,
+  previewMode,
   extensions,
   selectedExtensions,
   onToggleExtension,
@@ -236,10 +241,7 @@ export function MediaPreviewToolbar({
   onChooseSort,
   t,
 }: MediaPreviewToolbarProps): JSX.Element {
-  /**
-   * 「视图」下拉：**由取值域派生**（不写第二份清单），仅在「预览图」模式下有效
-   * （列表模式置灰并给出原因）。
-   */
+  /** 「视图」下拉：**由取值域派生**（不写第二份清单，含 `name` 列表视图）。 */
   const viewOptions: DropdownOption[] = MEDIA_VIEW_MODES.map((mode) => ({
     value: mode,
     label: t(viewLabelKey(mode)),
@@ -268,20 +270,6 @@ export function MediaPreviewToolbar({
 
   return (
     <div className="mp-toolbar">
-      <div className="mp-toggle">
-        <button
-          className={viewMode === "thumb" ? "active" : ""}
-          onClick={() => onViewModeChange("thumb")}
-        >
-          {t("media.viewThumb")}
-        </button>
-        <button
-          className={viewMode === "name" ? "active" : ""}
-          onClick={() => onViewModeChange("name")}
-        >
-          {t("media.viewName")}
-        </button>
-      </div>
       {/* 后缀名筛选：候选与计数都来自**当前来源/相册**（`extensions` 由面板算好传进来），
           一个都不勾就是显示全部——因此这里没有"全部"这个特殊选项。 */}
       <ExtensionFilterDropdown
@@ -300,7 +288,8 @@ export function MediaPreviewToolbar({
             ? t("media.loadingAll", { count: totalCount })
             : t("media.itemCount", { count: totalCount })}
       </span>
-      {/* 图片尺寸滑条：位置固定在「视图」**左边**（用户口径），只影响「预览图」模式。 */}
+      {/* 图片尺寸滑条：位置固定在「视图」**左边**（用户口径），只影响三种缩略图视图
+          ——`name`（列表）没有缩略图，因此在那个视图下置灰。 */}
       <span className="mp-size">
         <span className="mp-size-label">{t("media.settings.imageSize")}</span>
         <input
@@ -310,9 +299,13 @@ export function MediaPreviewToolbar({
           max={MEDIA_IMAGE_SIZE_MAX}
           step={MEDIA_IMAGE_SIZE_STEP}
           value={imageSize}
-          disabled={viewMode !== "thumb"}
+          disabled={previewMode !== "thumb"}
           aria-label={t("media.settings.imageSize")}
-          title={`${t("media.imageSizeHint")} — ${imageSize}px`}
+          title={
+            previewMode !== "thumb"
+              ? t("media.sizeOnlyInThumb")
+              : `${t("media.imageSizeHint")} — ${imageSize}px`
+          }
           onChange={(e) => onChooseImageSize(Number(e.target.value))}
         />
         <span className="mp-size-value">{imageSize}</span>
@@ -321,8 +314,6 @@ export function MediaPreviewToolbar({
         labelKey="media.settings.view"
         currentLabel={t(viewLabelKey(view))}
         options={viewOptions}
-        disabled={viewMode !== "thumb"}
-        disabledHint={t("media.viewOnlyInThumb")}
         t={t}
         onSelect={onChooseView}
       />

@@ -1,21 +1,26 @@
 /**
  * 媒体预览面板：**面板装配与条目容器渲染**。
  *
- * 顶部左侧是**模式**切换（「预览图」/「文件名」）；右侧是**视图**与**排序**两个下拉。
+ * 顶部是**后缀名筛选 / 计数 / 尺寸滑条 / 视图与排序两个下拉**（2026-11-24 起，
+ * 原先左侧那对「预览图 / 文件名」**模式开关已删除**，列表并入视图）。
  *
- * ## 视图（只在「预览图」模式下有效）
+ * ## 视图（一个下拉，四项）
  *
  * - **平铺**（`tile`）：单元格**宽度固定**、缩略图统一**方形并裁剪填满**（`cover`）；
  * - **自适应**（`adaptive`，缺省）：单元格宽度**随面板宽度伸展**、缩略图按**自身宽高比完整显示**；
- * - **瀑布流**（`masonry`）：**固定列宽**、**行高随图像宽高比**变化的多列排布。
+ * - **瀑布流**（`masonry`）：**固定列宽**、**行高随图像宽高比**变化的多列排布；
+ * - **文件名**（`name`）：**列表**——媒体类型徽标 + 相对路径 + 体积，没有缩略图。
  *
- * 三者的取值域、判定与列分配都在 `mediaPreviewView.ts`（纯函数、无框架依赖，
- * 门禁可直接 import 断言），本文件只把各分块装配起来并渲染三种条目容器。
+ * 四者的取值域、判定与列分配都在 `mediaPreviewView.ts`（纯函数、无框架依赖，
+ * 门禁可直接 import 断言），本文件只把各分块装配起来并渲染条目容器。
+ *
+ * 面板**不再有第二个"模式" state**：容器形态由视图派生（`mediaPreviewMode(view)`，
+ * `name` → 列表、其余 → 缩略图网格），因此不存在"模式与视图互相矛盾"的状态组合。
  *
  * ## 排序
  *
  * 排序键（名称 / 时间 / 大小 / 类型）与方向（正序 / 倒序，下拉里由一条横线分隔）
- * 对两种模式同时生效。排序是**前端**的：只作用于面板**已加载**的那一页
+ * 对**四种视图**同时生效。排序是**前端**的：只作用于面板**已加载**的那一页
  * （`file.query` 的 `limit`），后端的查询顺序是分页游标的基准（D78），不在这里改。
  *
  * ## 视图与排序的缺省值来自**面板设置**
@@ -64,13 +69,14 @@ import { MediaContextMenu, useMediaContextMenu } from "./mediaPreviewMenu";
 import { useMediaSelection } from "./mediaPreviewSelection";
 import { createScrollSlot, onScrollEvent, planScrollApply } from "./mediaPreviewScroll";
 import { useMediaViewState } from "./mediaPreviewSession";
-import { MediaPreviewToolbar, type MediaPreviewMode } from "./mediaPreviewToolbar";
+import { MediaPreviewToolbar } from "./mediaPreviewToolbar";
 import {
   AUDIO_CARD_RATIO,
   MASONRY_GAP,
   distributeColumns,
   extensionFacet,
   masonryColumnCount,
+  mediaPreviewMode,
   mediaViewClass,
   resolveRatio,
   toggleExtension,
@@ -152,7 +158,6 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
    * 而 dockview 复用的是面板根。根节点另需 `tabIndex={0}`，否则激活时的 `focus()` 无处可去。
    */
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const [viewMode, setViewMode] = useState<MediaPreviewMode>("thumb");
   /**
    * 工具条勾选的**后缀名**（D239）：空数组 = 不筛，显示全部（用户口径「全部不勾选就是显示全部」）。
    *
@@ -187,6 +192,14 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
     chooseImageSize,
     chooseSort,
   } = useMediaViewState(panelApi);
+
+  /**
+   * 条目容器的形态由**视图**派生（D240）：`name` 视图 = 文件名列表，其余三种 = 缩略图网格。
+   *
+   * 顶端的「预览图 / 文件名」模式开关已删除——"怎么排"只有一个入口（视图下拉），
+   * 因此这里不再有第二个 state，也就不会出现"模式与视图互相矛盾"的状态组合。
+   */
+  const viewMode = mediaPreviewMode(view);
 
   // 面板**已加载**的文件与排序 / 解析后的条目（取数在 `mediaPreviewData.ts`）。
   // `loading`：全库可翻之后取数是"首屏第一页 + 后台继续翻完"，翻页期间计数如实提示；
@@ -669,8 +682,7 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
       onKeyDown={handlePanelKeyDown}
     >
       <MediaPreviewToolbar
-        viewMode={viewMode}
-        onViewModeChange={setViewMode}
+        previewMode={viewMode}
         extensions={extensions}
         selectedExtensions={selectedExtensions}
         onToggleExtension={handleToggleExtension}
