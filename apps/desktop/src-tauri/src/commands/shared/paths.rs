@@ -94,7 +94,7 @@ pub(crate) fn user_covers_dir() -> Result<PathBuf, String> {
 ///
 /// 为什么必须向上找：开发期 `tauri dev` 以 `apps/desktop/src-tauri` 为工作目录运行二进制，
 /// 打包后通常以 exe 所在目录为工作目录，而 `external-cli/` 位于仓库根 / exe 同级。
-/// 只按 cwd 拼一次相对路径会让两种布局**都**解析失败（表现为「未找到 mpv 可执行文件」）。
+/// 只按 cwd 拼一次相对路径会让两种布局**都**解析失败（表现为「未找到子进程可执行文件」）。
 pub(super) fn find_upwards(relative: &str) -> Option<PathBuf> {
     find_upwards_matching(relative, |p| p.is_file())
 }

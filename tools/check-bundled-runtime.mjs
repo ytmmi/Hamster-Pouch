@@ -12,9 +12,8 @@
 //      （DLL 是 PE 导入表静态绑定的，少一个连 `-version` 都跑不起来）；
 //   C. 被排除的条目**确实不被产品引用**（ffplay / presets 等），
 //      排除项一旦被代码引用，本门禁变红；
-//   D. mpv 是**可选**资产：2026-11-11 / D162 起资产已移出仓库（缺陷 0047），
-//      新克隆与 CI 因此没有它；打包脚本必须"存在则入包、缺失则跳过"——门禁断言
-//      这条语义没被改成硬失败（否则新克隆上打包会断）。
+//   D. 打包链里**不再有 mpv**（D242）：资产 D162 已移出仓库、休眠代码 D163 已删，
+//      本轮把"可选入包"这最后一圈分支也清掉——门禁反向断言它不会被悄悄加回来。
 //
 // 用法：pnpm check:bundled-runtime
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -172,45 +171,26 @@ check(
     pkgText.includes('"plugins/system/python-core/SHA256SUMS.sig"'),
 );
 
-// ───────── E. mpv 是可选资产：存在则入包、缺失则跳过（不得改成硬失败）─────────
-// 为什么断言"可选"语义：`external-cli/mpv/` 自 2026-11-11 / D162 起**已移出仓库**
-// （libmpv 通道退役，缺陷 0047；此前的入库理由与 LFS 安排见 D122 ⑪ 的作废标注），
-// 所以**新克隆与 CI 里必然没有它**。若有人把 mpv 加进打包脚本的前置必需清单（硬失败），
-// 那些机器上 `pnpm app:build` 会直接断掉——这是个只在别人机器上炸的缺陷。
-const MPV_DIR = join(ROOT, "external-cli", "mpv");
-const mpvSourcePresent = existsSync(join(MPV_DIR, "mpv.exe"));
-
+// ───────── E. 打包链里**不再有 mpv**（D242）─────────
+// 2026-11-11 / D162 把资产移出仓库（libmpv 通道退役，缺陷 0047），D163 删掉休眠代码。
+// 剩下的这圈"存在则入包、缺失则跳过"是通道退役后唯一还提到 mpv 的可执行代码：它不改变
+// 行为（本机永远没有该目录），却让下一个读代码的人以为还有一条 mpv 通路要照顾。
+// D242 一并删除，并把"不许复活"写成断言（判据一律**去注释后**匹配，解释性注释不算违规）。
+/** 去掉块注释与整行行注释后的可执行代码（解释性注释里提到 mpv 不算违规）。 */
+const pkgCode = pkgText
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .split("\n")
+  .map((line) => line.replace(/^\s*\/\/.*$/, ""))
+  .join("\n");
 check(
-  "打包脚本把 mpv 作为可选资产处理（存在则入包）",
-  pkgText.includes('join(targetRoot, "external-cli", "mpv")') ||
-    pkgText.includes('"external-cli", "mpv"'),
+  "打包脚本的可执行代码里不再有 mpv（D242：通道已退役，可选入包分支已删）",
+  !/mpv/i.test(pkgCode),
+  (pkgCode.match(/^.*mpv.*$/gim) ?? []).slice(0, 3).join(" | ") || "0 处",
 );
 check(
-  "mpv 缺失时不进必需项清单（新克隆上打包不会断）",
-  // 必需项清单是那个 for 循环里的数组；mpv 路径不得出现在其中。
-  !/\[\s*"external-cli\/ffmpeg[\s\S]*?"external-cli\/mpv[\s\S]*?\]\s*\)\s*\{\s*if \(!existsSync/.test(pkgText),
+  "随包资产清单里也没有 mpv（release 分支同样不得再提它）",
+  !/external-cli[\\/]+mpv/i.test(pkgCode),
 );
-check(
-  "自检按 mpvExpected 判定（源在才要求包内有），而非无条件要求",
-  // 必须断言**值来自"源是否存在"**（`<x>.mpv.present`），而不是只查字面量出现：
-  // 把 `mpvExpected: x.mpv.present` 改成 `mpvExpected: true` 会让"新克隆上硬要求包内有 mpv"
-  // 重新成立，而只查 `includes("mpvExpected")` 抓不到（首版就是这样，回退实测 MISSED）。
-  /mpvExpected:\s*\w+\.mpv\.present/.test(pkgText),
-  mpvSourcePresent ? "本机有 mpv 源" : "本机无 mpv 源（新克隆形态）",
-);
-check(
-  "mpv 不做裁剪（不设排除项，整目录入包）",
-  // mpv 的 placeDir 调用必须用空 Set 作排除项——裁剪需实测依据，不能顺手排除。
-  /placeDir\(MPV_DIR, join\(targetRoot, "external-cli", "mpv"\), new Set\(\)/.test(pkgText),
-);
-if (mpvSourcePresent) {
-  const mpvFiles = readdirSync(MPV_DIR);
-  check(
-    "本机 mpv 源含 mpv.exe 与 d3dcompiler_43.dll（D3D 输出编译 shader 需要）",
-    mpvFiles.includes("mpv.exe") && mpvFiles.includes("d3dcompiler_43.dll"),
-    mpvFiles.join(", "),
-  );
-}
 
 // ───────── 汇总 ─────────
 const failed = results.filter((r) => !r.ok);

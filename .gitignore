@@ -88,16 +88,15 @@ tools/tagdict/output/*
 !tools/tagdict/output/tag_lib_base.sqlite3
 
 # === 外部 CLI ===
-# mpv Windows 构建（mpv.exe + d3dcompiler_43.dll 等约 119MB）：libmpv 播放通道已于
-# 2026-09 退役（缺陷 0001/0010，播放走 DOM `<video>`），资产随之**移出仓库**
-# （2026-11-11 / D162，缺陷 0047）——发布包不再分发、不再走 Git LFS。
-# 本机若自备该目录，`pnpm app:build` 仍会「存在则入包」（`tools/package-build.mjs`）；
-# 也可用 `HP_MPV_BIN` 指定 mpv.exe 路径。
-external-cli/mpv/
+# `external-cli/ffmpeg/` 入库（运行时子集）。mpv 曾在这里有一条忽略行：它的资产
+# 2026-11-11 / D162 已移出仓库（libmpv 通道退役，缺陷 0001/0010、0047），休眠代码
+# D163 删除，打包链里最后一圈"可选入包"分支 D242 清掉——现在**没有任何代码读该目录**，
+# 忽略行随之删除（留着它只会让人以为还能往那里放东西）。
+# 若本机残留旧目录，git 会把它显示为未跟踪文件，删掉即可。
 
 # === 插件可执行入口：构建产物，不入库 ===
 # 插件入口是**本地构建**的可执行文件（源码是测试夹具 crates/hp-plugin-host/src/bin/，
-# 一份代码同时当测试对端与示例）；与 mpv 同理不入库——二进制不该进版本库，
+# 一份代码同时当测试对端与示例）——二进制不该进版本库，
 # 而且构建机与目标机的 ABI 未必一致。构建办法见 plugins/examples/control-demo/README.md。
 # 只忽略 bin/ 下的 .exe：同目录的 README.md 等说明文档仍入库（见 plugins/system/python-core/bin/README.md）。
 plugins/**/bin/*.exe

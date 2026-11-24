@@ -4279,15 +4279,12 @@ button.danger {
   gap: 8px;
 }
 
-/* ===== M4-8：面板级媒体嵌入渲染目标占位区（**休眠**）=====
-   ⚠️ 本节规则描述的是 **libmpv 原生子窗口**方案（`media.embed.*` + `embed_window.rs`），
-   该方案已于 2026-09 被**方案级替换**：播放器面板改用与查看器同构的 DOM `<video>`
-   （`MediaPlayerPanel.tsx` 的 `.player-video`，见本文件末尾），`media.*` 路径**已无调用方**、
-   仅保留待复活评估（见 `docs/issues/0001` 的「终期处置」与 `docs/rfc/0005-media-capabilities.md`）。
-   因此本节规则当前**不生效**，保留仅为避免误删。 */
-
-/* 播放画面区：原生渲染子窗口盖在 .player-surface 之上；
-   .player-click-layer 是接收点击的透明覆盖层（子窗口已设为穿透）。 */
+/* ===== 播放画面区 =====
+   这里曾是 **libmpv 原生子窗口**方案的样式带（`player-surface` 占位 +
+   `player-click-layer` 穿透层 + `player-overlay-hint`）。该方案 2026-09 被方案级替换，
+   播放器与音乐面板改用 DOM `<video>`（`.player-video`，见文件末尾），D163 删掉休眠代码、
+   D242 清掉外壳与打包链，因此那三条规则已于本轮删除——它们的 DOM 早已不存在。
+   `.player-stage` / `.player-surface` 仍在使用（画面与波形的容器），保留。 */
 .player-stage {
   position: relative;
   flex: 1;
@@ -4300,32 +4297,6 @@ button.danger {
   min-height: 180px;
   background: #000;
   border-radius: 4px;
-}
-
-.player-click-layer {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  color: var(--fg);
-}
-
-.player-click-layer:disabled {
-  cursor: default;
-}
-
-/* 未播放 / 已暂停时给一行居中提示（休眠：原方案下画面在原生窗口里，DOM 看不到） */
-.player-overlay-hint {
-  padding: 4px 10px;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  font-size: 13px;
 }
 
 /* 进度条：画面下方，时间在两端 */

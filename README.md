@@ -133,7 +133,6 @@ pnpm app:build    # 编译并打出便携发布包
 | 组件 | 版本 | 许可 | 说明 |
 | --- | --- | --- | --- |
 | [FFmpeg](https://ffmpeg.org/) | N-125157（2026-06-22） | GPL-3.0（`--enable-gpl --enable-version3`） | 元数据探测、缩略图、音频波形；`external-cli/ffmpeg/` 随包分发 |
-| [mpv](https://mpv.io/) | v0.41.0-1023-g69e63f425 | GPL-2.0-or-later | **曾随仓库分发，已于 2026-11 移出**（D162 / 缺陷 0047）；其休眠代码随后整体删除（D163）。当前播放器面板使用 DOM `<video>`，**不依赖 mpv** |
 | [libheif](https://github.com/strukturag/libheif) | 1.23.x（vcpkg） | LGPL-3.0 | HEIC / HEIF / AVIF 进程内解码 |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | 随 `libwebp-sys` vendored | BSD-3-Clause | 缩略图进程内 WebP 编码 |
 | [SQLite](https://sqlite.org/) | 3.x（rusqlite） | Public Domain | 仓库库 / 全局库 / 词库 |
@@ -154,4 +153,4 @@ EPUB 排印规则参考了 [Readium CSS](https://github.com/readium/css) 与 [fo
 
 ## 许可证
 
-[GNU General Public License v3.0](LICENSE)（GPL-3.0）。随包分发的 FFmpeg 为 GPL 构建，再分发时须一并遵守其许可；mpv（GPL-2.0-or-later）自 2026-11 起已不随仓库与发布包分发，若在本机构建时自行带入，则由构建者自行遵守其许可。
+[GNU General Public License v3.0](LICENSE)（GPL-3.0）。随包分发的 FFmpeg 为 GPL 构建，再分发时须一并遵守其许可。（mpv 曾以 GPL-2.0-or-later 随仓库分发，2026-11 起已彻底移出：资产 D162、休眠代码 D163、打包链 D242——当前代码不引用它。）
