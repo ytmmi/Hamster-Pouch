@@ -234,27 +234,95 @@ export function shouldCloseDropdown(inButton: boolean, inPopup: boolean): boolea
 export const MASONRY_GAP = 8;
 
 /**
- * 工具条的**类型筛选**档位（面板自己的取值域；`all` = 三种媒体类型，**不是**"不筛"）。
+ * 媒体预览**请求的媒体类型集合**：图片 / 视频 / 音频三个，**永不含 text**（D95）。
  *
  * 2026-10-08 用户口径：「媒体预览不包含 text 类型，text 类型在图书预览显示」。
- * 因此"全部"必须**显式列出**图片 / 视频 / 音频，而不是把筛选条件留空——
+ * 因此这里必须**显式列出**三种，而不是把 `mediaTypes` 留空——
  * 留空在 `file.query` 里是"不筛"，会让文本类（txt / md / epub，2026-10 起已进索引）
  * 漏进媒体预览。口径只在本模块声明一次，面板与门禁都消费它。
+ *
+ * 2026-11-24 / D239：工具条顶端的「全部 / 图像 / 视频 / 音频」四档下拉**已删除**，
+ * 改为按**后缀名**多选筛选（见下面的 {@link extensionFacet}）。类型档位没了，
+ * 但"永不请求 text"这条口径与后缀无关、必须继续成立，故收敛成这一个常量。
  */
-export const MEDIA_TYPE_FILTERS = ["all", "image", "video", "audio"] as const;
-export type MediaTypeFilter = (typeof MEDIA_TYPE_FILTERS)[number];
+export const MEDIA_PREVIEW_MEDIA_TYPES = ["image", "video", "audio"] as const;
 
-/** 每个档位实际请求的媒体类型集合（`DEFAULT_MEDIA_TYPE_FILTER_TYPES` 是「全部」那一档）。 */
-export const MEDIA_FILTER_TYPES: Readonly<Record<MediaTypeFilter, readonly string[]>> = {
-  all: ["image", "video", "audio"],
-  image: ["image"],
-  video: ["video"],
-  audio: ["audio"],
-};
+/** 请求的媒体类型集合（返回**可变副本**，调用方直接放进命令参数）。 */
+export function mediaPreviewRequestTypes(): string[] {
+  return [...MEDIA_PREVIEW_MEDIA_TYPES];
+}
 
-/** 档位 → 请求的媒体类型集合（返回**可变副本**，调用方直接放进命令参数）。 */
-export function mediaTypesForFilter(filter: MediaTypeFilter): string[] {
-  return [...(MEDIA_FILTER_TYPES[filter] ?? MEDIA_FILTER_TYPES.all)];
+/**
+ * 取文件名的**后缀名**（小写、不含点）；没有后缀返回空串。
+ *
+ * - `photo.JPG` → `jpg`：大小写必须归一，否则同一类文件会在筛选里裂成两项；
+ * - `archive.tar.gz` → `gz`：只认最后一段，与资源管理器的"类型"列同口径；
+ * - `.gitignore` → `""`：点号在首位是隐藏文件名，不是后缀；
+ * - `name.` → `""`：尾部空后缀没有筛选意义。
+ */
+export function fileExtension(path: string): string {
+  const name = fileName(path);
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0 || dot === name.length - 1) return "";
+  return name.slice(dot + 1).toLowerCase();
+}
+
+/** 后缀筛选里的一项：后缀名 + 它在**当前来源/相册**里的条目数。 */
+export interface ExtensionFacet {
+  /** 小写、不含点；`""` 表示"没有后缀"（文案由调用方翻）。 */
+  ext: string;
+  count: number;
+}
+
+/**
+ * 由**当前来源/相册的全部条目**算出后缀清单（工具条下拉的唯一数据源）。
+ *
+ * 用户口径（2026-11-24 / D239）：下拉里出现的后缀必须是**当前所选源或相册里真的有的**——
+ * 选中相册 a、而它只有 png 时，下拉里就只有 png；每项后面跟着的是这个后缀的条目数。
+ *
+ * 排序：**条目数降序**，同数量按后缀名升序——常用的后缀浮到上面，而次序仍然确定
+ * （不依赖查询顺序，否则同一份数据两次渲染可能给出不同次序）。无后缀（`""`）恒排最后：
+ * 它不是"最常用的后缀"，只是兜底项。
+ */
+export function extensionFacet(files: readonly { relative_path: string }[]): ExtensionFacet[] {
+  const counts = new Map<string, number>();
+  for (const file of files) {
+    const ext = fileExtension(file.relative_path);
+    counts.set(ext, (counts.get(ext) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([ext, count]) => ({ ext, count }))
+    .sort((a, b) => {
+      if (a.ext === "" || b.ext === "") {
+        return a.ext === b.ext ? 0 : a.ext === "" ? 1 : -1;
+      }
+      if (a.count !== b.count) return b.count - a.count;
+      return a.ext.localeCompare(b.ext);
+    });
+}
+
+/**
+ * 按**勾选的后缀**筛条目：**一个都没勾 = 全部**（用户口径「全部不勾选就是显示全部」）。
+ *
+ * 纯函数、返回新数组：面板在**排序之前**过这一层，于是三种视图与列表共用同一份可见条目
+ * （在渲染处过滤会让虚拟化的行/列模型与实际条目错位）。不改查询、不改排序——
+ * 筛选与排序同一作用域，都是**前端**的，只代表"已加载的那一份来源"，
+ * 后台翻页期间面板照旧用 `loading` 如实提示。
+ */
+export function filterFilesByExtensions<T extends { relative_path: string }>(
+  files: readonly T[],
+  selected: readonly string[],
+): T[] {
+  if (selected.length === 0) return [...files];
+  const want = new Set(selected);
+  return files.filter((file) => want.has(fileExtension(file.relative_path)));
+}
+
+/** 勾选 / 取消一个后缀（返回**新数组**并保持升序，勾选次序因此不影响结果）。 */
+export function toggleExtension(selected: readonly string[], ext: string): string[] {
+  return selected.includes(ext)
+    ? selected.filter((item) => item !== ext)
+    : [...selected, ext].sort((a, b) => a.localeCompare(b));
 }
 
 /**

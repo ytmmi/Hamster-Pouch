@@ -546,7 +546,10 @@ apps/desktop/src/app_ui/
     mediaPreviewData.ts     # 面板取数（全库游标翻页 + 排序后的条目流）
     mediaPreviewPaging.ts   # 游标翻页的纯逻辑（drainPages：严格前进 + 页数上限两道循环安全闸门）
     mediaPreviewSession.ts  # 面板设置读取与本会话覆盖（四条设置的缺省/覆盖口径）
-    mediaPreviewToolbar.tsx # 顶部工具条（模式/类型/计数/尺寸滑条/视图与排序下拉）
+    mediaPreviewToolbar.tsx # 顶部工具条（模式/后缀名多选筛选/计数/尺寸滑条/视图与排序下拉）
+                            #   后缀筛选（D239）：候选与每项计数由 `extensionFacet` 从**当前来源/相册**的
+                            #   条目算出（不写死清单），复选框在后缀名前，一个都不勾 = 显示全部；
+                            #   弹层复用 portal 的 `ContextMenu`，关闭判定与工具条下拉共用 `shouldCloseDropdown`
     mediaPreviewActions.ts  # 文件操作动作（删除/重命名/复制路径/重新分析）
                             #   **两个面板共用**：媒体预览缺省按相册上下文分流（`albumScoped = true`），
                             #   图书预览传 `false`（文本类进不了相册成员列表，否则删除是静默空操作）
@@ -562,7 +565,8 @@ apps/desktop/src/app_ui/
                             #   因此那条例外连同它的 `IntersectionObserver` 一并删除
                             #   取图按 `thumbRequestSize` 分档：缓存与预热键都是 `fileId@bucket`（D159）
     mediaPreviewDropdown.tsx # 工具条下拉
-    mediaPreviewView.ts     # 取值域与纯函数
+    mediaPreviewView.ts     # 取值域与纯函数（含 D239 的后缀名纯函数：`fileExtension` /
+                            #   `extensionFacet` / `filterFilesByExtensions` / `toggleExtension`）
     mediaPreviewVirtual.ts  # 虚拟化的行/列模型（纯函数：切行、行高、列偏移、窗口区间、自适应断行）
                             #   + `thumbPixelSize`（D159：按视图几何 × 图片宽度 × DPR 算缩略图长边需求）
     mediaPreviewVirtualRows.tsx # 行虚拟化的共享钩子（定高 / 测量 / 变量行高 + 滚动窗口）

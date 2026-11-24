@@ -1938,6 +1938,104 @@ button.danger {
   text-overflow: ellipsis;
 }
 
+/*
+ * ===== 媒体预览 · 后缀名筛选（D239）=====
+ *
+ * 触发按钮复用 `.mp-dd`（与视图 / 排序下拉同款），只多一条 `max-width`：
+ * 勾了两三种后缀时按钮会变长，面板很窄时不能让它把右侧两个下拉挤出去。
+ */
+.mp-filter {
+  max-width: 180px;
+}
+
+/* 弹层本体：宽一点（后缀名 + 计数要并排），高度由列表自己滚（见 `.mp-ext-list`）。 */
+.mp-ext-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 252px;
+}
+
+.mp-ext-search {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-2);
+  color: var(--fg);
+  font: inherit;
+}
+
+.mp-ext-search::placeholder {
+  color: var(--fg-dim);
+}
+
+/*
+ * 列表区**自己限高**：`ContextMenu` 按内容完整高度决定是否上翻，后缀一多（一个源里几十种）
+ * 整块菜单会被顶到光标上方，用户刚点的位置就跑了。固定高度 + 内部滚动把这件事关在框内。
+ */
+.mp-ext-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.mp-ext-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mp-ext-row:hover {
+  background: var(--active-bg);
+}
+
+/* 复选框（在**后缀名前面**）：未选中是描边空框，选中是实心块。 */
+.mp-ext-box {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-2);
+}
+
+.mp-ext-box.on {
+  border-color: var(--accent-border);
+  background: var(--focus-ring);
+}
+
+.mp-ext-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 计数右对齐、定宽最小值：数字位数变化时不推着后缀名左右跳。 */
+.mp-ext-count {
+  flex: none;
+  min-width: 36px;
+  color: var(--fg-dim);
+  font-size: 11px;
+  text-align: right;
+}
+
+.mp-ext-empty {
+  padding: 6px;
+  color: var(--fg-dim);
+}
+
 /* ===== 图书预览面板 ===== */
 
 /* 封面宽度由面板按设置/滑条下发（`--bp-cover-size`），三种视图共用同一个变量；

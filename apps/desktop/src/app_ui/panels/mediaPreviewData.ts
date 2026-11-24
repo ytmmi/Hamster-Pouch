@@ -19,22 +19,13 @@ import { assetUrlOrEmpty } from "../shared/assetUrl";
 import { useApp } from "../core/AppContext";
 import type { FileItem, SourceItem } from "../shared/types";
 import {
-  mediaTypesForFilter,
+  filterFilesByExtensions,
+  mediaPreviewRequestTypes,
   sortFiles,
   type MediaSortKey,
-  type MediaTypeFilter,
   type SortDirection,
 } from "./mediaPreviewView";
 import { drainPages, MEDIA_PREVIEW_PAGE_LIMIT } from "./mediaPreviewPaging";
-
-/**
- * 工具条的类型筛选档位（`all` = **三种媒体类型**，不是"不筛"）。
- *
- * 取值域在 `mediaPreviewView.ts` 的 `MEDIA_TYPE_FILTERS` / `MEDIA_FILTER_TYPES`
- * ——"每个档位到底请求哪些媒体类型"只有那一处权威。这里只是把类型沿用原来的
- * import 路径再导出一遍（工具条从本文件 import 它）。
- */
-export type { MediaTypeFilter };
 
 /** 一条可渲染条目：文件本体 + 已解析的绝对路径 URL（无绝对路径时为空串）。 */
 export interface MediaPreviewItem {
@@ -64,11 +55,17 @@ export interface MediaPreviewData {
   loading: boolean;
 }
 
-/** 取回面板当前这一页文件与媒体源，并解析成可渲染条目。 */
+/**
+ * 取回面板当前这一页文件与媒体源，并解析成可渲染条目。
+ *
+ * `extensions` 是工具条勾选的后缀（空数组 = 不筛）：过滤在**前端**、
+ * 发生在排序之前，因此"排序代表全库"的前提不变，也不会因为勾选后缀而重新翻页。
+ * 注意它**不进** `load` 的依赖数组——勾后缀只改哪几条可见，不需要重新取数。
+ */
 export function useMediaPreviewData(
-  typeFilter: MediaTypeFilter,
   sortKey: MediaSortKey,
   sortDir: SortDirection,
+  extensions: readonly string[] = [],
 ): MediaPreviewData {
   const app = useApp();
   const [files, setFiles] = useState<FileItem[]>([]);
@@ -119,9 +116,10 @@ export function useMediaPreviewData(
                 filter: {
                   sourceId: sourceId ?? undefined,
                   dirPrefix: dirPath ?? undefined,
-                  // **「全部」= 图片/视频/音频这三个**（不是"不筛"）：文本类自 2026-10 起
-                  // 已进索引，但它是**图书预览**的内容（用户口径 2026-10-08）。
-                  mediaTypes: mediaTypesForFilter(typeFilter),
+                  // 请求的媒体类型恒为**图片/视频/音频这三个**（不是"不筛"）：文本类自
+                  // 2026-10 起已进索引，但它是**图书预览**的内容（用户口径 2026-10-08）；
+                  // 后缀筛选（D239）只在前端过一层，不改变这条请求口径。
+                  mediaTypes: mediaPreviewRequestTypes(),
                 },
                 cursor,
                 limit: MEDIA_PREVIEW_PAGE_LIMIT,
@@ -159,7 +157,7 @@ export function useMediaPreviewData(
         if (!isCancelled()) setLoading(false);
       }
     },
-    [repoId, albumId, sourceId, dirPath, typeFilter, refreshKey],
+    [repoId, albumId, sourceId, dirPath, refreshKey],
   );
 
   useEffect(() => {
@@ -192,9 +190,21 @@ export function useMediaPreviewData(
    * 后台翻页途中 `files` 只是"已取到的部分"，此时排序只代表这一部分——
    * 面板用 `loading` 给出提示（`mediaPreviewView.ts` 不再声称"只作用于已加载的一页"）。
    */
+  /**
+   * 后缀筛选（D239）：**在排序之前**过一层。
+   *
+   * 放在排序前而不是渲染时：三种视图（平铺 / 自适应 / 瀑布流）与列表都从 `items` 取数，
+   * 若在渲染处过滤，等于每条渲染路径各写一次筛选，行/列模型的输入也会与实际可见条目错位
+   * （虚拟化的行数与网格容器对不上 → 行错位、空白行）。
+   */
+  const filteredFiles = useMemo(
+    () => filterFilesByExtensions(files, extensions),
+    [files, extensions],
+  );
+
   const sortedFiles = useMemo(
-    () => sortFiles(files, sortKey, sortDir),
-    [files, sortKey, sortDir],
+    () => sortFiles(filteredFiles, sortKey, sortDir),
+    [filteredFiles, sortKey, sortDir],
   );
 
   const items = useMemo(

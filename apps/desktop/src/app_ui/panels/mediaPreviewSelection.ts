@@ -16,7 +16,7 @@ import type { DragEvent } from "react";
 import * as api from "../shared/api";
 import { useApp } from "../core/AppContext";
 import type { FileItem } from "../shared/types";
-import type { MediaPreviewItem, MediaTypeFilter } from "./mediaPreviewData";
+import type { MediaPreviewItem } from "./mediaPreviewData";
 
 /** 点击时按下的修饰键：Shift = 从锚点到当前项的连续范围；Ctrl/Cmd = 切换单项。 */
 export interface SelectModifiers {
@@ -56,7 +56,7 @@ export interface MediaSelection {
 /** 读取并按交互改动面板选中集（含选中变化 / 单击 / 双击的蓝图事件上报）。 */
 export function useMediaSelection(
   items: MediaPreviewItem[],
-  typeFilter: MediaTypeFilter,
+  extensionFilter: readonly string[],
 ): MediaSelection {
   const app = useApp();
   // Shift 范围选择的锚点（上一次点击项，随面板实例保存）。
@@ -64,11 +64,12 @@ export function useMediaSelection(
   // selection_change 异步取 context 的过期令牌：只让最后一次选中上报生效。
   const selectionTokenRef = useRef(0);
 
-  // 切换仓库或筛选（列表内容变化）时清空多选，避免残留失效选择。
+  // 切换仓库或后缀筛选（列表内容变化）时清空多选，避免残留失效选择。
+  // `extensionFilter` 是面板 state 送进来的数组：勾选变化才换身份，普通重渲染不变。
   useEffect(() => {
     app.setSelectedIds(new Set());
     anchorRef.current = null;
-  }, [app.repoId, typeFilter, app.setSelectedIds]);
+  }, [app.repoId, extensionFilter, app.setSelectedIds]);
 
   /**
    * 选中变化上报蓝图引擎（RFC 0007 实现期开放点）：`selection_change` 事件源，

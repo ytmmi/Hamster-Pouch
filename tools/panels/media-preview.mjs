@@ -184,28 +184,129 @@ check(
   // `app` 上下文对象在每次选中变化时都会换身份（`selectedIds` / `selectedFile` 是
   // `AppUiApp` 那个 `useMemo` 的依赖项）。若取数依赖它，用户每点一下缩略图都会重跑
   // 整个取数——在"翻完全库"的语义下就是每次点击重发上百次游标请求。
-  /\[repoId, albumId, sourceId, dirPath, typeFilter, refreshKey\]/.test(mediaFamilySrc) &&
-    !/\}, \[app, typeFilter\]\)/.test(mediaFamilySrc),
+  //
+  // 2026-11-24 / D239：类型档位（`typeFilter`）从依赖数组里消失（四档下拉已删），
+  // 后缀筛选（`extensions`）**也不许进**依赖数组——勾一个后缀只改哪几条可见，
+  // 重新翻一遍全库既慢又会让滚动位置与选中集无谓地重置。
+  /\[repoId, albumId, sourceId, dirPath, refreshKey\]/.test(mediaFamilySrc) &&
+    // 反向：后缀筛选是**前端**过一层（`[files, extensions]` 的 memo），不进取数的依赖数组
+    // ——勾一个后缀不该让整个来源重新翻一遍页。
+    /\[files, extensions\]/.test(mediaFamilySrc) &&
+    !/\[repoId, albumId, sourceId, dirPath[^\]]*extensions/.test(mediaFamilySrc),
 );
 
-// 类型筛选：**媒体预览永不请求文本类**（用户口径 2026-10-08「媒体预览不包含 text 类型，
-// text 类型在图书预览显示」，D95）。防的是"「全部」= 不筛"这个看似无害的写法：
+// 请求的媒体类型：**媒体预览永不请求文本类**（用户口径 2026-10-08「媒体预览不包含 text 类型，
+// text 类型在图书预览显示」，D95）。防的是"留空 = 不筛"这个看似无害的写法：
 // 文本类自 2026-10 起已进索引，不筛就会让它漏进媒体预览（以无缩略图的条目出现）。
 check(
-  "媒体预览的类型筛选档位与请求集合：**「全部」= 图片/视频/音频三个**，任何档位都不含 text",
-  eqList([...mediaView.MEDIA_TYPE_FILTERS], ["all", "image", "video", "audio"]) &&
-    Object.values(mediaView.MEDIA_FILTER_TYPES).every((types) => !types.includes("text")) &&
-    eqList(mediaView.mediaTypesForFilter("all"), ["image", "video", "audio"]) &&
-    eqList(mediaView.mediaTypesForFilter("image"), ["image"]) &&
-    eqList(mediaView.mediaTypesForFilter("video"), ["video"]) &&
-    eqList(mediaView.mediaTypesForFilter("audio"), ["audio"]) &&
-    // 正向锚点：取数把**档位映射成集合**交给 `file.query`（不是把档位当单值直传，
-    // 也不是留空表示"不筛"——留空就会把文本类放进来）。
-    /mediaTypes:\s*mediaTypesForFilter\(typeFilter\)/.test(mediaFamilySrc),
+  "媒体预览请求的媒体类型恒为**图片/视频/音频三个**，永不含 text",
+  eqList([...mediaView.MEDIA_PREVIEW_MEDIA_TYPES], ["image", "video", "audio"]) &&
+    eqList(mediaView.mediaPreviewRequestTypes(), ["image", "video", "audio"]) &&
+    // 正向锚点：取数把**常量集合**交给 `file.query`（不是留空表示"不筛"——留空就会把文本类放进来）。
+    /mediaTypes:\s*mediaPreviewRequestTypes\(\)/.test(mediaFamilySrc),
+);
+
+// ---- 后缀名筛选（D239：四档类型下拉 → 按后缀名多选）----
+//
+// 用户口径（2026-11-24）：「面板顶端的『图像、视频、音频』筛选更改为按后缀名筛选，
+// 后缀名是当前选择的源或相册内有的；后缀名筛选可以多选，复选框在后缀名前面，
+// 如果全部不勾选就是显示全部；后缀名后面显示该后缀在当前所选源或相册的图像数量」。
+//
+// 这一组是**行为断言**（直接跑真函数）：候选是否只来自当前来源、计数是否正确、
+// 「一个都不勾 = 全部」是否成立，正则一条都守不住。
+{
+  const sample = [
+    { relative_path: "a/photo.JPG" },
+    { relative_path: "a/clip.mp4" },
+    { relative_path: "a/shot.png" },
+    { relative_path: "a/shot2.PNG" },
+    { relative_path: "a/noext" },
+  ];
+  const facets = mediaView.extensionFacet(sample);
+  const byExt = new Map(facets.map((f) => [f.ext, f.count]));
+  check(
+    "后缀名候选只来自**当前来源/相册**的条目，并带该后缀的条目数（大小写归一）",
+    facets.length === 4 &&
+      byExt.get("jpg") === 1 &&
+      byExt.get("png") === 2 &&
+      byExt.get("mp4") === 1 &&
+      byExt.get("") === 1 &&
+      // 候选项的条目数之和 = 条目总数（不重复计、不丢项）。
+      facets.reduce((n, f) => n + f.count, 0) === sample.length,
+    `facets=${JSON.stringify(facets)}`,
+  );
+  check(
+    "后缀名候选的次序：**条目数降序**，同数按后缀名升序，无后缀恒排最后",
+    eqList(
+      facets.map((f) => f.ext),
+      ["png", "jpg", "mp4", ""],
+    ),
+    JSON.stringify(facets.map((f) => f.ext)),
+  );
+  check(
+    "后缀名多选：**一个都不勾 = 显示全部**；勾了就只留这些后缀（返回新数组，不改入参）",
+    eqList(
+      mediaView.filterFilesByExtensions(sample, []).map((f) => f.relative_path),
+      sample.map((f) => f.relative_path),
+    ) &&
+      eqList(
+        mediaView.filterFilesByExtensions(sample, ["png"]).map((f) => f.relative_path),
+        ["a/shot.png", "a/shot2.PNG"],
+      ) &&
+      eqList(
+        mediaView.filterFilesByExtensions(sample, ["mp4", "jpg"]).map((f) => f.relative_path),
+        ["a/photo.JPG", "a/clip.mp4"],
+      ) &&
+      mediaView.filterFilesByExtensions(sample, []).length === sample.length,
+  );
+  check(
+    "勾选 / 取消一个后缀：返回新数组且保持升序（勾选次序不影响筛选结果）",
+    eqList(mediaView.toggleExtension([], "png"), ["png"]) &&
+      eqList(mediaView.toggleExtension(["png"], "jpg"), ["jpg", "png"]) &&
+      eqList(mediaView.toggleExtension(["jpg", "png"], "jpg"), ["png"]) &&
+      eqList(mediaView.toggleExtension(["png"], "png"), []),
+  );
+}
+check(
+  "后缀筛选**在排序之前**过一层（三条渲染路径与行/列模型共用同一份可见条目）",
+  /filterFilesByExtensions\(files, extensions\)/.test(mediaFamilySrc) &&
+    /sortFiles\(filteredFiles, sortKey, sortDir\)/.test(mediaFamilySrc),
 );
 check(
-  "类型筛选的选项由取值域生成（手写四个 `<option>` 时，加档位忘了加选项不会被发现）",
-  /MEDIA_TYPE_FILTERS\.map\(/.test(mediaToolbarSrc) && !/<option value="all"/.test(mediaToolbarSrc),
+  "后缀筛选项由**未筛选**的条目算出（否则勾掉一种后缀它就凭空消失、再也取消不掉）",
+  /extensionFacet\(files\)/.test(mediaFamilySrc) && !/extensionFacet\(items\)/.test(mediaFamilySrc),
+);
+check(
+  "切源后**丢弃已不存在的后缀勾选**（否则筛成空面板、且下拉里没有它可取消）",
+  // 反向：`loading` 期间不得剔（首帧 files 还是空的，剔一次等于清空用户的勾选）。
+  /if \(loading\) return;/.test(mediaFamilySrc) &&
+    /const available = new Set\(extensions\.map\(\(facet\) => facet\.ext\)\);/.test(mediaFamilySrc) &&
+    /const kept = prev\.filter\(\(ext\) => available\.has\(ext\)\);/.test(mediaFamilySrc) &&
+    /\}, \[extensions, loading\]\);/.test(mediaFamilySrc),
+);
+check(
+  "后缀筛选弹层：候选不写死清单、复选框在**后缀名前面**、每项后面跟条目数",
+  // 候选来自 `facets`（面板按当前来源算好传进来），工具条里**不得**再写一份扩展名清单。
+  /facets\.filter\(/.test(mediaToolbarSrc) &&
+    /rows\.map\(/.test(mediaToolbarSrc) &&
+    !/\b(jpg|jpeg|png|gif|webp|mp4|mov|mp3|flac|wav)\b/.test(stripComments(mediaToolbarSrc)) &&
+    // 立体复选框在名字之前：`mp-ext-box` 的 span 必须先于 `mp-ext-name`。
+    /className=\{on \? "mp-ext-box on" : "mp-ext-box"\}[\s\S]{0,200}?className="mp-ext-name"/.test(
+      mediaToolbarSrc,
+    ) &&
+    /className="mp-ext-count">\{facet\.count\}</.test(mediaToolbarSrc) &&
+    // 选择后**不回显**已选后缀（用户口径 2026-11-24）：触发按钮里只能有「类型 + ▾」，
+    // 不得再出现 `mp-dd-value`（那是"永远有一个生效取值"的下拉才需要的形态）。
+    !/mp-dd-value/.test(mediaToolbarSrc) &&
+    // 弹层左边缘与按钮左边缘**平齐**（锚 `rect.left`，不是 `rect.right`）：
+    // 这是用户明确点名的位置偏差——锚右边缘时筛选窗看起来像右对齐的"下拉"。
+    /setAnchor\(\(prev\) => \(prev \? null : \{ x: rect\.left, y: rect\.bottom \+ 2 \}\)\)/.test(
+      mediaToolbarSrc,
+    ) &&
+    !/x: rect\.right/.test(mediaToolbarSrc) &&
+    // 勾选态用 `aria-pressed`（可点按钮，不是只读列表）。
+    /aria-pressed=\{on\}/.test(mediaToolbarSrc) &&
+    /onToggle\(facet\.ext\)/.test(mediaToolbarSrc),
 );
 
 check(
@@ -1051,7 +1152,8 @@ check(
     /usePanelSettingValue\(MEDIA_PANEL_ID, "imageSize", panelApi\)/.test(mediaFamilySrc) &&
     /usePanelSettingValue\(MEDIA_PANEL_ID, "sortKey", panelApi\)/.test(mediaFamilySrc) &&
     /usePanelSettingValue\(MEDIA_PANEL_ID, "sortDir", panelApi\)/.test(mediaFamilySrc) &&
-    /sortFiles\(files, sortKey, sortDir\)/.test(mediaFamilySrc) &&
+    // 排序的输入是**已过后缀筛选**的那一份（D239）：三条渲染路径与行/列模型共用同一份可见条目。
+    /sortFiles\(filteredFiles, sortKey, sortDir\)/.test(mediaFamilySrc) &&
     /mediaViewClass\(view\)/.test(mediaFamilySrc) &&
     /distributeColumns\(items, masonryColumns\)/.test(mediaFamilySrc) &&
     // 图片尺寸经 CSS 变量下发（一种设置、三种排布同一口径）。
@@ -1061,9 +1163,11 @@ check(
     /new ResizeObserver\(measure\)/.test(mediaFamilySrc),
 );
 check(
-  "图片尺寸滑条在「视图」**左边**，取值域来自纯函数常量，列表模式下置灰",
-  // 工具条顺序：滑条块在 `<ToolbarDropdown labelKey="media.settings.view"` 之前。
-  // （2026-09 第四轮拆分：工具条整块渲染落在 `mediaPreviewToolbar.tsx`。）
+  "工具条顺序：模式 → 后缀筛选 → 计数 → 尺寸滑条 → 视图 / 排序下拉（滑条仍在「视图」左边）",
+  // 后缀筛选排在模式切换之后、计数之前（用户口径「面板顶端的筛选」，位置不改）；
+  // 滑条块在 `<ToolbarDropdown labelKey="media.settings.view"` 之前。
+  // （2026-09 第四轮拆分：工具条整块渲染落在 `mediaPreviewToolbar.tsx`；D239 换掉了筛选本体。）
+  /<ExtensionFilterDropdown[\s\S]*?className="mp-count"[\s\S]*?className="mp-size"/.test(mediaToolbarSrc) &&
   /className="mp-size"[\s\S]*?<ToolbarDropdown\s+labelKey="media\.settings\.view"/.test(mediaToolbarSrc) &&
     /min=\{MEDIA_IMAGE_SIZE_MIN\}/.test(mediaToolbarSrc) &&
     /max=\{MEDIA_IMAGE_SIZE_MAX\}/.test(mediaToolbarSrc) &&

@@ -59,13 +59,22 @@ import type { FileItem } from "../shared/types";
 import { ThumbCell, getRatioCacheVersion, subscribeRatioChange } from "./mediaPreviewCell";
 import { getCachedRatio } from "../shared/ratioCache";
 import { useMediaFileActions } from "./mediaPreviewActions";
-import { useMediaPreviewData, type MediaTypeFilter } from "./mediaPreviewData";
+import { useMediaPreviewData } from "./mediaPreviewData";
 import { MediaContextMenu, useMediaContextMenu } from "./mediaPreviewMenu";
 import { useMediaSelection } from "./mediaPreviewSelection";
 import { createScrollSlot, onScrollEvent, planScrollApply } from "./mediaPreviewScroll";
 import { useMediaViewState } from "./mediaPreviewSession";
 import { MediaPreviewToolbar, type MediaPreviewMode } from "./mediaPreviewToolbar";
-import { AUDIO_CARD_RATIO, MASONRY_GAP, distributeColumns, masonryColumnCount, mediaViewClass, resolveRatio } from "./mediaPreviewView";
+import {
+  AUDIO_CARD_RATIO,
+  MASONRY_GAP,
+  distributeColumns,
+  extensionFacet,
+  masonryColumnCount,
+  mediaViewClass,
+  resolveRatio,
+  toggleExtension,
+} from "./mediaPreviewView";
 import {
   adaptiveCellIntrinsicHeight,
   adaptiveRowLayout,
@@ -144,7 +153,12 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
    */
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [viewMode, setViewMode] = useState<MediaPreviewMode>("thumb");
-  const [typeFilter, setTypeFilter] = useState<MediaTypeFilter>("all");
+  /**
+   * 工具条勾选的**后缀名**（D239）：空数组 = 不筛，显示全部（用户口径「全部不勾选就是显示全部」）。
+   *
+   * 与视图 / 排序的"本会话覆盖"同一口径：只活在面板 state 里，不落库。
+   */
+  const [selectedExtensions, setSelectedExtensions] = useState<string[]>([]);
   // 网格容器（平铺 / 自适应 / 瀑布流共用）：虚拟化要拿到**滚动容器元素**，
   // 且容器是条件渲染的——`useContainerRef` 用 callback ref 把"容器已就绪"变成可依赖信号。
   const {
@@ -177,7 +191,36 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
   // 面板**已加载**的文件与排序 / 解析后的条目（取数在 `mediaPreviewData.ts`）。
   // `loading`：全库可翻之后取数是"首屏第一页 + 后台继续翻完"，翻页期间计数如实提示；
   // 滚动位置恢复也要用它——翻完之后内容不再变长，恢复该收敛而不是永远挂着。
-  const { items, loading } = useMediaPreviewData(typeFilter, sortKey, sortDir);
+  const { files, items, loading } = useMediaPreviewData(sortKey, sortDir, selectedExtensions);
+
+  /**
+   * 后缀筛选的**候选清单**：由**当前来源/相册的条目**算出（用户口径：相册 a 只有 png 时
+   * 下拉里就只有 png），每项带该后缀的条目数。它由**未筛选**的 `files` 算出——
+   * 若从筛选后的条目算，勾掉一种后缀会让它在下次开下拉时凭空消失，用户就没法取消勾选了。
+   */
+  const extensions = useMemo(() => extensionFacet(files), [files]);
+
+  /** 勾选 / 取消一个后缀（纯函数给出新数组，勾选次序不影响结果）。 */
+  const handleToggleExtension = useCallback((ext: string) => {
+    setSelectedExtensions((prev) => toggleExtension(prev, ext));
+  }, []);
+
+  /**
+   * **丢弃已经不存在的后缀勾选**（切源 / 切相册 / 重新扫描后）。
+   *
+   * 勾了 png 之后切到一个只有 jpg 的源：png 不在 `extensions` 里，下拉里也就没有它，
+   * 于是用户**既看不到也取消不掉**这个勾选，而条目被筛成空——面板看起来"坏了"。
+   * 这里在取数结束后把不存在的勾选剔掉（`loading` 期间不判：首帧 `files` 还是空的，
+   * 那时剔等于把用户的勾选清空一次）。
+   */
+  useEffect(() => {
+    if (loading) return;
+    const available = new Set(extensions.map((facet) => facet.ext));
+    setSelectedExtensions((prev) => {
+      const kept = prev.filter((ext) => available.has(ext));
+      return kept.length === prev.length ? prev : kept;
+    });
+  }, [extensions, loading]);
 
   /**
    * **后台标签冻结**：面板内容被同组别的标签盖住时不渲染条目容器（下面三个分支都带这个条件）。
@@ -212,7 +255,7 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
     ensureSelected,
     selectAll,
     clear,
-  } = useMediaSelection(items, typeFilter);
+  } = useMediaSelection(items, selectedExtensions);
 
   // 四类文件操作（删除选中 / 重命名 / 复制路径 / 重新分析，见 `mediaPreviewActions.ts`）。
   const actions = useMediaFileActions();
@@ -628,8 +671,9 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
       <MediaPreviewToolbar
         viewMode={viewMode}
         onViewModeChange={setViewMode}
-        typeFilter={typeFilter}
-        onTypeFilterChange={setTypeFilter}
+        extensions={extensions}
+        selectedExtensions={selectedExtensions}
+        onToggleExtension={handleToggleExtension}
         selectedCount={selectedCount}
         totalCount={items.length}
         loading={loading}
