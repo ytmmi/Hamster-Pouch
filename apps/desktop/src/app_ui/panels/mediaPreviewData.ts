@@ -19,9 +19,12 @@ import { assetUrlOrEmpty } from "../shared/assetUrl";
 import { useApp } from "../core/AppContext";
 import type { FileItem, SourceItem } from "../shared/types";
 import {
+  filesAtTopLevel,
   filterFilesByExtensions,
+  folderFacet,
   mediaPreviewRequestTypes,
   sortFiles,
+  type FolderFacet,
   type MediaSortKey,
   type SortDirection,
 } from "./mediaPreviewView";
@@ -53,6 +56,14 @@ export interface MediaPreviewData {
    * 因此此时的前端排序（名称/时间/大小/类型）只代表已加载的部分。面板据此给出提示。
    */
   loading: boolean;
+  /**
+   * **第一层**子文件夹（含各自的条目数，D241）。
+   *
+   * 由**已过后缀筛选**的条目算出，且**不受**「显示子文件夹文件」影响：取消勾选只是把
+   * 文件区收敛到当前层级，子文件夹分区必须原地不动——否则一点取消勾选，文件夹卡片
+   * 自己就消失了，用户再也没有入口点回去。
+   */
+  folders: FolderFacet[];
 }
 
 /**
@@ -61,11 +72,18 @@ export interface MediaPreviewData {
  * `extensions` 是工具条勾选的后缀（空数组 = 不筛）：过滤在**前端**、
  * 发生在排序之前，因此"排序代表全库"的前提不变，也不会因为勾选后缀而重新翻页。
  * 注意它**不进** `load` 的依赖数组——勾后缀只改哪几条可见，不需要重新取数。
+ *
+ * `basePrefix` / `includeNested` 是子文件夹分区（D241）的输入：
+ * `basePrefix` = 面板当前层级（`app.dirPath`），决定"第一层子文件夹"相对谁；
+ * `includeNested` = 「显示子文件夹文件」的勾选态（缺省 `true`，保持既有行为）。
+ * 两者同样**不进** `load` 的依赖数组：它们只改"哪些条目进文件区"，不改变取数范围。
  */
 export function useMediaPreviewData(
   sortKey: MediaSortKey,
   sortDir: SortDirection,
   extensions: readonly string[] = [],
+  basePrefix: string | null = null,
+  includeNested = true,
 ): MediaPreviewData {
   const app = useApp();
   const [files, setFiles] = useState<FileItem[]>([]);
@@ -207,15 +225,41 @@ export function useMediaPreviewData(
     [filteredFiles, sortKey, sortDir],
   );
 
+  /**
+   * **第一层**子文件夹（D241，用户口径「子文件夹只显示 1 层，不进行递归」）。
+   *
+   * 由 `filteredFiles`（已过**后缀筛选**、未过「显示子文件夹文件」）算出，因此：
+   * - 筛了 png 之后，卡片上的数字是"这个文件夹里有几张 png"，与文件区口径一致；
+   * - 取消勾选「显示子文件夹文件」时卡片**仍在**——那是用户点回去的入口。
+   */
+  const folders = useMemo(
+    () => folderFacet(filteredFiles, basePrefix),
+    [filteredFiles, basePrefix],
+  );
+
+  /**
+   * 文件区实际列出的条目。
+   *
+   * 勾选「显示子文件夹文件」（缺省）时就是全部——**保持既有行为**；
+   * 取消勾选时只剩**直接位于当前层级**的文件（{@link filesAtTopLevel}）。
+   *
+   * 放在**排序之后**：排序仍是"对整份可见集合"的一次排序，行/列模型拿到的
+   * 也仍是同一份数组（在渲染处过滤会让虚拟化的行数与实际条目错位）。
+   */
+  const visibleFiles = useMemo(
+    () => (includeNested ? sortedFiles : filesAtTopLevel(sortedFiles, basePrefix)),
+    [sortedFiles, includeNested, basePrefix],
+  );
+
   const items = useMemo(
     () =>
-      sortedFiles.map((file) => {
+      visibleFiles.map((file) => {
         const base = sourceMap.get(file.source_id) ?? "";
         const full = base ? joinPath(base, file.relative_path) : "";
         return { file, url: assetUrlOrEmpty(full) };
       }),
-    [sortedFiles, sourceMap],
+    [visibleFiles, sourceMap],
   );
 
-  return { files, items, loading };
+  return { files, items, loading, folders };
 }

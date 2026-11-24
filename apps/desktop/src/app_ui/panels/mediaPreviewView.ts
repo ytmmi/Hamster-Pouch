@@ -346,6 +346,116 @@ export function toggleExtension(selected: readonly string[], ext: string): strin
     : [...selected, ext].sort((a, b) => a.localeCompare(b));
 }
 
+/* ── 子文件夹分区（D241，2026-11-24 用户口径） ────────────────────────────────
+ *
+ * 「面板中加入一条横线，分隔文件和子文件夹，子文件夹在上，文件在下」。
+ * 分区要回答两件事，这两件事都必须在纯函数里判定（门禁直接跑真函数断言）：
+ *
+ * 1. **一个文件属于哪个子文件夹**——只看**第一层**（用户后补口径：「子文件夹只显示
+ *    1 层，不进行递归」），更深的层级在点进文件夹之后自然成为新的第一层；
+ * 2. **文件区现在该列出哪些**——勾选「显示子文件夹文件」（缺省）时是全部；取消时只剩
+ *    **直接**位于当前层级的那些。
+ *
+ * 计数**含后代**：文件夹卡片上的数字要与「点进去之后看到的条数」一致，而媒体预览的
+ * 取数口径是 `dirPrefix`（`<dir>/<rel>` 开头，含更深子目录，见 `crates/hp-repo/src/file_repo.rs`）。
+ * 若卡片只数直接文件，点开后会多出一截，用户会以为文件夹"越点越多"。
+ */
+
+/** 归一化一条相对路径：统一成 `/`、去掉首尾斜杠（索引里的路径两种分隔符都出现过）。 */
+function normalizeRelPath(path: string): string {
+  return String(path ?? "")
+    .replace(/\\/g, "/")
+    .replace(/^\/+|\/+$/g, "");
+}
+
+/**
+ * 一个文件归属的**第一层**子文件夹（相对 `basePrefix`，即面板当前的 `dirPath`）。
+ *
+ * 返回 `""` 表示它**直接**位于当前层级（不隶属任何子文件夹），也就是"文件区"里
+ * 什么样的条目在「显示子文件夹文件」取消后仍然保留。
+ *
+ * - `topFolderOf("Raw/a.jpg")` → `"Raw"`；
+ * - `topFolderOf("Raw/sub/a.jpg")` → `"Raw"`（**只取第一层**，不递归）；
+ * - `topFolderOf("a.jpg")` → `""`；
+ * - `topFolderOf("Raw/sub/a.jpg", "Raw")` → `"sub"`（相对当前目录）；
+ * - 不在 `basePrefix` 之下的路径（切源途中的陈旧数据）→ `""`：它不隶属任何子文件夹，
+ *   因此不会凭空出现在某张卡片里；{@link filesAtTopLevel} 另有判定，不把它当成当前层级。
+ */
+export function topFolderOf(relativePath: string, basePrefix: string | null = null): string {
+  const path = normalizeRelPath(relativePath);
+  const base = normalizeRelPath(basePrefix ?? "");
+  let rest = path;
+  if (base) {
+    if (path === base) return "";
+    if (!path.startsWith(`${base}/`)) return "";
+    rest = path.slice(base.length + 1);
+  }
+  const slash = rest.indexOf("/");
+  return slash <= 0 ? "" : rest.slice(0, slash);
+}
+
+/** 子文件夹分区里的一张卡片：文件夹名 + 该文件夹（含后代）的条目数。 */
+export interface FolderFacet {
+  /** 相对当前层级的**第一层**文件夹名（不含分隔符）。 */
+  folder: string;
+  /** 该文件夹下的条目数（含更深子目录，与 `dirPrefix` 的取数口径一致）。 */
+  count: number;
+}
+
+/**
+ * 由**当前可见条目**算出第一层子文件夹清单（分区卡片的唯一数据源）。
+ *
+ * 输入是**已过后缀筛选**的条目：卡片上的数字必须与文件区实际显示的口径一致，
+ * 否则"筛了 png、文件夹却还报 171"。
+ *
+ * 排序与 {@link extensionFacet} 同口径：**条目数降序**、同数按名称升序（数字感知），
+ * 次序因此确定——不依赖查询顺序，否则同一份数据两次渲染可能给出不同次序。
+ * 根目录（`""`）**不产生卡片**：它不是子文件夹。
+ */
+export function folderFacet(
+  files: readonly { relative_path: string }[],
+  basePrefix: string | null = null,
+): FolderFacet[] {
+  const counts = new Map<string, number>();
+  for (const file of files) {
+    const folder = topFolderOf(file.relative_path, basePrefix);
+    if (!folder) continue;
+    counts.set(folder, (counts.get(folder) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([folder, count]) => ({ folder, count }))
+    .sort((a, b) =>
+      a.count !== b.count
+        ? b.count - a.count
+        : a.folder.localeCompare(b.folder, undefined, {
+            numeric: true,
+            sensitivity: "base",
+          }),
+    );
+}
+
+/**
+ * 只留**直接位于当前层级**的条目（「显示子文件夹文件」取消勾选时文件区的输入）。
+ *
+ * 纯函数、返回新数组：面板据此在**排序之后**过一层，三种视图与列表拿到的仍是
+ * 同一份可见条目（在渲染处过滤会让虚拟化的行/列模型与实际条目错位）。
+ */
+export function filesAtTopLevel<T extends { relative_path: string }>(
+  files: readonly T[],
+  basePrefix: string | null = null,
+): T[] {
+  const base = normalizeRelPath(basePrefix ?? "");
+  return files.filter((file) => {
+    const path = normalizeRelPath(file.relative_path);
+    if (base) {
+      // 不属于当前层级的一律不列（切源途中的陈旧行不能被当成"当前目录的文件"）。
+      if (!path.startsWith(`${base}/`)) return false;
+      return !path.slice(base.length + 1).includes("/");
+    }
+    return !path.includes("/");
+  });
+}
+
 /**
  * 图片尺寸（px）：面板右上角**滑条**与面板设置 `imageSize` 的共用取值域。
  *

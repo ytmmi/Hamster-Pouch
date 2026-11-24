@@ -101,6 +101,7 @@ export const MEDIA_FAMILY_FILES = [
   "apps/desktop/src/app_ui/panels/mediaPreviewScroll.ts",
   "apps/desktop/src/app_ui/panels/mediaPreviewSession.ts",
   "apps/desktop/src/app_ui/panels/mediaPreviewToolbar.tsx",
+  "apps/desktop/src/app_ui/panels/mediaPreviewFolders.tsx",
   "apps/desktop/src/app_ui/panels/mediaPreviewActions.ts",
   "apps/desktop/src/app_ui/panels/mediaPreviewMenu.tsx",
   "apps/desktop/src/app_ui/panels/mediaPreviewSelection.ts",

@@ -375,6 +375,9 @@ export const zhCN = {
   "media.filter.extSearch": "搜索文件类型",
   "media.filter.extEmpty": "没有匹配的后缀",
   "media.filter.extNone": "无后缀",
+  "media.showNestedFiles": "显示子文件夹文件",
+  "media.folderCount": "{count} 个素材",
+  "media.openFolder": "打开子文件夹：{name}",
   "media.selectedCount": "已选 {selected} / {total} 项",
   "media.itemCount": "{count} 项",
   // 后台翻页进度：全库可翻之后，取数是"首屏第一页 + 后台继续翻完"，

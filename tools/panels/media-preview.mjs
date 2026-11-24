@@ -58,6 +58,12 @@ const mediaToolbarSrc = readFileSync(
   join(ROOT, "apps/desktop/src/app_ui/panels/mediaPreviewToolbar.tsx"),
   "utf8",
 );
+// 子文件夹分区（D241）：卡片 + 横线 + 「显示子文件夹文件」选框。`.tsx` 不能被 Node 直接
+// 加载（JSX 不是可剥离语法），断言一律读**源码**（与工具条 / 注册表的做法一致）。
+const mediaFoldersSource = readFileSync(
+  join(ROOT, "apps/desktop/src/app_ui/panels/mediaPreviewFolders.tsx"),
+  "utf8",
+);
 // 后台冻结的判据（共享钩子）：面板不可见时不该继续干活。
 const panelForegroundSrc = readFileSync(
   join(ROOT, "apps/desktop/src/app_ui/shared/panelForeground.ts"),
@@ -1560,6 +1566,106 @@ check(
     /import \{ getCachedRatio \} from "\.\.\/shared\/ratioCache";/.test(mediaPanelSrc) &&
     /<ThumbCell/.test(mediaPanelSrc),
 );
+// ---- 子文件夹分区（D241，2026-11-24 用户口径）----
+//
+// 「面板中加入一条横线，分隔文件和子文件夹，子文件夹在上，文件在下，横线中加入
+// 『显示子文件夹文件』选框，默认选择」；补充「子文件夹只显示 1 层，不进行递归，
+// 如果无子文件夹，则显示原样，即无分隔线的样子」。
+//
+// 这一组是**行为断言**（直接跑真函数）：「第一层」「含后代计数」「取消勾选只留当前层级」
+// 三条都是纯路径判定，源码正则一条都守不住。
+const mediaFolders = await import(
+  pathToFileURL(join(ROOT, "apps/desktop/src/app_ui/panels/mediaPreviewFolders.tsx")).href
+).catch(() => null);
+
+{
+  const top = mediaView.topFolderOf;
+  check(
+    "子文件夹**只取第一层**（不递归）：深层文件归到它最外层的那个文件夹",
+    top("Raw/a.jpg") === "Raw" &&
+      top("Raw/sub/a.jpg") === "Raw" &&
+      top("Raw/sub/deep/a.jpg") === "Raw" &&
+      top("a.jpg") === "" &&
+      top("Raw") === "" &&
+      // 反斜杠路径（索引里两种分隔符都出现过）与当前目录前缀都要吃得下。
+      top("Raw\\sub\\a.jpg") === "Raw" &&
+      top("Raw/sub/a.jpg", "Raw") === "sub" &&
+      top("Raw/a.jpg", "Raw") === "" &&
+      // 不在当前层级之下的陈旧路径不得凭空落进某个卡片。
+      top("Other/a.jpg", "Raw") === "",
+    `raw=${top("Raw/sub/a.jpg")} base=${top("Raw/sub/a.jpg", "Raw")}`,
+  );
+
+  const sample = [
+    { relative_path: "Raw/a.jpg" },
+    { relative_path: "Raw/sub/b.jpg" },
+    { relative_path: "Raw/sub/deep/c.jpg" },
+    { relative_path: "Photos/d.jpg" },
+    { relative_path: "e.jpg" },
+  ];
+  const facets = mediaView.folderFacet(sample);
+  check(
+    "文件夹清单：**含后代**计数（与 `dirPrefix` 的取数口径一致）、根目录不产生卡片、次序确定",
+    JSON.stringify(facets) ===
+      JSON.stringify([
+        { folder: "Raw", count: 3 },
+        { folder: "Photos", count: 1 },
+      ]) &&
+      // 数完等于"除根目录外的全部条目"：不重复计、不丢项。
+      facets.reduce((n, f) => n + f.count, 0) === 4,
+    JSON.stringify(facets),
+  );
+
+  check(
+    "「显示子文件夹文件」取消勾选时**只留当前层级**的直接文件（勾选时是全部，保持既有行为）",
+    mediaView.filesAtTopLevel(sample).map((f) => f.relative_path).join(",") === "e.jpg" &&
+      mediaView
+        .filesAtTopLevel(sample, "Raw")
+        .map((f) => f.relative_path)
+        .join(",") === "Raw/a.jpg",
+    mediaView.filesAtTopLevel(sample).map((f) => f.relative_path).join(","),
+  );
+}
+
+check(
+  "分区**在文件之上**、横线带勾选框、无子文件夹时整块不渲染（连横线一起消失）",
+  // 组件：没有文件夹就 `null`——这条判断必须在组件里，调用点漏写就会留下一根空横线。
+  /if \(folders\.length === 0\) return null;/.test(mediaFoldersSource) &&
+    // 勾选框在**横线那一行**里，且缺省勾选由面板的 `useState(true)` 给出。
+    // 勾选框走**胶囊开关**（`app_ui` 不得出现原生复选框，见 `check:settings` 第 8.5 节）。
+    /<div className="mp-divider">[\s\S]{0,500}?<SwitchToggle[\s\S]{0,300}?label=\{t\("media\.showNestedFiles"\)\}/.test(
+      mediaFoldersSource,
+    ) &&
+    !/type="checkbox"/.test(mediaFoldersSource) &&
+    /const \[showNestedFiles, setShowNestedFiles\] = useState\(true\);/.test(mediaPanelSrc) &&
+    // 卡片排在上面、横线在下面（子文件夹在上、文件在下）。
+    /className="mp-folder-row"[\s\S]{0,2000}?className="mp-divider"/.test(mediaFoldersSource) &&
+    // 面板：分区挂在工具条之后、条目容器之前。
+    /<MediaPreviewToolbar[\s\S]{0,800}?<MediaPreviewFolders[\s\S]{0,400}?viewMode === "thumb"/.test(
+      mediaPanelSrc,
+    ) &&
+    // 相册视图没有目录层级：分区整块不出现，勾选态一律按"显示全部"。
+    /const folderScope = app\.albumId === null;/.test(mediaPanelSrc) &&
+    /const visibleFolders = folderScope \? folders : \[\];/.test(mediaPanelSrc) &&
+    /folderScope \? app\.dirPath : null/.test(mediaPanelSrc) &&
+    // 样式：横线是 1px 的实心块（不是 `<hr>`），卡片行与横线各占一行。
+    /\.mp-divider\s*\{[^}]*display:\s*flex/.test(stylesSource) &&
+    /\.mp-divider-line\s*\{[^}]*flex:\s*1/.test(stylesSource) &&
+    /\.mp-folder-row\s*\{[^}]*flex-wrap:\s*wrap/.test(stylesSource),
+);
+
+check(
+  "分区数据由**已过后缀筛选**的条目算出，且**不受**「显示子文件夹文件」影响（否则一取消勾选卡片就消失）",
+  // 正向：`folderFacet(filteredFiles, basePrefix)` —— 输入必须是筛选后的那一份。
+  /folderFacet\(filteredFiles, basePrefix\)/.test(mediaFamilySrc) &&
+    !/folderFacet\(files, basePrefix\)/.test(mediaFamilySrc) &&
+    // 反向：卡片数组与"只留当前层级"是两条独立的 memo，后者只改 `visibleFiles`。
+    /const visibleFiles = useMemo\(/.test(mediaFamilySrc) &&
+    /includeNested \? sortedFiles : filesAtTopLevel\(sortedFiles, basePrefix\)/.test(
+      mediaFamilySrc,
+    ),
+);
+
 check(
   "三种视图都**居中对齐**（图片宽度定死时余量左右均分，不许堆在右边留一条空白）；自适应被行高上限截住的行同理",
   /\.mp-grid\.mp-view-tile\s*\{[^}]*justify-content:\s*center/.test(stylesSource) &&

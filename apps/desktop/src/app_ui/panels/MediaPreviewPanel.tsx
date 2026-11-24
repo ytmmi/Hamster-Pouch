@@ -65,6 +65,7 @@ import { ThumbCell, getRatioCacheVersion, subscribeRatioChange } from "./mediaPr
 import { getCachedRatio } from "../shared/ratioCache";
 import { useMediaFileActions } from "./mediaPreviewActions";
 import { useMediaPreviewData } from "./mediaPreviewData";
+import { MediaPreviewFolders } from "./mediaPreviewFolders";
 import { MediaContextMenu, useMediaContextMenu } from "./mediaPreviewMenu";
 import { useMediaSelection } from "./mediaPreviewSelection";
 import { createScrollSlot, onScrollEvent, planScrollApply } from "./mediaPreviewScroll";
@@ -164,6 +165,16 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
    * 与视图 / 排序的"本会话覆盖"同一口径：只活在面板 state 里，不落库。
    */
   const [selectedExtensions, setSelectedExtensions] = useState<string[]>([]);
+  /**
+   * 「显示子文件夹文件」的勾选态（D241，**缺省勾选**）。
+   *
+   * 勾选（缺省）= 文件区同时列出子文件夹里的条目，与这个面板此前的行为**完全一致**
+   * ——新增的子文件夹分区因此不会让任何用户的既有浏览结果变短。
+   * 取消勾选 = 文件区只剩**直接位于当前层级**的文件（`filesAtTopLevel`）。
+   *
+   * 与后缀勾选、视图覆盖同一口径：**只活在面板 state 里，不落库**。
+   */
+  const [showNestedFiles, setShowNestedFiles] = useState(true);
   // 网格容器（平铺 / 自适应 / 瀑布流共用）：虚拟化要拿到**滚动容器元素**，
   // 且容器是条件渲染的——`useContainerRef` 用 callback ref 把"容器已就绪"变成可依赖信号。
   const {
@@ -204,7 +215,42 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
   // 面板**已加载**的文件与排序 / 解析后的条目（取数在 `mediaPreviewData.ts`）。
   // `loading`：全库可翻之后取数是"首屏第一页 + 后台继续翻完"，翻页期间计数如实提示；
   // 滚动位置恢复也要用它——翻完之后内容不再变长，恢复该收敛而不是永远挂着。
-  const { files, items, loading } = useMediaPreviewData(sortKey, sortDir, selectedExtensions);
+  /**
+   * 子文件夹分区**只在按目录浏览时成立**（D241）。
+   *
+   * 相册的成员是**跨源挑选**出来的一组文件，查询按 `album_members` 走，**不认**
+   * `dirPrefix`：此时若还画卡片，点进去什么都不会变（按钮点了没反应）；若还让
+   * 「显示子文件夹文件」生效，取消勾选会把相册成员按"是否在源根"劈成两半——两张
+   * 都是"控件在，但它管的事不存在"。因此相册视图里分区整块不出现，勾选态也一律
+   * 按"显示全部"处理（切换相册不会被上一个源里的勾选悄悄筛掉成员）。
+   */
+  const folderScope = app.albumId === null;
+
+  // 第五、六个参数是本轮新增的子文件夹分区输入（D241）：`app.dirPath` 决定"当前层级"
+  // （卡片与"只列当前层级"都相对它），`showNestedFiles` 只影响文件区，不影响卡片。
+  const { files, items, loading, folders } = useMediaPreviewData(
+    sortKey,
+    sortDir,
+    selectedExtensions,
+    folderScope ? app.dirPath : null,
+    !folderScope || showNestedFiles,
+  );
+
+  /** 分区要显示的卡片：相册视图下没有目录层级，一张都不给（见上面的 `folderScope`）。 */
+  const visibleFolders = folderScope ? folders : [];
+
+  /**
+   * 点开一个子文件夹：把当前层级落到它身上（与源面板点目录同一条导航口径）。
+   *
+   * 用 `joinPath` 同样的拼接规则（`/` 分隔；索引里的相对路径本来就是 `/`）：
+   * 当前层级为空时直接就是文件夹名，否则 `<dirPath>/<folder>`。
+   */
+  const openFolder = useCallback(
+    (folder: string) => {
+      app.setDirPath(app.dirPath ? `${app.dirPath}/${folder}` : folder);
+    },
+    [app],
+  );
 
   /**
    * 后缀筛选的**候选清单**：由**当前来源/相册的条目**算出（用户口径：相册 a 只有 png 时
@@ -700,6 +746,20 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
       />
 
       {!repoId && <span className="placeholder">{app.t("common.pleaseOpenRepo")}</span>}
+
+      {/* 子文件夹分区：**文件之上**、工具条之下，卡片 + 一条横线（横线右端是勾选框）。
+          没有子文件夹时组件自己返回 `null`——连横线一起消失（用户口径：
+          「如果无子文件夹，则显示原样，即无分隔线的样子」）。 */}
+      {repoId && (
+        <MediaPreviewFolders
+          folders={visibleFolders}
+          includeNested={showNestedFiles}
+          onToggleNested={setShowNestedFiles}
+          onOpen={openFolder}
+          theme={app.theme}
+          t={app.t}
+        />
+      )}
 
       {/* 三个条目容器都在**前台**才渲染（后台标签冻结，见 `foreground` 的说明）。 */}
       {repoId && foreground && viewMode === "thumb" && view === "masonry" && (

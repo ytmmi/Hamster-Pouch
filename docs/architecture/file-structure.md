@@ -567,8 +567,12 @@ apps/desktop/src/app_ui/
                             #   因此那条例外连同它的 `IntersectionObserver` 一并删除
                             #   取图按 `thumbRequestSize` 分档：缓存与预热键都是 `fileId@bucket`（D159）
     mediaPreviewDropdown.tsx # 工具条下拉
+    mediaPreviewFolders.tsx # 子文件夹分区（D241）：**第一层**文件夹卡片 + 一条横线，横线右端是
+                            #   「显示子文件夹文件」选框（缺省勾选）；`folders.length === 0` 时整块返回 `null`
+                            #   （用户口径：无子文件夹就显示原样、没有分隔线）
     mediaPreviewView.ts     # 取值域与纯函数（含 D239 的后缀名纯函数：`fileExtension` /
-                            #   `extensionFacet` / `filterFilesByExtensions` / `toggleExtension`）
+                            #   `extensionFacet` / `filterFilesByExtensions` / `toggleExtension`；D241 的子文件夹纯函数：
+                            #   `topFolderOf` / `folderFacet` / `filesAtTopLevel`）
     mediaPreviewVirtual.ts  # 虚拟化的行/列模型（纯函数：切行、行高、列偏移、窗口区间、自适应断行）
                             #   + `thumbPixelSize`（D159：按视图几何 × 图片宽度 × DPR 算缩略图长边需求）
     mediaPreviewVirtualRows.tsx # 行虚拟化的共享钩子（定高 / 测量 / 变量行高 + 滚动窗口）

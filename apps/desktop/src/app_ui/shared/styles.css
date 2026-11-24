@@ -1287,6 +1287,93 @@ button.danger {
   color: var(--fg-dim);
 }
 
+/* ── 子文件夹分区（D241）───────────────────────────────────────────────────
+
+   结构：卡片行在上、横线在下（横线右端是「显示子文件夹文件」选框），文件区接在横线
+   之后。**没有子文件夹时整个分区不渲染**（`MediaPreviewFolders` 返回 `null`），
+   所以这里不需要"只有横线"的形态。
+
+   分区自带滚动：一个源根下可能有几十个第一层文件夹，让它们把文件区顶到看不见，
+   等于让"子文件夹在上"变成"只剩子文件夹"。`max-height` 取三行卡片的高度
+   （38px × 3 + 两个 6px 间距），再多的靠横向换行后的纵向滚动。 */
+
+.mp-folders {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  flex: 0 0 auto;
+}
+
+.mp-folder-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 126px;
+  overflow: auto;
+}
+
+.mp-folder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  min-width: 0;
+  /* 与缩略图单元同款底板：卡片是"可以点进去的东西"，不是纯文字。 */
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 8px;
+  text-align: left;
+}
+
+.mp-folder:hover {
+  border-color: var(--accent);
+}
+
+/* 文件夹图标只认 `currentColor`（见 `panels/shared/icons`），配色交给这里。 */
+.mp-folder .tree-folder-icon {
+  flex: none;
+  color: var(--fg-dim);
+}
+
+.mp-folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-folder-count {
+  flex: none;
+  color: var(--fg-dim);
+  font-size: 11px;
+}
+
+/* 横线 + 勾选框：线占满剩余宽度，选框贴在右端。 */
+.mp-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mp-divider-line {
+  flex: 1;
+  min-width: 24px;
+  height: 1px;
+  background: var(--border);
+}
+
+.mp-divider-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 12px;
+  color: var(--fg-dim);
+  user-select: none;
+  white-space: nowrap;
+}
+
 .mp-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
