@@ -346,14 +346,14 @@ export function toggleExtension(selected: readonly string[], ext: string): strin
     : [...selected, ext].sort((a, b) => a.localeCompare(b));
 }
 
-/* ── 子文件夹分区（D241，2026-11-24 用户口径） ────────────────────────────────
+/* ── 子树分区（D241，2026-11-24 用户口径；D244 把表述统一为"子树"） ──────────
  *
  * 「面板中加入一条横线，分隔文件和子文件夹，子文件夹在上，文件在下」。
  * 分区要回答两件事，这两件事都必须在纯函数里判定（门禁直接跑真函数断言）：
  *
  * 1. **一个文件属于哪个子文件夹**——只看**第一层**（用户后补口径：「子文件夹只显示
  *    1 层，不进行递归」），更深的层级在点进文件夹之后自然成为新的第一层；
- * 2. **文件区现在该列出哪些**——勾选「显示子文件夹文件」（缺省）时是全部；取消时只剩
+ * 2. **文件区现在该列出哪些**——勾选「显示子树文件」（缺省）时是整棵子树；取消时只剩
  *    **直接**位于当前层级的那些。
  *
  * 计数**含后代**：文件夹卡片上的数字要与「点进去之后看到的条数」一致，而媒体预览的
@@ -372,7 +372,7 @@ function normalizeRelPath(path: string): string {
  * 一个文件归属的**第一层**子文件夹（相对 `basePrefix`，即面板当前的 `dirPath`）。
  *
  * 返回 `""` 表示它**直接**位于当前层级（不隶属任何子文件夹），也就是"文件区"里
- * 什么样的条目在「显示子文件夹文件」取消后仍然保留。
+ * 什么样的条目在「显示子树文件」取消后仍然保留。
  *
  * - `topFolderOf("Raw/a.jpg")` → `"Raw"`；
  * - `topFolderOf("Raw/sub/a.jpg")` → `"Raw"`（**只取第一层**，不递归）；
@@ -396,8 +396,15 @@ export function topFolderOf(relativePath: string, basePrefix: string | null = nu
 
 /** 子文件夹分区里的一张卡片：文件夹名 + 该文件夹（含后代）的条目数。 */
 export interface FolderFacet {
-  /** 相对当前层级的**第一层**文件夹名（不含分隔符）。 */
+  /** 相对当前层级的**第一层**文件夹名（相册视图里是相册 id，D246）。 */
   folder: string;
+  /**
+   * 卡片上显示的**名字**（缺省 = `folder`）。
+   *
+   * 目录视图里文件夹名就是显示名，两者相同；相册视图里 `folder` 是**相册 id**、
+   * 显示名是相册名，必须分开传——否则卡片上会出现一串 uuid。
+   */
+  label?: string;
   /** 该文件夹下的条目数（含更深子目录，与 `dirPrefix` 的取数口径一致）。 */
   count: number;
 }
@@ -435,7 +442,157 @@ export function folderFacet(
 }
 
 /**
- * 只留**直接位于当前层级**的条目（「显示子文件夹文件」取消勾选时文件区的输入）。
+ * 拼接一段相对前缀：`joinRelPrefix("Raw", "sub")` → `"Raw/sub"`，空段自动忽略。
+ *
+ * 与 `topFolderOf` / `parentPrefixOf` 同一套 `/` 归一规则，因此三者可以任意组合：
+ * "当前层级 = 子树根 + 面板自己的导航路径"这句话在代码里就是一次 join。
+ */
+export function joinRelPrefix(base: string | null, rel: string | null): string {
+  const b = normalizeRelPath(base ?? "");
+  const r = normalizeRelPath(rel ?? "");
+  if (!b) return r;
+  if (!r) return b;
+  return `${b}/${r}`;
+}
+
+/** 面板里的一张卡片（目录视图 = 一个文件夹；相册视图 = 一个子相册）。 */
+export interface SubtreeCard {
+  /** 目录视图是文件夹名；相册视图是相册 id（点击 = 切到那个相册）。 */
+  key: string;
+  /** 显示名。 */
+  label: string;
+  /** 卡片上显示的条目数（目录 = 该子树下的条目数；相册 = 该子相册子树下的条目数）。 */
+  count: number;
+}
+
+/** 相册视图里一棵相册树的最小形状（只取这里用得到的字段）。 */
+export interface AlbumTreeNode {
+  id: string;
+  name: string;
+  parent_album_id: string | null;
+}
+
+/**
+ * 相册视图的子树卡片：**子相册**（而不是路径目录）——这是 D246 的核心口径。
+ *
+ * 用户口径（2026-11-25）：「相册 a 挂载到 b 作为 b 的子树时，a 和 b 的文件是**平行**的」——
+ * 也就是说 b 的子树结构是**相册树**，不是文件路径树。b 自己的文件（`age fx/*.jpg`）与
+ * 子相册 `mrito` 的文件（`mrito/*.jpg`）按路径根本不在同一层，用路径求根只会把 b 自己
+ * 画成一张卡片（缺陷 0052/0053）；按相册树求卡片，b 下面就是 `mrito` / `鬼针草` 两张卡片。
+ *
+ * 计数取**该子相册整棵子树**的条目数（与点进去之后看到的条数一致）。
+ */
+export function albumCardFacets(
+  albums: readonly AlbumTreeNode[],
+  countsByAlbum: ReadonlyMap<string, number>,
+  parentId: string | null,
+): SubtreeCard[] {
+  const children = new Map<string, AlbumTreeNode[]>();
+  for (const album of albums) {
+    const parent = album.parent_album_id;
+    if (!parent) continue;
+    const list = children.get(parent) ?? [];
+    list.push(album);
+    children.set(parent, list);
+  }
+  // 子树计数：每个相册自己的条目数 + 全部后代的条目数。
+  const subtreeCount = (id: string, guard = 0): number => {
+    if (guard > 64) return 0;
+    let total = countsByAlbum.get(id) ?? 0;
+    for (const child of children.get(id) ?? []) total += subtreeCount(child.id, guard + 1);
+    return total;
+  };
+  if (!parentId) return [];
+  return (children.get(parentId) ?? [])
+    .map((album) => ({ key: album.id, label: album.name, count: subtreeCount(album.id) }))
+    // 与 `folderFacet` 同口径：条目数降序、同数按名字升序（数字感知）——次序确定，
+    // 不依赖查询顺序，否则同一份数据两次渲染可能给出不同次序。
+    .sort((a, b) =>
+      a.count !== b.count
+        ? b.count - a.count
+        : a.label.localeCompare(b.label, undefined, { numeric: true }),
+    );
+}
+
+/**
+ * 相册的**根前缀**（D246）：由成员归属推出，而不是由路径共同目录推（D245 的做法）。
+ *
+ * D245 用"成员相对路径的共同目录"当相册根，是因为相册的成员通常来自同一个目录；但相册
+ * 树可以**嵌套**：`age fx` 自己的文件在 `age fx/` 下，而被拖进它里面的 `mrito`、`鬼针草`
+ * 的文件分别在各自目录下——三者的共同目录是 `""`，于是根退化成源根，`age fx` 与两张子
+ * 相册卡片一起被画出来（缺陷 0053：用户看到的"子树还是显示了 age fx"）。
+ *
+ * 现在的判据是**归属**：只有"相册自己的成员"参与求根，子相册的成员不参与。于是
+ * `age fx` 的根回到 `age fx/`，卡片只剩 `mrito` 与 `鬼针草` 这两张**子相册**——它们与
+ * `age fx` 自己的文件是**平行**的两拨，正合用户口径。
+ *
+ * - `ownPaths` 是归属为**本相册**的成员路径（`album_id === 当前相册`）；
+ * - 没有自己的成员时返回 `""`（此时"相册自己"这一层不存在，卡片只列子相册）；
+ * - 与 D245 相同的保守取舍：自己的成员跨多个目录时退化为共同目录那一层。
+ */
+export function albumRootPrefix(ownPaths: readonly string[]): string {
+  if (ownPaths.length === 0) return "";
+  return commonDirPrefix(ownPaths);
+}
+
+/**
+ * 一组相对路径的**共同目录前缀**（不含文件名；没有共同目录时是 `""`）。
+ *
+ * 用途只有一个：相册视图的**子树根**（缺陷 0052）。相册的成员是"某个目录下的文件"，
+ * 它们的相对路径必然以那个目录开头——若从源根算起，媒体预览就会把**相册自己**画成
+ * 一张子树卡片（点进去看到的东西一模一样，等于点了个空）。把共同目录当作根之后，
+ * 卡片才真的是相册内部的下一层。
+ *
+ * - `["Raw/a.jpg", "Raw/sub/b.jpg"]` → `"Raw"`；
+ * - `["Raw/sub/a.jpg"]` → `"Raw/sub"`（只有一项时它的目录就是共同目录）；
+ * - `["a.jpg", "Raw/b.jpg"]` → `""`（顶层文件与子目录混装，没有共同目录）；
+ * - `[]` → `""`。
+ */
+export function commonDirPrefix(paths: readonly string[]): string {
+  let common: string[] | null = null;
+  for (const raw of paths) {
+    const path = normalizeRelPath(raw);
+    const slash = path.lastIndexOf("/");
+    // 顶层文件（没有目录）意味着没有任何"共同目录"可言，整组直接归零。
+    if (slash <= 0) return "";
+    const segments = path.slice(0, slash).split("/");
+    if (common === null) {
+      common = segments;
+      continue;
+    }
+    let keep = 0;
+    while (keep < common.length && keep < segments.length && common[keep] === segments[keep]) {
+      keep += 1;
+    }
+    common = common.slice(0, keep);
+    if (common.length === 0) return "";
+  }
+  return (common ?? []).join("/");
+}
+
+/**
+ * 只留**当前层级之下**的条目（含更深的子目录，D244）。
+ *
+ * 子树分区进入一层之后，文件区应当只剩这棵子树里的东西：源/目录视图的取数本来就带
+ * `dirPrefix`（后端已按前缀筛过，这里是恒等的），**相册视图**则是在全量成员上做同一件
+ * 事——相册的 `album.members` 不认 `dirPrefix`，只有前端能按 `relative_path` 把它收进
+ * 子树。两条路径共用这一个判据，才不会出现"目录里点进去变少、相册里点进去不变"。
+ *
+ * 前缀为空 = 不筛（返回全部）：根目录没有"之上"可言。
+ */
+export function filesUnderPrefix<T extends { relative_path: string }>(
+  files: readonly T[],
+  basePrefix: string | null = null,
+): T[] {
+  const base = normalizeRelPath(basePrefix ?? "");
+  if (!base) return [...files];
+  return files.filter((file) =>
+    normalizeRelPath(file.relative_path).startsWith(`${base}/`),
+  );
+}
+
+/**
+ * 只留**直接位于当前层级**的条目（「显示子树文件」取消勾选时文件区的输入）。
  *
  * 纯函数、返回新数组：面板据此在**排序之后**过一层，三种视图与列表拿到的仍是
  * 同一份可见条目（在渲染处过滤会让虚拟化的行/列模型与实际条目错位）。
@@ -454,6 +611,25 @@ export function filesAtTopLevel<T extends { relative_path: string }>(
     }
     return !path.includes("/");
   });
+}
+
+/**
+ * 当前层级的**上一级**（相对路径前缀的父级）。
+ *
+ * - 已经在根（`null` / `""`）→ `null`：那里没有"上一级"可点，卡片不该出现；
+ * - `"Raw"` → `""`：上一级就是根，返回空串**不是** `null`——两者语义不同
+ *   （空串 = 根、null = 没有父级），混淆会让用户在根目录看到一个点了不动的卡片；
+ * - `"Raw/sub"` → `"Raw"`；反斜杠路径一并归一。
+ *
+ * 这是"进入子树之后仍能退回去"的唯一判据：面板把它的返回值交给
+ * {@link fileAtTopLevel} 同样的导航路径，因此"上一级"与"点文件夹进去"走的是同一套
+ * 前缀语义，不会出现"点进去能列出文件、点回来却是一场空"。
+ */
+export function parentPrefixOf(prefix: string | null): string | null {
+  const base = normalizeRelPath(prefix ?? "");
+  if (!base) return null;
+  const slash = base.lastIndexOf("/");
+  return slash <= 0 ? "" : base.slice(0, slash);
 }
 
 /**

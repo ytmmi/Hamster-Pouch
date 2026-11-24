@@ -14,12 +14,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import * as api from "../shared/api";
+import type { AlbumItem } from "../shared/types";
 import { errorTextOf } from "../shared/api/response";
 import { assetUrlOrEmpty } from "../shared/assetUrl";
 import { useApp } from "../core/AppContext";
 import type { FileItem, SourceItem } from "../shared/types";
 import {
+  albumCardFacets,
   filesAtTopLevel,
+  filesUnderPrefix,
   filterFilesByExtensions,
   folderFacet,
   mediaPreviewRequestTypes,
@@ -57,13 +60,23 @@ export interface MediaPreviewData {
    */
   loading: boolean;
   /**
-   * **第一层**子文件夹（含各自的条目数，D241）。
+   * **第一层**子树（含各自的条目数，D241）。
    *
-   * 由**已过后缀筛选**的条目算出，且**不受**「显示子文件夹文件」影响：取消勾选只是把
-   * 文件区收敛到当前层级，子文件夹分区必须原地不动——否则一点取消勾选，文件夹卡片
+   * 由**已过后缀筛选**的条目算出，且**不受**「显示子树文件」影响：取消勾选只是把
+   * 文件区收敛到当前层级，子树分区必须原地不动——否则一点取消勾选，文件夹卡片
    * 自己就消失了，用户再也没有入口点回去。
    */
   folders: FolderFacet[];
+  /**
+   * 子树卡片是不是**相册卡片**（D246）。
+   *
+   * 为真时 `folders[].folder` 是**相册 id**：点击卡片 = 切到那个相册（相册嵌套就是
+   * 相册树的层），而不是"把面板的目录前缀推一层"。用户在相册视图里点 `mrito`，看到的
+   * 应当是相册 `mrito` 本身。
+   */
+  albumCards: boolean;
+  /** 当前相册的**父相册 id**（`null` = 顶级相册 / 目录视图）。相册视图的"上一级"。 */
+  albumParentId: string | null;
 }
 
 /**
@@ -73,22 +86,34 @@ export interface MediaPreviewData {
  * 发生在排序之前，因此"排序代表全库"的前提不变，也不会因为勾选后缀而重新翻页。
  * 注意它**不进** `load` 的依赖数组——勾后缀只改哪几条可见，不需要重新取数。
  *
- * `basePrefix` / `includeNested` 是子文件夹分区（D241）的输入：
- * `basePrefix` = 面板当前层级（`app.dirPath`），决定"第一层子文件夹"相对谁；
- * `includeNested` = 「显示子文件夹文件」的勾选态（缺省 `true`，保持既有行为）。
- * 两者同样**不进** `load` 的依赖数组：它们只改"哪些条目进文件区"，不改变取数范围。
+ * `scopePath` / `includeNested` / `albumScoped` 是子树分区（D241 / D244 / D245）的输入：
+ * `scopePath` = **面板自己的导航层级**（目录视图是 `app.dirPath`、相册视图是面板内的
+ * `treeScopePath`，两者都相对各自的根），决定"第一层子树"相对谁、文件区收在哪棵子树里；
+ * `includeNested` = 「显示子树文件」的勾选态（缺省 `true`，保持既有行为）；
+ * `albumScoped` = 当前是不是**相册**视图。为真时层级改用**相册树**：子树卡片是子相册，
+ * 文件区按成员的**归属**（`album_id`）切而不是按路径切——相册自己的文件与子相册的
+ * 文件是**平行**的两拨（D246，缺陷 0053）。
+ * 三者同样**不进** `load` 的依赖数组：它们只改"哪些条目进文件区"，不改变取数范围。
  */
 export function useMediaPreviewData(
   sortKey: MediaSortKey,
   sortDir: SortDirection,
   extensions: readonly string[] = [],
-  basePrefix: string | null = null,
+  scopePath: string | null = null,
   includeNested = true,
+  albumScoped = false,
 ): MediaPreviewData {
   const app = useApp();
   const [files, setFiles] = useState<FileItem[]>([]);
   const [sources, setSources] = useState<SourceItem[]>([]);
   const [loading, setLoading] = useState(false);
+  /**
+   * 仓库下的**全部相册**（D246）：相册视图的子树卡片来自**相册树**而不是文件路径。
+   *
+   * 只在相册视图里取（`albumScoped`），并且与文件取数**并行**——两者互不依赖，
+   * 串行会让面板多等一个往返。失败时保持空数组：卡片区不出现，文件区照常工作。
+   */
+  const [albums, setAlbums] = useState<AlbumItem[]>([]);
 
   /**
    * 取数只依赖"**看的是哪个来源**"这四个值，**不依赖 `app` 整个对象**。
@@ -194,6 +219,47 @@ export function useMediaPreviewData(
     };
   }, [repoId, load]);
 
+  /**
+   * 相册树（D246）：只在相册视图里取，切走时清空——卡片区跟着消失，不会留着上一个相册的
+   * 子相册。取数失败不改文件区（相册列表坏掉不该让预览整块变空）。
+   */
+  useEffect(() => {
+    if (!repoId || !albumScoped) {
+      setAlbums([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const list = await api.albumList({ repoId });
+        if (!cancelled) setAlbums(list);
+      } catch {
+        if (!cancelled) setAlbums([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [repoId, albumScoped, refreshKey]);
+
+  /**
+   * 每个相册**自己的**条目数（D246）：卡片上的数字由整棵子树累加得出，而不是再发一遍
+   * 查询——已经拿到的成员就带 `album_id`，按它分组即可。
+   *
+   * 用**未过后缀筛选**的 `files`：台账式的数字（相册里有几条）不该随后缀筛选跳动，
+   * 与 `folders` 的计数口径（筛选后）分开——后者回答的是"这张卡片现在能点出几条"。
+   */
+  const albumCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!albumScoped) return map;
+    for (const file of files) {
+      const owner = file.album_id;
+      if (!owner) continue;
+      map.set(owner, (map.get(owner) ?? 0) + 1);
+    }
+    return map;
+  }, [albumScoped, files]);
+
   const sourceMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const s of sources) {
@@ -226,40 +292,110 @@ export function useMediaPreviewData(
   );
 
   /**
-   * **第一层**子文件夹（D241，用户口径「子文件夹只显示 1 层，不进行递归」）。
+   * 相册视图把树的**层级**交给相册树而不是文件路径（D246）。
    *
-   * 由 `filteredFiles`（已过**后缀筛选**、未过「显示子文件夹文件」）算出，因此：
-   * - 筛了 png 之后，卡片上的数字是"这个文件夹里有几张 png"，与文件区口径一致；
-   * - 取消勾选「显示子文件夹文件」时卡片**仍在**——那是用户点回去的入口。
+   * 用户口径：「相册 a 挂载到 b 作为 b 的子树时，a 和 b 的文件是**平行**的」——b 的子树
+   * 结构就是相册树本身。用路径求根（D245）在嵌套相册上必然失败：b 自己的文件在 `b/` 下、
+   * 子相册的在 `mrito/` 下，共同目录是 `""`，于是 b 自己被画成一张卡片（缺陷 0053）。
+   *
+   * 因此相册视图里 `files` 只保留**本相册自己的成员**（`album_id === app.albumId`），
+   * 子树卡片由子相册列表给出；"显示子树文件"勾选时才把整棵子树的成员也列进来。
    */
-  const folders = useMemo(
-    () => folderFacet(filteredFiles, basePrefix),
-    [filteredFiles, basePrefix],
+  const ownFiles = useMemo(
+    () => (albumScoped ? files.filter((f) => (f.album_id ?? null) === albumId) : files),
+    [albumScoped, files, albumId],
   );
 
   /**
-   * 文件区实际列出的条目。
+   * 目录视图的层级前缀 = 面板自己的导航路径（`app.dirPath`，本来就相对源根）。
    *
-   * 勾选「显示子文件夹文件」（缺省）时就是全部——**保持既有行为**；
-   * 取消勾选时只剩**直接位于当前层级**的文件（{@link filesAtTopLevel}）。
-   *
-   * 放在**排序之后**：排序仍是"对整份可见集合"的一次排序，行/列模型拿到的
-   * 也仍是同一份数组（在渲染处过滤会让虚拟化的行数与实际条目错位）。
+   * **相册视图不用它**（D246）：相册的层级是**相册树**，不是文件路径。
    */
-  const visibleFiles = useMemo(
-    () => (includeNested ? sortedFiles : filesAtTopLevel(sortedFiles, basePrefix)),
-    [sortedFiles, includeNested, basePrefix],
+  const basePrefix = useMemo(() => (albumScoped ? "" : (scopePath ?? "")), [albumScoped, scopePath]);
+
+  /**
+   * 子树卡片（D246）。两种浏览范围的数据源完全不同：
+   *
+   * - **目录视图**：按路径第一段聚合（`folderFacet`，D241）——文件夹就是磁盘上的目录；
+   * - **相册视图**：按**相册树**的下级（`albumCardFacets`）——卡片是**子相册**，不是路径
+   *   目录。用户口径：「相册 a 挂载到 b 作为 b 的子树时，a 和 b 的文件是**平行**的」：
+   *   `age fx` 自己的图在 `age fx/` 下、子相册的图在 `mrito/`、`鬼针草/` 下，按路径求卡片
+   *   只会把 `age fx` 自己画出来（缺陷 0053）；按相册树求，卡片是 `mrito` 与 `鬼针草`。
+   *
+   * 两者都**不受**「显示子树文件」影响：取消勾选只收敛文件区，卡片是点进去的入口。
+   */
+  const folders = useMemo<FolderFacet[]>(() => {
+    if (!albumScoped) return folderFacet(sortedFiles, basePrefix);
+    return albumCardFacets(albums, albumCounts, albumId).map((card) => ({
+      folder: card.key,
+      label: card.label,
+      count: card.count,
+    }));
+  }, [albumScoped, sortedFiles, basePrefix, albums, albumCounts, albumId]);
+
+  /**
+   * 目录视图：先收进子树，再决定要不要连更深层一起列。
+   *
+   * 两级分开是必需的：`filesUnderPrefix` 回答"哪些条目属于这棵子树"，`filesAtTopLevel`
+   * 回答"其中哪些直接躺在这一层"。合并成一步就表达不出"整棵子树 / 只看这一层"两种状态。
+   */
+  const scopedFiles = useMemo(
+    () => filesUnderPrefix(sortedFiles, basePrefix),
+    [sortedFiles, basePrefix],
   );
+
+  /**
+   * 文件区实际列出的条目（D246）。
+   *
+   * **相册视图按"归属"切，不按路径切**：`album.members` 返回的已经是整棵子树的成员，
+   * 每条都带 `album_id`（它真正挂在哪个相册上）。因此：
+   * - 勾选「显示子树文件」（缺省）= 整棵子树，子相册的成员与自己的**平行**列出；
+   * - 取消勾选 = **排除式筛选**，只留 `album_id === 当前相册` 的那些（用户口径：
+   *   「age fx 的图像应该是通过取消『显示子树文件』来进行排除式筛选的」）。
+   *
+   * 目录视图仍走前缀：后端已按 `dirPrefix` 筛过，这里只是一层防御。
+   */
+  const visibleFiles = useMemo(() => {
+    if (albumScoped) {
+      // 勾选 = 整棵子树（后端已按子树聚合）；取消 = 只留**归属本相册**的成员。
+      // **不能**再套 `filesAtTopLevel`：那按路径切，会把本相册放在子目录里的自有文件
+      // 一起滤掉（`age fx/a.jpg` 本身就含分隔符）——归属才是相册的坐标系。
+      return includeNested ? sortedFiles : ownFiles;
+    }
+    return includeNested ? scopedFiles : filesAtTopLevel(scopedFiles, basePrefix);
+  }, [albumScoped, includeNested, sortedFiles, ownFiles, scopedFiles, basePrefix]);
+
+  /** 文件区实际渲染的条目。 */
+  const shownFiles = visibleFiles;
 
   const items = useMemo(
     () =>
-      visibleFiles.map((file) => {
+      shownFiles.map((file) => {
         const base = sourceMap.get(file.source_id) ?? "";
         const full = base ? joinPath(base, file.relative_path) : "";
         return { file, url: assetUrlOrEmpty(full) };
       }),
-    [visibleFiles, sourceMap],
+    [shownFiles, sourceMap],
   );
 
-  return { files, items, loading, folders };
+  /**
+   * 当前相册的**父相册 id**（D246：相册视图的"上一级"是相册树上的父级，不是路径）。
+   *
+   * `null` = 顶级相册或列表还没到；面板据此决定要不要画"上一级"卡片。
+   */
+  const albumParentId = useMemo(() => {
+    if (!albumScoped || !albumId) return null;
+    const current = albums.find((a) => a.id === albumId);
+    return current?.parent_album_id ?? null;
+  }, [albumScoped, albumId, albums]);
+
+  return {
+    files,
+    items,
+    loading,
+    folders,
+    albumParentId,
+    /** 相册视图的子树卡片是否为**相册**（`folder` 字段是相册 id，点击要切相册）。 */
+    albumCards: albumScoped,
+  };
 }

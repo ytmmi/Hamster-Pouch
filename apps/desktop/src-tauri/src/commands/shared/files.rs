@@ -23,6 +23,12 @@ pub(crate) struct AlbumFileItem {
     /// 不得当成 0 或 1:1——那会把"未知"渲染成错得确定的布局。
     pub(crate) width: Option<u32>,
     pub(crate) height: Option<u32>,
+    /// **本条成员真正所属的相册 id**（D246）。
+    ///
+    /// 相册成员按**子树**聚合（D244）后，父相册的列表里会混进子相册的成员；界面据此把
+    /// "相册自己的文件"与"来自子相册的文件"分开（用户口径：两者**平行**，不是嵌套）。
+    /// `file.query` 的结果没有"所属相册"这一层，一律为 `None`。
+    pub(crate) album_id: Option<String>,
 }
 
 /// 文件索引行 → 返回项。
@@ -37,5 +43,6 @@ pub(crate) fn file_to_item(f: FileIndexRow) -> AlbumFileItem {
         mtime: f.mtime,
         width: f.width,
         height: f.height,
+        album_id: None,
     }
 }

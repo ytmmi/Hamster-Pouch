@@ -17,6 +17,54 @@ use hp_db::{now_iso, require_nonempty, store_err};
 /// `album.members` 单页上限（与 `file.query` 的 `FILE_QUERY_MAX_LIMIT` 同量级）。
 pub const ALBUM_MEMBERS_MAX_LIMIT: i64 = 1000;
 
+/// 相册**子树**的递归 CTE（D244）：相册自身的成员 + 全部后代相册的成员。
+///
+/// 参数 `?1` = 起始相册 id。两段 CTE 各自负责一件事：
+///
+/// - `album_subtree`：沿 `parent_album_id` 向下收全部后代（`UNION` 去重，脏数据里的环
+///   也会自然终止）；
+/// - `subtree_member`：把子树里各相册的成员按 `file_id` **合并去重**，`added_at` 取
+///   最早的那次加入，并带出**它真正所属的相册 id**（D246）。同一个文件同时属于父相册
+///   与子相册时只能出现一次——否则分页会重复返回、计数会偏大；而 `album_id` 让界面
+///   分得清"这条是相册自己的"与"这条来自子相册"，子树分区因此不会把相册自己那一层
+///   画成一张卡片（缺陷 0053）。
+///
+/// **为什么成员查询要按子树聚合**：相册树是"父相册 = 一组相册"的容器（D128/D130），
+/// 用户把一个相册拖进另一个相册之后，父相册应当列出子相册里的对象——否则"拖进去"在
+/// 数字上什么都看不见（记录成员不动、父相册计数不涨），那正是缺陷 0051。
+/// 递归深度不做额外上限：`albums` 的父子关系由 `album.move` 的禁环校验守住，
+/// 这里再用 `UNION`（而不是 `UNION ALL`）兜一层，脏数据也不会让查询发散。
+const ALBUM_SUBTREE_CTE: &str = "WITH RECURSIVE album_subtree(album_id) AS (
+        SELECT ?1
+        UNION
+        SELECT child.id FROM albums child
+            JOIN album_subtree parent ON child.parent_album_id = parent.album_id
+    ),
+    subtree_member(file_id, album_id, added_at) AS (
+        SELECT file_id, album_id, added_at FROM (
+            SELECT m.file_id, m.album_id, m.added_at,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY m.file_id ORDER BY m.added_at, m.album_id
+                   ) AS rn
+            FROM album_member m
+            JOIN album_subtree s ON s.album_id = m.album_id
+        ) WHERE rn = 1
+    )";
+
+/// **只含相册自身**成员的同构 CTE（D246）：子树版本把后代相册的成员也并进来，而界面在
+/// **相册根**那一层需要分开两拨——`age fx` 自己的文件与它的子相册（`mrito`、`鬼针草`）
+/// 的文件是**平行**的，不是嵌套的。两者共用同一个 `subtree_member` 列形状（`file_id` /
+/// `album_id` / `added_at`），调用方只切 CTE，不改后面的 SQL。
+const ALBUM_OWN_MEMBER_CTE: &str = "WITH subtree_member(file_id, album_id, added_at) AS (
+        SELECT file_id, album_id, added_at FROM album_member WHERE album_id = ?1
+    )";
+
+/// 一页**带归属**的相册成员：`(文件行, 该成员真正所属的相册 id)`。
+///
+/// 单独命名而不是把元组写在返回类型里（D246）：`clippy::type_complexity` 会拦下嵌套
+/// 泛型；而调用方也确实应该看见"这一列是归属"这个语义，而不是一个匿名字符串。
+pub type AlbumMemberOwner = (FileIndexRow, String);
+
 /// 相册成员的键集游标：指向排序键 `(added_at, file_id)` 上**最后一个已返回行**。
 ///
 /// 对外是**不透明字符串**（[`AlbumMemberCursor::encode`] / [`AlbumMemberCursor::decode`]）：
@@ -526,6 +574,30 @@ impl RepoDb {
         cursor: Option<&AlbumMemberCursor>,
         limit: i64,
     ) -> HpResult<(Vec<FileIndexRow>, Option<AlbumMemberCursor>)> {
+        let (rows, next) = self.query_album_members_page_with_owner(
+            album_id, want_image, want_video, want_audio, cursor, limit, true,
+        )?;
+        Ok((rows.into_iter().map(|(file, _)| file).collect(), next))
+    }
+
+    /// [`Self::query_album_members_page`] 的**带归属**版本（D246）。
+    ///
+    /// 多返回一列"这条成员**真正**挂在哪个相册上"：整棵子树聚合之后，界面需要把
+    /// "相册自己的文件"与"来自子相册的文件"分开——它们**平行**，不是嵌套（用户口径：
+    /// 相册 a 挂到 b 下之后，a 与 b 的文件是平行的两拨，b 自己那一层不该因此消失）。
+    ///
+    /// `nested = false` 时只查相册**自身**的成员（`ALBUM_OWN_MEMBER_CTE`），用于"只看本层"。
+    #[allow(clippy::too_many_arguments)]
+    pub fn query_album_members_page_with_owner(
+        &self,
+        album_id: &str,
+        want_image: bool,
+        want_video: bool,
+        want_audio: bool,
+        cursor: Option<&AlbumMemberCursor>,
+        limit: i64,
+        nested: bool,
+    ) -> HpResult<(Vec<AlbumMemberOwner>, Option<AlbumMemberCursor>)> {
         require_nonempty(album_id, "相册 ID")?;
         let album = self
             .get_album(album_id)?
@@ -536,12 +608,12 @@ impl RepoDb {
 
         // 静态 SQL：列清单用 `FILE_COLUMNS_F`，末尾额外带回 `m.added_at` 供游标使用。
         let sql = format!(
-            "SELECT {FILE_COLUMNS_F}, m.added_at
-             FROM album_member m
+            "{subtree}
+             SELECT {FILE_COLUMNS_F}, m.added_at, m.album_id
+             FROM subtree_member m
              JOIN files f ON f.id = m.file_id
              JOIN sources s ON s.id = f.source_id
-             WHERE m.album_id = ?1
-               AND s.repo_id = ?2
+             WHERE s.repo_id = ?2
                AND s.mounted = 1
                AND f.missing_status = 0
                AND (   (?3 = 1 AND f.media_type = 'image')
@@ -553,6 +625,13 @@ impl RepoDb {
                AND {excluded}
              ORDER BY m.added_at, m.file_id
              LIMIT ?9",
+            // D246：`nested = false` 时只取相册**自身**的成员（相册根那一层要与子相册的
+            // 文件分开——它们是平行的两拨，不是嵌套的）。
+            subtree = if nested {
+                ALBUM_SUBTREE_CTE
+            } else {
+                ALBUM_OWN_MEMBER_CTE
+            },
             excluded = EXCLUDED_PATH_PREDICATE
         );
 
@@ -574,8 +653,13 @@ impl RepoDb {
                     limit + 1
                 ],
                 |row| {
-                    // 文件列占 0..N，`added_at` 是最后一列。
-                    Ok((row_to_file(row)?, row.get::<_, String>(FILE_COLUMN_COUNT)?))
+                    // 文件列占 0..N；最后一列是 `added_at`（游标），再前一列是成员归属
+                    // 的相册 id（D246）。
+                    Ok((
+                        row_to_file(row)?,
+                        row.get::<_, String>(FILE_COLUMN_COUNT)?,
+                        row.get::<_, String>(FILE_COLUMN_COUNT + 1)?,
+                    ))
                 },
             )
             .map_err(|e| store_err("读取相册成员分页", e))?
@@ -588,14 +672,17 @@ impl RepoDb {
             rows.truncate(limit as usize);
         }
         let next_cursor = if has_more {
-            rows.last().map(|(file, added_at)| AlbumMemberCursor {
+            rows.last().map(|(file, added_at, _)| AlbumMemberCursor {
                 added_at: added_at.clone(),
                 file_id: file.id.as_str().to_string(),
             })
         } else {
             None
         };
-        Ok((rows.into_iter().map(|(f, _)| f).collect(), next_cursor))
+        Ok((
+            rows.into_iter().map(|(f, _, owner)| (f, owner)).collect(),
+            next_cursor,
+        ))
     }
 
     /// 查询单个相册成员；不存在返回 `None`。
@@ -650,18 +737,22 @@ impl RepoDb {
             .map_err(|e| store_err("统计相册成员数", e))
     }
 
-    /// 统计相册中**可见**的成员数：与 [`Self::query_album_members_page`] 同一过滤口径
-    /// （离线源排除 + 被排除子目录排除，D149）。
+    /// 统计相册**子树**中**可见**的成员数：与 [`Self::query_album_members_page`] 同一过滤口径
+    /// （相册自身 + 全部后代相册、按文件去重，离线源排除 + 被排除子目录排除，D149 / D244）。
+    ///
+    /// 计数与分页必须**逐项同口径**：两侧都走 [`ALBUM_SUBTREE_CTE`]，否则列表里的条数
+    /// 与列表行尾的数字会对不上——那正是缺陷 0051 的一半（另一半是相册树上的数字）。
     pub fn count_visible_album_members(&self, album_id: &str) -> HpResult<i64> {
         let sql = format!(
-            "SELECT COUNT(*)
-             FROM album_member m
+            "{subtree}
+             SELECT COUNT(*)
+             FROM subtree_member m
              JOIN files f ON f.id = m.file_id
              JOIN sources s ON s.id = f.source_id
-             WHERE m.album_id = ?1
-               AND s.mounted = 1
+             WHERE s.mounted = 1
                AND f.missing_status = 0
                AND {excluded}",
+            subtree = ALBUM_SUBTREE_CTE,
             excluded = EXCLUDED_PATH_PREDICATE
         );
         self.conn()

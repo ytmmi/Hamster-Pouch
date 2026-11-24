@@ -1627,9 +1627,11 @@ const mediaFolders = await import(
 }
 
 check(
-  "分区**在文件之上**、横线带勾选框、无子文件夹时整块不渲染（连横线一起消失）",
-  // 组件：没有文件夹就 `null`——这条判断必须在组件里，调用点漏写就会留下一根空横线。
-  /if \(folders\.length === 0\) return null;/.test(mediaFoldersSource) &&
+  "分区**在文件之上**、横线带勾选框、既无上一级也无子树时整块不渲染（连横线一起消失）",
+  // 组件：既没有上一级、也没有文件夹就 `null`——这条判断必须在组件里，调用点漏写就会
+  // 留下一根空横线。D244 之后"有没有上一级"也算一个渲染条件：根目录下点了进去、目录
+  // 里恰好没有子目录时，只剩那张"上一级"卡片是有意义的。
+  /if \(!hasParent && folders\.length === 0\) return null;/.test(mediaFoldersSource) &&
     // 勾选框在**横线那一行**里，且缺省勾选由面板的 `useState(true)` 给出。
     // 勾选框是**原生复选框**（用户口径 2026-11-24：胶囊开关只用于设置项，筛选面用原生）。
     /<div className="mp-divider">[\s\S]{0,400}?<input[\s\S]{0,120}?type="checkbox"[\s\S]{0,200}?t\("media\.showNestedFiles"\)/.test(
@@ -1638,16 +1640,24 @@ check(
     // 反向：分区不是设置项，不得再塞胶囊开关进来（判 JSX 用法，注释里提到组件名不算）。
     !/<SwitchToggle/.test(mediaFoldersSource) &&
     /const \[showNestedFiles, setShowNestedFiles\] = useState\(true\);/.test(mediaPanelSrc) &&
-    // 卡片排在上面、横线在下面（子文件夹在上、文件在下）。
+    // 卡片排在上面、横线在下面（子树在上、文件在下）。
     /className="mp-folder-row"[\s\S]{0,2000}?className="mp-divider"/.test(mediaFoldersSource) &&
+    // **上一级卡片在卡片行的最左边**（用户口径「进入子文件夹后，在最左边显示上一级文件夹」）：
+    // 它排在 `folders.map` **之前**，不是排在末尾、也不是另起一行。
+    /className="mp-folder-row">[\s\S]{0,600}?mp-folder-up[\s\S]{0,600}?folders\.map\(/.test(
+      mediaFoldersSource,
+    ) &&
     // 面板：分区挂在工具条之后、条目容器之前。
-    /<MediaPreviewToolbar[\s\S]{0,800}?<MediaPreviewFolders[\s\S]{0,400}?viewMode === "thumb"/.test(
+    /<MediaPreviewToolbar[\s\S]{0,1600}?<MediaPreviewFolders[\s\S]{0,600}?viewMode === "thumb"/.test(
       mediaPanelSrc,
     ) &&
-    // 相册视图没有目录层级：分区整块不出现，勾选态一律按"显示全部"。
+    // D244：相册视图**也**有子树分区（此前整块关掉是缺陷 0051 的一半）。
     /const folderScope = app\.albumId === null;/.test(mediaPanelSrc) &&
-    /const visibleFolders = folderScope \? folders : \[\];/.test(mediaPanelSrc) &&
-    /folderScope \? app\.dirPath : null/.test(mediaPanelSrc) &&
+    // D246：面板只给"自己走到的层级"；相册视图的层级改由**相册树**给出（`albumCards`）。
+    /const scopePath = folderScope \? app\.dirPath : treeScopePath;/.test(mediaPanelSrc) &&
+    /const visibleFolders = folders;/.test(mediaPanelSrc) &&
+    // 反向：不得再回到"相册视图一张卡片都不给"的旧写法。
+    !/folderScope \? folders : \[\]/.test(mediaPanelSrc) &&
     // 样式：横线是 1px 的实心块（不是 `<hr>`），卡片行与横线各占一行。
     /\.mp-divider\s*\{[^}]*display:\s*flex/.test(stylesSource) &&
     /\.mp-divider-line\s*\{[^}]*flex:\s*1/.test(stylesSource) &&
@@ -1655,16 +1665,223 @@ check(
 );
 
 check(
-  "分区数据由**已过后缀筛选**的条目算出，且**不受**「显示子文件夹文件」影响（否则一取消勾选卡片就消失）",
+  "分区数据由**已过后缀筛选**的条目算出，且**不受**「显示子树文件」影响（否则一取消勾选卡片就消失）",
   // 正向：`folderFacet(filteredFiles, basePrefix)` —— 输入必须是筛选后的那一份。
-  /folderFacet\(filteredFiles, basePrefix\)/.test(mediaFamilySrc) &&
+  /folderFacet\(sortedFiles, basePrefix\)/.test(mediaFamilySrc) &&
     !/folderFacet\(files, basePrefix\)/.test(mediaFamilySrc) &&
+    // 相册视图的卡片来自**相册树**（`albumCardFacets`），不是路径聚合。
+    /albumCardFacets\(albums, albumCounts, albumId\)/.test(mediaFamilySrc) &&
     // 反向：卡片数组与"只留当前层级"是两条独立的 memo，后者只改 `visibleFiles`。
     /const visibleFiles = useMemo\(/.test(mediaFamilySrc) &&
-    /includeNested \? sortedFiles : filesAtTopLevel\(sortedFiles, basePrefix\)/.test(
+    /includeNested \? scopedFiles : filesAtTopLevel\(scopedFiles, basePrefix\)/.test(
       mediaFamilySrc,
     ),
 );
+
+// ---- 子树导航与相册子树（D244，2026-11-24 用户口径）----
+//
+// 用户口径四句：「① 编辑媒体预览面板，进入子文件夹后，在最左边显示上一级文件夹；
+// ② 相册面板，拖拽相册 a 变为相册 b 的子相册时，相册 b 的计数未更改，修复；
+// ③ 媒体预览面板的子文件夹显示对于相册不生效，修复；④ 『子文件夹』表述更改为『子树』」。
+//
+// ①②③④ 里 ①③ 是**纯函数行为**（取上一级 / 收进子树），② 在 Rust 侧（子树 CTE）由
+// `cargo test -p hp-repo --test m3_album_members_paging` 与 `-p hp-album` 钉住，
+// 这里补前端的接线锚点与④的措辞。
+{
+  // 三语文案是"表述改成子树"这条的唯一判据，因此在这里各读一次。
+  const zhCN = readFileSync(join(ROOT, "apps/desktop/src/app_ui/i18n/zh-CN.ts"), "utf8");
+  const zhTW = readFileSync(join(ROOT, "apps/desktop/src/app_ui/i18n/zh-TW.ts"), "utf8");
+  const en = readFileSync(join(ROOT, "apps/desktop/src/app_ui/i18n/en.ts"), "utf8");
+  const parent = mediaView.parentPrefixOf;
+  check(
+    "「上一级」由**纯函数**给出：根没有上一级（`null`），源根的直接下级的上一级是 `\"\"`",
+    // 根 → `null`（不画卡片）；一级目录 → `""`（= 源根，卡片必须出现）。两者语义不同，
+    // 混淆会让用户在根目录看到一张点了不动的卡片——所以这里两个分支都要钉住。
+    parent(null) === null &&
+      parent("") === null &&
+      parent("Raw") === "" &&
+      parent("Raw/sub") === "Raw" &&
+      parent("Raw/sub/deep") === "Raw/sub" &&
+      // 反斜杠路径一并归一（索引里两种分隔符都出现过）。
+      parent("Raw\\sub") === "Raw",
+    `Raw=${JSON.stringify(parent("Raw"))} Raw/sub=${JSON.stringify(parent("Raw/sub"))}`,
+  );
+
+  const sample2 = [
+    { relative_path: "Raw/a.jpg" },
+    { relative_path: "Raw/sub/b.jpg" },
+    { relative_path: "Photos/c.jpg" },
+    { relative_path: "d.jpg" },
+  ];
+  check(
+    "进入子树后文件区只列**这棵子树**里的条目（两种浏览范围共用同一个判据）",
+    // 前缀为空 = 不筛（根目录没有"之上"）；非空即只留 `<前缀>/` 之下的条目，
+    // 含更深子目录——与 `dirPrefix` 的后端口径逐项一致。
+    mediaView.filesUnderPrefix(sample2, null).length === 4 &&
+      mediaView.filesUnderPrefix(sample2, "").length === 4 &&
+      mediaView
+        .filesUnderPrefix(sample2, "Raw")
+        .map((f) => f.relative_path)
+        .join(",") === "Raw/a.jpg,Raw/sub/b.jpg" &&
+      mediaView.filesUnderPrefix(sample2, "Raw/sub").length === 1,
+    mediaView
+      .filesUnderPrefix(sample2, "Raw")
+      .map((f) => f.relative_path)
+      .join(","),
+  );
+
+  check(
+    "文件区的两种浏览范围：目录按前缀切，相册按**归属**切（相册自己的与子相册的是平行两拨）",
+    // 目录视图：两级分开——`filesUnderPrefix` 回答"属于哪棵子树"，`filesAtTopLevel` 回答
+    // "哪些直接躺在这层"。合并成一步就表达不出"整棵子树 / 只看这一层"两种状态。
+    /filesUnderPrefix\(sortedFiles, basePrefix\)/.test(mediaFamilySrc) &&
+      /includeNested \? scopedFiles : filesAtTopLevel\(scopedFiles, basePrefix\)/.test(
+        mediaFamilySrc,
+      ) &&
+      // **相册视图按归属切，不按路径切**（D246）：子相册的成员带自己的 `album_id`，
+      // 取消勾选时只留 `album_id === 当前相册` 的那些——用户口径「age fx 的图像应该是
+      // 通过取消『显示子树文件』来进行排除式筛选的」。
+      /const ownFiles = useMemo\(/.test(mediaFamilySrc) &&
+      /\(f\.album_id \?\? null\) === albumId/.test(mediaFamilySrc) &&
+      /if \(albumScoped\) \{/.test(mediaFamilySrc) &&
+      // 反向：取消勾选时**不得**再套 `filesAtTopLevel`——那按路径切，会把本相册放在
+      // 子目录里的自有文件一起滤掉（`age fx/a.jpg` 本身就含分隔符）。
+      /return includeNested \? sortedFiles : ownFiles;/.test(mediaFamilySrc) &&
+      !/filesAtTopLevel\(ownFiles, null\)/.test(mediaFamilySrc) &&
+      // 面板：目录浏览用 `app.dirPath`、相册浏览用面板自己的 `treeScopePath`（互不干扰）。
+      /const scopePath = folderScope \? app\.dirPath : treeScopePath;/.test(mediaPanelSrc) &&
+      /const \[treeScopePath, setTreeScopePath\] = useState<string \| null>\(null\);/.test(
+        mediaPanelSrc,
+      ) &&
+      // 切相册即回到源根：相册 A 的子树位置在相册 B 里可能不存在。
+      /setTreeScopePath\(null\);/.test(mediaPanelSrc),
+  );
+
+  // ---- 缺陷 0053 / D246：相册的子树是**相册树**，子相册与自己的文件平行 ----
+  //
+  // 用户报「点击 age fx，在媒体预览中，子树还是显示了 age fx」。根因是把层级当成**文件路径**：
+  // age fx 自己的图在 `age fx/`、子相册的在 `mrito/`、`鬼针草/`，共同目录是 `""`，于是
+  // `folderFacet` 把 `age fx` 自己画成卡片。相册的层级是**相册树**，卡片应当只有子相册。
+  {
+    const cards = mediaView.albumCardFacets;
+    const tree = [
+      { id: "b", name: "age fx", parent_album_id: null },
+      { id: "c1", name: "mrito", parent_album_id: "b" },
+      { id: "c2", name: "鬼针草", parent_album_id: "b" },
+      { id: "c3", name: "grand", parent_album_id: "c1" },
+      { id: "x", name: "别的顶级", parent_album_id: null },
+    ];
+    const counts = new Map([
+      ["b", 290],
+      ["c1", 157],
+      ["c2", 158],
+      ["c3", 3],
+    ]);
+    const facets = cards(tree, counts, "b");
+    check(
+      "相册的子树卡片 = **子相册**（不是路径目录）：age fx 下只有 mrito / 鬼针草，自己不在卡片里",
+      // 卡片名来自相册名、`key` 是相册 id（点击要切相册），计数含**后代**。
+      facets.map((f) => `${f.label}:${f.count}`).join(",") === "mrito:160,鬼针草:158" &&
+        // 反向：相册自己（或兄弟、或树上的其它顶级）不得出现在自己的子树里。
+        !facets.some((f) => f.key === "b") &&
+        !facets.some((f) => f.key === "x") &&
+        // 顶级相册没有子相册时返回空数组（分区整块不渲染）。
+        cards(tree, counts, "c3").length === 0 &&
+        cards(tree, counts, null).length === 0 &&
+        // 计数是整棵子树的条目数：mrito 自己的 157 + 孙相册的 3。
+        counts.get("c1") === 157 &&
+      JSON.stringify(facets.map((f) => f.label)),
+    );
+    check(
+      "面板：相册卡片点击 = **切到那个相册**（相册嵌套就是相册树的层，不是路径前缀）",
+      /if \(albumCards\) \{/.test(mediaPanelSrc) &&
+      /app\.setAlbumId\(folder\)/.test(mediaPanelSrc) &&
+      // 上一级：相册视图走 `albumParentId`（父相册），不是 `parentPrefixOf`。
+      /albumCards \? albumParentId !== null : parentPrefix !== null/.test(mediaPanelSrc) &&
+      /if \(albumParentId\) app\.setAlbumId\(albumParentId\)/.test(mediaPanelSrc) &&
+      // 数据层：相册树只在相册视图里取，卡片计数来自 `album_id`。
+      /api\.albumList\(\{ repoId \}\)/.test(mediaFamilySrc) &&
+      /const albumParentId = useMemo\(/.test(mediaFamilySrc),
+  );
+}
+
+  // ---- 缺陷 0052 / D245：相册的子树根 = 成员共同目录（别把相册自己画成卡片）----
+  //
+  // 用户报「媒体预览错误的把相册自身识别为子相册了」。相册的成员必然以某个目录开头，
+  // 从源根算起就会把那个目录画成一张卡片，点进去看到的与原来一模一样。
+  {
+    const dir = mediaView.commonDirPrefix;
+    check(
+      "相册的子树根 = 成员相对路径的**共同目录**（顶层文件混装时没有共同目录）",
+      dir(["Raw/a.jpg", "Raw/sub/b.jpg"]) === "Raw" &&
+        dir(["Raw/sub/a.jpg"]) === "Raw/sub" &&
+        dir(["Raw/sub/a.jpg", "Raw/sub/deep/b.jpg"]) === "Raw/sub" &&
+        dir(["a.jpg", "Raw/b.jpg"]) === "" &&
+        dir(["a.jpg"]) === "" &&
+        dir([]) === "" &&
+        // 反斜杠路径一并归一（索引里两种分隔符都出现过）。
+        dir(["Raw\\sub\\a.jpg"]) === "Raw/sub",
+      JSON.stringify(dir(["Raw/a.jpg", "Raw/sub/b.jpg"])),
+    );
+    check(
+      "层级前缀 = 根 + 面板自己的导航路径（目录视图的根是空串，因此恒等）",
+      mediaView.joinRelPrefix("", "sub") === "sub" &&
+        mediaView.joinRelPrefix("Raw", "") === "Raw" &&
+        mediaView.joinRelPrefix("Raw", "sub") === "Raw/sub" &&
+        mediaView.joinRelPrefix(null, null) === "" &&
+        // 组合出"相册根/相册内导航"之后再问上一级：相册根本身没有上一级。
+        mediaView.joinRelPrefix("Raw", "sub") === "Raw/sub" &&
+        mediaView.parentPrefixOf(mediaView.joinRelPrefix("Raw", "sub")) === "Raw" &&
+        mediaView.parentPrefixOf("") === null,
+    );
+    // **缺陷 0052 的正题**：相册的成员全在 `Raw/sub` 里，若不认这个共同目录（旧口径从源根
+    // 算起），子树分区就会把 `Raw` 画成一张卡片——那正是"把相册自身识别成子相册"：点进去
+    // 看到的与原来一模一样。认了共同目录之后，卡片只剩相册**内部**的真子目录。
+    const albumFiles = [
+      { relative_path: "Raw/sub/a.jpg" },
+      { relative_path: "Raw/sub/deep/b.jpg" },
+    ];
+    const albumRoot = dir(albumFiles.map((f) => f.relative_path));
+    const withoutRoot = mediaView.folderFacet(albumFiles, null).map((f) => f.folder);
+    const withRoot = mediaView
+      .folderFacet(albumFiles, mediaView.joinRelPrefix(albumRoot, null))
+      .map((f) => f.folder);
+    check(
+      "相册根 = 成员共同目录：不认它会把**相册自己**画成卡片（缺陷 0052），认了只剩内部真子目录",
+      albumRoot === "Raw/sub" &&
+        // 旧口径（从源根算起）把相册自身画成一张 `Raw` 卡片 —— 这就是用户报的那一幕。
+        withoutRoot.join(",") === "Raw" &&
+        // 新口径：卡片只剩 `deep`，相册自己那一层不再出现。
+        withRoot.join(",") === "deep" &&
+        // 成员全在同一层（没有真子目录）时，分区整块不渲染——"无子树就显示原样"。
+        mediaView.folderFacet(
+          [{ relative_path: "Raw/sub/a.jpg" }, { relative_path: "Raw/sub/b.jpg" }],
+          "Raw/sub",
+        ).length === 0 &&
+        // 只有一项成员时它的目录就是相册根：相册根没有"上一级"可退。
+        dir(["Raw/sub/a.jpg"]) === "Raw/sub" &&
+        mediaView.parentPrefixOf("") === null,
+      `根=${albumRoot} 旧=${withoutRoot.join(',')} 新=${withRoot.join(',')}`,
+    );
+  }
+
+  check(
+    "④ 表述统一为「子树」：复选框与卡片标题都不得再出现「子文件夹」字样",
+    // i18n 是三语文案的唯一来源：中文两套必须写「子树」，英文写 subtree。
+    /"media\.showNestedFiles": "[^"]*子树[^"]*"/.test(zhCN) &&
+      /"media\.showNestedFiles": "[^"]*子樹[^"]*"/.test(zhTW) &&
+      /"media\.showNestedFiles": "[^"]*subtree[^"]*"/i.test(en) &&
+      !/子文件夹文件/.test(zhCN) &&
+      /"media\.parentFolder":/.test(zhCN) &&
+      /"media\.parentFolder":/.test(zhTW) &&
+      /"media\.parentFolder":/.test(en) &&
+      /"media\.openSubtree":/.test(zhCN) &&
+      // 旧的 `media.openFolder` 键已改名（改名而不是并存，否则两套措辞会同时在界面里出现）。
+      !/"media\.openFolder"/.test(zhCN) &&
+      // 组件里的标题也走新键：卡片 title 不得再拼「打开子文件夹」。
+      /t\("media\.openSubtree"/.test(mediaFoldersSource),
+  );
+}
 
 check(
   "三种视图都**居中对齐**（图片宽度定死时余量左右均分，不许堆在右边留一条空白）；自适应被行高上限截住的行同理",

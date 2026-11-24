@@ -1,21 +1,31 @@
 /**
- * 媒体预览面板：**子文件夹分区**（第一层文件夹卡片 + 分隔线与「显示子文件夹文件」选框）。
+ * 媒体预览面板：**子树分区**（上一级卡片 + 第一层文件夹卡片 + 分隔线与「显示子树文件」选框）。
  *
  * 用户口径（2026-11-24 / D241）：「面板中加入一条横线，分隔文件和子文件夹，子文件夹在上，
  * 文件在下，横线中加入『显示子文件夹文件』选框，默认选择」；补充：「子文件夹只显示 1 层，
  * 不进行递归，如果无子文件夹，则显示原样，即无分隔线的样子」。
  *
- * 三条都由本组件与它的**唯一调用点**（`MediaPreviewPanel.tsx`）决定：
+ * 同日追加（D244，用户指令）：
+ *
+ * 1. 「进入子文件夹后，在最左边显示上一级文件夹」——卡片行的**第一张**是上一级，
+ *    位于所有子文件夹卡片之前（用户口径「在最左边」）；
+ * 2. 「『子文件夹』表述更改为『子树』」——分区表述与复选框文案一并改成「子树」：
+ *    它表达的是"当前层级之下的整棵目录树"，而不是只看一层；卡片本身仍只列出**一层**
+ *    （上一层的口径不变），"子树"说的是这个分区管辖的范围，不是它摊开了几层。
+ *
+ * 三条结构口径都由本组件与它的**唯一调用点**（`MediaPreviewPanel.tsx`）决定：
  *
  * - **在文件之上**：分区挂在工具条与条目容器之间，条目容器因此只负责文件；
  * - **只显示 1 层**：卡片来自 `folderFacet`，它只取相对当前 `dirPath` 的**第一段**
  *   （`topFolderOf`）。更深的层级要等用户点进文件夹——那时它自然成为新的第一层；
- * - **无子文件夹就没有这一块**：`folders.length === 0` 时本组件返回 `null`，
+ * - **无子树就没有这一块**：既没有上一级、也没有子文件夹时本组件返回 `null`，
  *   连横线一起消失。这与"没有任何筛选就不该有条筛选器"是同一条判断：一个只画一条
  *   横线、上面什么也没有的分区只是在浪费纵向空间。
  *
  * 卡片是 `<button>`（与缩略图单元、列表行一致）：可聚焦、可回车触发，读屏也能读成按钮。
- * 点击 = 把面板的 `dirPath` 设为这个子目录（`source.panel` 的既有导航口径）。
+ * 点击 = 把面板的 `dirPath` 设为那个目录（`source.panel` 的既有导航口径）；上一级那张
+ * 走的是同一个回调，传的是 `parentPrefixOf(dirPath)` 算出来的父前缀——**不是**另开一条
+ * 导航路径，否则"进去"与"回来"迟早会在某个边界（根目录、反斜杠路径）上给出不同结果。
  *
  * ## 选框用**原生复选框**（用户口径 2026-11-24 明确）
  *
@@ -35,48 +45,73 @@ import { FolderIcon } from "./shared/icons";
 import type { FolderFacet } from "./mediaPreviewView";
 
 export interface MediaPreviewFoldersProps {
-  /** **第一层**子文件夹（已过后缀筛选、不受「显示子文件夹文件」影响）。 */
+  /** **第一层**子文件夹（已过后缀筛选、不受「显示子树文件」影响）。 */
   folders: readonly FolderFacet[];
-  /** 「显示子文件夹文件」的勾选态（缺省 `true`：保持面板既有行为）。 */
+  /**
+   * 有没有**上一级**可退（`false` = 已在根 / 没有上一级，不画那张卡片）。
+   *
+   * 目录视图 = `parentPrefixOf(dirPath) !== null`（D244）；相册视图 = 当前相册有**父相册**
+   * （D246）——相册的层级是相册树，"上一级"就是父相册，与文件路径无关。组件只认这个
+   * 布尔值，判据留在调用点（两套层级各有各的纯函数）。
+   */
+  hasParent: boolean;
+  /** 「显示子树文件」的勾选态（缺省 `true`：保持面板既有行为）。 */
   includeNested: boolean;
-  /** 勾选 / 取消「显示子文件夹文件」。 */
+  /** 勾选 / 取消「显示子树文件」。 */
   onToggleNested: (next: boolean) => void;
-  /** 打开一个子文件夹（相对当前层级的第一层名字，不含分隔符）。 */
+  /** 打开一个**第一层**子文件夹（只传名字，前缀由调用点按当前层级拼）。 */
   onOpen: (folder: string) => void;
+  /** 回到上一级（调用点按 `parentPrefixOf` 的前缀导航）。 */
+  onOpenParent: () => void;
   t: Translate;
 }
 
 /**
- * 子文件夹分区：卡片行 + 一条横线（横线右端是「显示子文件夹文件」选框）。
+ * 子树分区：上一级卡片 + 卡片行 + 一条横线（横线右端是「显示子树文件」选框）。
  *
- * 没有子文件夹时返回 `null`——**连横线一起不渲染**（用户口径「如果无子文件夹，
- * 则显示原样，即无分隔线的样子」）。这条判断放在组件内部而不是调用点：调用点若还要
- * 记得包一层 `folders.length > 0`，迟早会在某个分支里漏掉，留下一根孤零零的横线。
+ * 既没有上一级、也没有子文件夹时返回 `null`——**连横线一起不渲染**（用户口径
+ * 「如果无子文件夹，则显示原样，即无分隔线的样子」）。这条判断放在组件内部而不是
+ * 调用点：调用点若还要记得包一层判断，迟早会在某个分支里漏掉，留下一根孤零零的横线。
  */
 export function MediaPreviewFolders({
   folders,
+  hasParent,
   includeNested,
   onToggleNested,
   onOpen,
+  onOpenParent,
   t,
 }: MediaPreviewFoldersProps): JSX.Element | null {
-  if (folders.length === 0) return null;
+  if (!hasParent && folders.length === 0) return null;
   return (
     <div className="mp-folders">
       <div className="mp-folder-row">
-        {folders.map(({ folder, count }) => (
+        {/* 上一级恒在**最左边**（用户口径）：它不是"某个子文件夹"，而是这一层的出口，
+            因此排在全部卡片之前而不是跟着名字排序。 */}
+        {hasParent && (
+          <button
+            type="button"
+            className="mp-folder mp-folder-up"
+            title={t("media.openParentFolder")}
+            onClick={onOpenParent}
+          >
+            <FolderIcon />
+            <span className="mp-folder-name">{t("media.parentFolder")}</span>
+          </button>
+        )}
+        {folders.map(({ folder, label, count }) => (
           <button
             key={folder}
             type="button"
             className="mp-folder"
-            title={`${t("media.openFolder", { name: folder })} · ${t(
+            title={`${t("media.openSubtree", { name: label ?? folder })} · ${t(
               "media.folderCount",
               { count },
             )}`}
             onClick={() => onOpen(folder)}
           >
             <FolderIcon />
-            <span className="mp-folder-name">{folder}</span>
+            <span className="mp-folder-name">{label ?? folder}</span>
             <span className="mp-folder-count">{t("media.folderCount", { count })}</span>
           </button>
         ))}

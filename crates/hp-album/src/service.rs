@@ -422,14 +422,47 @@ impl AlbumService {
     ///
     /// 跟随源型相册里被用户手动移除的成员会写入**排除留痕**（D128）：同步是"只增不删、
     /// 尊重用户手动编辑"的，没有这条留痕下一轮同步就会把它原样加回来。
+    ///
+    /// **按子树定位成员**（D244）：相册的可见成员现在是整棵子树（自身 + 后代相册）的并集，
+    /// 所以用户"在父相册里看到它、就在父相册里移出它"时，那条成员行其实挂在后代相册上。
+    /// 只在 `album_id` 上删会得到 `removed = 0` —— 界面提示"已移出 0 项"，而条目原样留在
+    /// 列表里，是最典型的"按钮没反应"。因此逐个文件先找它**真正属于**的那个相册（本相册
+    /// 优先，其次按子树顺序第一个命中的后代），再在那个相册上删；排除留痕也记在**那个**
+    /// 相册上（同步规则是按相册求值的，记在父相册上不会拦下子相册的同步）。
     pub fn remove_members(db: &mut RepoDb, album_id: &str, file_ids: &[String]) -> HpResult<u64> {
-        let album = db
-            .get_album(album_id)?
+        // 只做存在性校验：属性 / 类型已由各自的子相册决定，本函数不再需要它。
+        db.get_album(album_id)?
             .ok_or_else(|| HpError::NotFound(format!("相册不存在: {album_id}")))?;
-        let removed = db.remove_album_members(album_id, file_ids)?;
-        if album.kind == AlbumKind::FollowSource {
-            for file_id in file_ids {
-                db.add_album_sync_exclusion(album_id, file_id)?;
+        let mut removed = 0u64;
+        // 只在真的需要时才展开子树（绝大多数调用删的都是本相册自己的成员）。
+        let mut subtree: Option<Vec<String>> = None;
+        for file_id in file_ids {
+            let mut owner = if db.get_album_member(album_id, file_id)?.is_some() {
+                Some(album_id.to_string())
+            } else {
+                None
+            };
+            if owner.is_none() {
+                let ids = match subtree.as_ref() {
+                    Some(ids) => ids.clone(),
+                    None => {
+                        let ids = crate::media::album_subtree_ids(db, album_id)?;
+                        subtree = Some(ids.clone());
+                        ids
+                    }
+                };
+                for candidate in ids.iter().skip(1) {
+                    if db.get_album_member(candidate, file_id)?.is_some() {
+                        owner = Some(candidate.clone());
+                        break;
+                    }
+                }
+            }
+            let Some(owner_id) = owner else { continue };
+            removed += db.remove_album_members(&owner_id, std::slice::from_ref(file_id))?;
+            let owner_kind = db.get_album(&owner_id)?.map(|a| a.kind);
+            if owner_kind == Some(AlbumKind::FollowSource) {
+                db.add_album_sync_exclusion(&owner_id, file_id)?;
             }
         }
         Ok(removed)

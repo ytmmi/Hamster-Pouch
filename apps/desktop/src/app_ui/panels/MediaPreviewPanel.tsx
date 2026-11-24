@@ -79,6 +79,7 @@ import {
   masonryColumnCount,
   mediaPreviewMode,
   mediaViewClass,
+  parentPrefixOf,
   resolveRatio,
   toggleExtension,
 } from "./mediaPreviewView";
@@ -166,10 +167,10 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
    */
   const [selectedExtensions, setSelectedExtensions] = useState<string[]>([]);
   /**
-   * 「显示子文件夹文件」的勾选态（D241，**缺省勾选**）。
+   * 「显示子树文件」的勾选态（D241，**缺省勾选**；D244 起表述统一为"子树"）。
    *
-   * 勾选（缺省）= 文件区同时列出子文件夹里的条目，与这个面板此前的行为**完全一致**
-   * ——新增的子文件夹分区因此不会让任何用户的既有浏览结果变短。
+   * 勾选（缺省）= 文件区列出当前**整棵子树**里的条目，与这个面板此前的行为**完全一致**
+   * ——新增的子树分区因此不会让任何用户的既有浏览结果变短。
    * 取消勾选 = 文件区只剩**直接位于当前层级**的文件（`filesAtTopLevel`）。
    *
    * 与后缀勾选、视图覆盖同一口径：**只活在面板 state 里，不落库**。
@@ -216,40 +217,112 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
   // `loading`：全库可翻之后取数是"首屏第一页 + 后台继续翻完"，翻页期间计数如实提示；
   // 滚动位置恢复也要用它——翻完之后内容不再变长，恢复该收敛而不是永远挂着。
   /**
-   * 子文件夹分区**只在按目录浏览时成立**（D241）。
+   * 两种浏览范围（D241 / D244）。
    *
-   * 相册的成员是**跨源挑选**出来的一组文件，查询按 `album_members` 走，**不认**
-   * `dirPrefix`：此时若还画卡片，点进去什么都不会变（按钮点了没反应）；若还让
-   * 「显示子文件夹文件」生效，取消勾选会把相册成员按"是否在源根"劈成两半——两张
-   * 都是"控件在，但它管的事不存在"。因此相册视图里分区整块不出现，勾选态也一律
-   * 按"显示全部"处理（切换相册不会被上一个源里的勾选悄悄筛掉成员）。
+   * - `folderScope = true`：按**目录**浏览（当前选中了源或它的子目录），层级就是
+   *   `app.dirPath`，进入子树 = 与源面板同一条 `setDirPath`，两边联动；
+   * - `folderScope = false`：按**相册**浏览。相册成员是跨源挑选的一组文件，但它们
+   *   同样带 `relative_path`，按路径第一段照样分得出子树。D244 之前这里整块关掉，
+   *   理由是"查询不认 `dirPrefix`，点进去什么都不会变"——现在取数也改认前缀了
+   *   （见 `useMediaPreviewData` 的相册分支），控件与它管的事才对得上。
+   *
+   * 相册的"当前层级"从源根算起（`""`）：成员可能来自不同源，用源内相对路径的第一段
+   * 作为子树名是唯一一个对所有源都成立的共同坐标。它同时是本面板的会话状态
+   * （`treeScopePath`，不落库、切相册即回到根），与源目录的 `app.dirPath` 互不干扰
+   * ——否则"进相册的子树"会把用户正在看的源目录一起改掉。
    */
   const folderScope = app.albumId === null;
+  const [treeScopePath, setTreeScopePath] = useState<string | null>(null);
 
-  // 第五、六个参数是本轮新增的子文件夹分区输入（D241）：`app.dirPath` 决定"当前层级"
-  // （卡片与"只列当前层级"都相对它），`showNestedFiles` 只影响文件区，不影响卡片。
-  const { files, items, loading, folders } = useMediaPreviewData(
+  /**
+   * 面板**自己的**导航层级（相对各自的根）：目录浏览用 `app.dirPath`，相册浏览用
+   * `treeScopePath`。根（相册根 / 源根）由数据层解析，这里只给"在根之内走到哪一层"。
+   */
+  const scopePath = folderScope ? app.dirPath : treeScopePath;
+
+  /**
+   * **切相册即回到源根**：`treeScopePath` 是相册 A 的子树位置，换到相册 B 之后那里
+   * 可能根本不存在（B 里没有同名目录），继续沿用等于把用户丢进一个空面板，而他
+   * 不知道是自己点进了一个空目录还是切相册没生效。目录浏览不受影响——那条路径由
+   * `app.dirPath` 表达，源面板与它本来就是同一份状态。
+   */
+  useEffect(() => {
+    setTreeScopePath(null);
+  }, [app.albumId]);
+
+  // 第五、六、七个参数是子树分区的输入（D241 / D245）：`scopePath` 是**面板自己的**
+  // 导航层级（相对各自的根），`albumScoped` 告诉数据层这是相册视图——相册的根要由
+  // 成员相对路径的**共同目录**推出来，否则相册自己那一层会被画成一张卡片（缺陷 0052）。
+  const { files, items, loading, folders, albumCards, albumParentId } = useMediaPreviewData(
     sortKey,
     sortDir,
     selectedExtensions,
-    folderScope ? app.dirPath : null,
-    !folderScope || showNestedFiles,
+    scopePath,
+    showNestedFiles,
+    !folderScope,
   );
 
-  /** 分区要显示的卡片：相册视图下没有目录层级，一张都不给（见上面的 `folderScope`）。 */
-  const visibleFolders = folderScope ? folders : [];
+  /** 分区要显示的卡片（相册视图同样显示，见上面的 `scopePath` / `albumScoped`）。 */
+  const visibleFolders = folders;
 
   /**
-   * 点开一个子文件夹：把当前层级落到它身上（与源面板点目录同一条导航口径）。
+   * 当前层级的**上一级**（`null` = 已在根，不画那张卡片；判据在纯函数里）。
    *
-   * 用 `joinPath` 同样的拼接规则（`/` 分隔；索引里的相对路径本来就是 `/`）：
-   * 当前层级为空时直接就是文件夹名，否则 `<dirPath>/<folder>`。
+   * 输入是**面板自己的导航层级**而不是拼好的完整前缀：相册的根是"成员共同目录"，它上面
+   * 的那一层在相册之外——退出去只会看到一片空，所以相册根必须没有"上一级"卡片。
+   */
+  // 相册视图的"上一级"是**相册的父相册**（相册树），不是路径前缀（D246）；面板只按
+  // `albumParentId` 决定要不要画那张卡片，导航本身走 `app.setAlbumId`。
+  const parentPrefix = useMemo(
+    () => (albumCards ? null : parentPrefixOf(scopePath)),
+    [albumCards, scopePath],
+  );
+
+  /**
+   * 进入一个**第一层**子树：把当前层级落到它身上。
+   *
+   * 拼接规则固定为 `/`（索引里的相对路径本来就是 `/`）：当前层级为空时直接就是
+   * 文件夹名，否则 `<前缀>/<folder>`，子树卡片与上一级卡片走同一套前缀语义。
+   *
+   * 两条分支分别为：
+   * - **目录浏览** → 改 `app.dirPath`（与源面板点目录同一条导航口径，两边联动）；
+   * - **相册浏览** → 只推本面板的 `treeScopePath`。相册的子树与"当前选中的源目录"
+   *   无关，共用一个 state 会让进相册子树顺手改掉用户在源面板的当前位置。
    */
   const openFolder = useCallback(
     (folder: string) => {
+      if (albumCards) {
+        // 相册视图：卡片是**子相册**（`folder` 是它的相册 id），点进去 = 切到那个相册。
+        // 相册嵌套就是相册树的层，不存在"把路径前缀推一层"这回事（D246）。
+        // 顺手清掉源/目录选中：与相册面板点行同一条导航口径，否则源面板会保留一个
+        // 与当前视图无关的高亮，两个面板看起来在说两件不同的事。
+        app.setAlbumId(folder);
+        app.setSourceId(null);
+        app.setDirPath(null);
+        return;
+      }
       app.setDirPath(app.dirPath ? `${app.dirPath}/${folder}` : folder);
     },
-    [app],
+    [app, albumCards],
+  );
+
+  /**
+   * 回到**上一级**（D244，用户口径「进入子文件夹后，在最左边显示上一级文件夹」；
+   *
+   * 父前缀由纯函数 `parentPrefixOf` 给出（`null` = 没有上一级，卡片本就不渲染），
+   * 因此不会出现"点上一级落到一个不存在的层级"这种边界错误：根的前缀是 `""`，
+   * 落到 state 上时写回 `null`——两处对"根"的表示不同，转换只在这一点上发生。
+   */
+  const openParentFolder = useCallback(
+    () => {
+      if (albumCards) {
+        if (albumParentId) app.setAlbumId(albumParentId);
+        return;
+      }
+      if (parentPrefix === null) return;
+      app.setDirPath(parentPrefix === "" ? null : parentPrefix);
+    },
+    [app, albumCards, albumParentId, parentPrefix],
   );
 
   /**
@@ -747,15 +820,17 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
 
       {!repoId && <span className="placeholder">{app.t("common.pleaseOpenRepo")}</span>}
 
-      {/* 子文件夹分区：**文件之上**、工具条之下，卡片 + 一条横线（横线右端是勾选框）。
-          没有子文件夹时组件自己返回 `null`——连横线一起消失（用户口径：
-          「如果无子文件夹，则显示原样，即无分隔线的样子」）。 */}
+      {/* 子树分区：**文件之上**、工具条之下，上一级 + 卡片 + 一条横线（横线右端是勾选框）。
+          既没有上一级、也没有子树时组件自己返回 `null`——连横线一起消失（用户口径：
+          「如果无子文件夹，则显示原样，即无分隔线的样子」；D244 把表述统一成"子树"）。 */}
       {repoId && (
         <MediaPreviewFolders
           folders={visibleFolders}
+          hasParent={albumCards ? albumParentId !== null : parentPrefix !== null}
           includeNested={showNestedFiles}
           onToggleNested={setShowNestedFiles}
           onOpen={openFolder}
+          onOpenParent={openParentFolder}
           t={app.t}
         />
       )}

@@ -29,6 +29,13 @@ export interface FileItem {
    */
   width: number | null;
   height: number | null;
+  /**
+   * **本条成员真正所属的相册 id**（D246；`file.query` 的结果恒为 `null`/缺省）。
+   *
+   * 相册成员按子树聚合（D244）后，父相册的列表里会混进子相册的成员。界面据此把
+   * "相册自己的文件"与"来自子相册的文件"分开——用户口径：两者**平行**，不是嵌套。
+   */
+  album_id?: string | null;
 }
 
 export interface FileMetadataArgs {

@@ -569,12 +569,14 @@ apps/desktop/src/app_ui/
                             #   因此那条例外连同它的 `IntersectionObserver` 一并删除
                             #   取图按 `thumbRequestSize` 分档：缓存与预热键都是 `fileId@bucket`（D159）
     mediaPreviewDropdown.tsx # 工具条下拉
-    mediaPreviewFolders.tsx # 子文件夹分区（D241）：**第一层**文件夹卡片 + 一条横线，横线右端是
-                            #   「显示子文件夹文件」**原生复选框**（缺省勾选；胶囊开关只用于设置项）；
-                            #   `folders.length === 0` 时整块返回 `null`（无子文件夹就显示原样、没有分隔线）
+    mediaPreviewFolders.tsx # 子树分区（D241 / D244）：**上一级卡片在最左边**（虚线边框，
+                            #   `parentPrefix !== null` 才画）+ **第一层**子树卡片 + 一条横线，横线右端是
+                            #   「显示子树文件」**原生复选框**（缺省勾选；胶囊开关只用于设置项）；
+                            #   既无上一级也无子树时整块返回 `null`（显示原样、没有分隔线）
     mediaPreviewView.ts     # 取值域与纯函数（含 D239 的后缀名纯函数：`fileExtension` /
-                            #   `extensionFacet` / `filterFilesByExtensions` / `toggleExtension`；D241 的子文件夹纯函数：
-                            #   `topFolderOf` / `folderFacet` / `filesAtTopLevel`）
+                            #   `extensionFacet` / `filterFilesByExtensions` / `toggleExtension`；D241 / D244 的子树纯函数：
+                            #   `topFolderOf` / `folderFacet` / `filesAtTopLevel` / `filesUnderPrefix` / `parentPrefixOf`；
+                            #   D245：`commonDirPrefix`（相册的子树根 = 成员共同目录）/ `joinRelPrefix`）
     mediaPreviewVirtual.ts  # 虚拟化的行/列模型（纯函数：切行、行高、列偏移、窗口区间、自适应断行）
                             #   + `thumbPixelSize`（D159：按视图几何 × 图片宽度 × DPR 算缩略图长边需求）
     mediaPreviewVirtualRows.tsx # 行虚拟化的共享钩子（定高 / 测量 / 变量行高 + 滚动窗口）

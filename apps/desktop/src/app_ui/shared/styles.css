@@ -1331,6 +1331,21 @@ button.danger {
   border-color: var(--accent);
 }
 
+/*
+ * 「上一级」卡片（D244）：它恒排在卡片行**最左边**，是这一层的出口而不是某个子树。
+ * 用虚线边框与子文件夹卡片区分——两者都能点、都会换层，但语义相反（一个往回、
+ * 一个往里）；配色沿用 `--fg-dim`，与文件夹图标的"这是导航"同一套语汇。
+ */
+.mp-folder.mp-folder-up {
+  border-style: dashed;
+  color: var(--fg-dim);
+}
+
+.mp-folder.mp-folder-up:hover {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
 /* 文件夹图标只认 `currentColor`（见 `panels/shared/icons`），配色交给这里。 */
 .mp-folder .tree-folder-icon {
   flex: none;

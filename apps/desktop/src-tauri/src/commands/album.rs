@@ -30,7 +30,10 @@ pub(crate) struct AlbumItem {
     sync_dir_path: Option<String>,
     /// 同一父级内的展示顺序，0 起递增（D132）。
     sort_order: i64,
-    /// 成员数量（`album_member` 表行数）。
+    /// 成员数量：**整棵子树**的可见成员数（自身 + 全部后代相册，按文件去重，D244）。
+    ///
+    /// 相册树是"父相册 = 一组相册"的容器（D128/D130），用户把相册 a 拖进相册 b 之后，
+    /// b 的数字必须立刻把 a 的成员算进来——否则"拖进去"在界面上什么都看不见。
     member_count: i64,
     created_at: String,
     updated_at: String,
@@ -337,6 +340,10 @@ pub(crate) fn album_remove_member(
 }
 
 /// album.list：列出仓库下全部相册。
+///
+/// 每项的 `member_count` 是该相册**子树**的可见成员数（D244）：与 `album.members` 的
+/// 分页走同一个递归 CTE（`ALBUM_SUBTREE_CTE`），因此"行尾的数字"与"点进去看到的条数"
+/// 永不脱节——这正是缺陷 0051 的另一半。
 #[tauri::command]
 pub(crate) fn album_list(repo_id: String, state: State<AppState>) -> ApiResponse<Vec<AlbumItem>> {
     let outcome = with_repo(&state, &repo_id, |db| {
@@ -397,16 +404,26 @@ pub(crate) fn album_members(
             AlbumMediaType::Video => (false, true, false),
             AlbumMediaType::Audio => (false, false, true),
         };
-        let (rows, next) = db.query_album_members_page(
+        // D246：带**归属相册 id** 取数，界面据此把"相册自己的文件"与"来自子相册的文件"
+        // 分开（两者平行，不是嵌套）。分页键与上一版完全相同。
+        let (rows, next) = db.query_album_members_page_with_owner(
             &album_id,
             want_image,
             want_video,
             want_audio,
             parsed_cursor.as_ref(),
             limit.unwrap_or(500),
+            true,
         )?;
         Ok(AlbumMembersPage {
-            items: rows.into_iter().map(file_to_item).collect(),
+            items: rows
+                .into_iter()
+                .map(|(file, owner)| {
+                    let mut item = file_to_item(file);
+                    item.album_id = Some(owner);
+                    item
+                })
+                .collect(),
             next_cursor: next.map(|c| c.encode()),
         })
     });

@@ -1,6 +1,6 @@
 //! 相册媒体属性解析与可见成员过滤（D10）。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use hp_core::{Album, AlbumMediaType, FileIndexRow, HpError, HpResult};
 use hp_pathrule::is_excluded_path;
@@ -28,7 +28,38 @@ pub(crate) fn resolve_media_type(db: &RepoDb, album: &Album) -> HpResult<AlbumMe
     Err(HpError::Store("相册嵌套层级过深或存在环".into()))
 }
 
-/// 相册可见成员：成员关系中媒体类型匹配有效属性的文件（D10）。
+/// 相册**子树**包含的相册 id（自身 + 全部后代，D244）。
+///
+/// 与 `album_repo::query_album_members_page` 的递归 CTE **同一口径**：相册树是"父相册 =
+/// 一组相册"的容器（D128/D130），父相册的成员 = 整棵子树里各相册的成员之并。
+/// 这里按层展开而不是自己写 SQL，是因为本函数服务的全量路径（`visible_members`）本来
+/// 就在 Rust 侧逐行过滤（离线源 / 排除子树 / 缺失状态），多一次树遍历不改变它的成本量级。
+///
+/// `MAX_ALBUM_DEPTH` 是**防御**而不是业务上限：正常的父子关系由 `album.move` 的禁环
+/// 校验守住，只有脏数据才可能让遍历停下来——那时宁可少算几层，也不要死循环。
+pub(crate) fn album_subtree_ids(db: &RepoDb, album_id: &str) -> HpResult<Vec<String>> {
+    let mut out: Vec<String> = vec![album_id.to_string()];
+    let mut seen: HashSet<String> = out.iter().cloned().collect();
+    let mut queue: VecDeque<String> = out.iter().cloned().collect();
+    for _ in 0..MAX_ALBUM_DEPTH {
+        let Some(current) = queue.pop_front() else {
+            break;
+        };
+        for child in db.list_child_albums(&current)? {
+            let id = child.id.as_str().to_string();
+            if seen.insert(id.clone()) {
+                queue.push_back(id.clone());
+                out.push(id);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// 相册**子树**的可见成员：成员关系中媒体类型匹配有效属性的文件（D10 / D244）。
+///
+/// **含后代相册的成员并按文件去重**：同一个文件同时属于父相册与子相册时只出现一次
+/// （`added_at` 取最早一次加入，与 SQL 侧的 `MIN(added_at)` 同口径）。
 ///
 /// 同时过滤**离线媒体源**：卸载的源不属于当前媒体库，其文件不得出现在相册里。
 /// 这是显示侧的兜底——卸载本身会删除该源的成员关系（`crate::purge`），
@@ -50,7 +81,16 @@ pub(crate) fn visible_members(db: &RepoDb, album_id: &str) -> HpResult<Vec<FileI
     // 排除前缀**按源惰性装载并缓存**：一个相册的成员通常集中在少数几个源上，
     // 逐成员查一次库会把 N 个成员变成 N+1 次查询。
     let mut exclusions: HashMap<String, Vec<String>> = HashMap::new();
-    let members = db.list_album_members(album_id)?;
+    // 子树里各相册的成员合并去重：同一文件在父子相册里各有一条成员行，只保留一次。
+    let mut members: Vec<hp_core::AlbumMember> = Vec::new();
+    let mut seen_files: HashSet<String> = HashSet::new();
+    for subtree_album in album_subtree_ids(db, album_id)? {
+        for member in db.list_album_members(&subtree_album)? {
+            if seen_files.insert(member.file_id.as_str().to_string()) {
+                members.push(member);
+            }
+        }
+    }
     let mut out = Vec::new();
     for member in members {
         if let Some(file) = db.get_file(member.file_id.as_str())? {

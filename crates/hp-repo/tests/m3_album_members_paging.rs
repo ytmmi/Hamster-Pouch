@@ -215,6 +215,182 @@ fn offline_source_members_are_excluded() {
     db.close().expect("关闭失败");
 }
 
+/// D244 / 缺陷 0051：父相册的成员 = 整棵**子树**里各相册的成员之并（按文件去重）。
+///
+/// 用户报「拖拽相册 a 变为相册 b 的子相册时，相册 b 的计数未更改」：拖拽只改
+/// `parent_album_id`、不动 `album_member`，所以只要查询仍按单相册取数，父相册就永远是
+/// 空的。这里钉住的是"改父子关系之后父相册立刻看得到成员"，以及两处口径（分页与计数）
+/// 逐项一致。
+#[test]
+fn subtree_members_include_child_albums_and_dedupe() {
+    let path = temp_path("album_page_subtree");
+    let mut db = RepoDb::create(&path, "仓库").expect("创建仓库失败");
+    let s = db
+        .mount_source("repo-1", "C:/photos", None, None)
+        .expect("挂载失败");
+    let parent = db
+        .create_album("repo-1", "父", AlbumKind::Fixed, None, None)
+        .expect("创建相册失败");
+    let child = db
+        .create_album(
+            "repo-1",
+            "子",
+            AlbumKind::Fixed,
+            None,
+            Some(parent.id.as_str()),
+        )
+        .expect("创建子相册失败");
+
+    // 两个文件各在一处，第三个**同时**属于父子两个相册（去重的判据）。
+    let a = seed_file(&mut db, &s.id, "a.jpg", MediaType::Image);
+    let b = seed_file(&mut db, &s.id, "b.jpg", MediaType::Image);
+    let shared = seed_file(&mut db, &s.id, "c.jpg", MediaType::Image);
+    for f in [&a, &shared] {
+        db.add_album_member(parent.id.as_str(), f.as_str(), AddedBy::User, false)
+            .expect("加成员失败");
+    }
+    for f in [&b, &shared] {
+        db.add_album_member(child.id.as_str(), f.as_str(), AddedBy::User, false)
+            .expect("加成员失败");
+    }
+
+    // 子树聚合：父相册看到 3 个（a / b / shared），子相册只看到它自己的 2 个。
+    let (parent_rows, _) = db
+        .query_album_members_page(parent.id.as_str(), true, true, true, None, 50)
+        .expect("查询失败");
+    let mut parent_ids: Vec<String> = parent_rows
+        .iter()
+        .map(|r| r.id.as_str().to_string())
+        .collect();
+    parent_ids.sort();
+    let mut expect = vec![
+        a.as_str().to_string(),
+        b.as_str().to_string(),
+        shared.as_str().to_string(),
+    ];
+    expect.sort();
+    assert_eq!(
+        parent_ids, expect,
+        "父相册必须列出子相册的成员，且 shared 只出现一次"
+    );
+    assert_eq!(
+        db.count_visible_album_members(parent.id.as_str())
+            .expect("统计失败"),
+        3,
+        "计数必须与分页同口径（子树聚合、按文件去重）"
+    );
+
+    let (child_rows, _) = db
+        .query_album_members_page(child.id.as_str(), true, true, true, None, 50)
+        .expect("查询失败");
+    assert_eq!(child_rows.len(), 2, "子相册不反向包含父相册的成员");
+    assert_eq!(
+        db.count_visible_album_members(child.id.as_str())
+            .expect("统计失败"),
+        2,
+    );
+
+    db.close().expect("关闭失败");
+}
+
+/// D244：把已有的相册**拖进**另一个相册之后，父相册立即看到它的成员（用户报的正是这一步）。
+#[test]
+fn moving_album_under_parent_updates_parent_membership() {
+    let path = temp_path("album_page_move");
+    let mut db = RepoDb::create(&path, "仓库").expect("创建仓库失败");
+    let s = db
+        .mount_source("repo-1", "C:/photos", None, None)
+        .expect("挂载失败");
+    let target = db
+        .create_album("repo-1", "目标", AlbumKind::Fixed, None, None)
+        .expect("创建相册失败");
+    let moving = db
+        .create_album("repo-1", "被拖的", AlbumKind::Fixed, None, None)
+        .expect("创建相册失败");
+    let f = seed_file(&mut db, &s.id, "x.jpg", MediaType::Image);
+    db.add_album_member(moving.id.as_str(), f.as_str(), AddedBy::User, false)
+        .expect("加成员失败");
+
+    assert_eq!(
+        db.count_visible_album_members(target.id.as_str())
+            .expect("统计失败"),
+        0,
+        "成为子相册之前，目标相册看不到它的成员"
+    );
+
+    // 等价于把 `moving` 拖到 `target` 上（`album.move` 只改父级，不动成员行）。
+    db.update_album_parent(moving.id.as_str(), Some(target.id.as_str()))
+        .expect("改父级失败");
+    assert_eq!(
+        db.count_visible_album_members(target.id.as_str())
+            .expect("统计失败"),
+        1,
+        "成为子相册之后，目标相册的计数必须立刻包含它的成员"
+    );
+    let (rows, _) = db
+        .query_album_members_page(target.id.as_str(), true, true, true, None, 50)
+        .expect("查询失败");
+    assert_eq!(rows.len(), 1);
+
+    db.close().expect("关闭失败");
+}
+
+/// D246：分页带**归属相册 id**——父相册的列表里能分清"自己的"与"来自子相册的"。
+///
+/// 界面靠这一列把 `age fx` 自己的图与 `mrito`/`鬼针草` 的图分开：两者**平行**，不是嵌套。
+#[test]
+fn member_page_carries_owner_album_id() {
+    let path = temp_path("album_page_owner");
+    let mut db = RepoDb::create(&path, "仓库").expect("创建仓库失败");
+    let s = db
+        .mount_source("repo-1", "C:/photos", None, None)
+        .expect("挂载失败");
+    let parent = db
+        .create_album("repo-1", "age fx", AlbumKind::Fixed, None, None)
+        .expect("创建相册失败");
+    let child = db
+        .create_album(
+            "repo-1",
+            "mrito",
+            AlbumKind::Fixed,
+            None,
+            Some(parent.id.as_str()),
+        )
+        .expect("创建子相册失败");
+    let own = seed_file(&mut db, &s.id, "age fx/a.jpg", MediaType::Image);
+    let nested = seed_file(&mut db, &s.id, "mrito/b.jpg", MediaType::Image);
+    db.add_album_member(parent.id.as_str(), own.as_str(), AddedBy::User, false)
+        .expect("加成员失败");
+    db.add_album_member(child.id.as_str(), nested.as_str(), AddedBy::User, false)
+        .expect("加成员失败");
+
+    let (rows, _) = db
+        .query_album_members_page_with_owner(parent.id.as_str(), true, true, true, None, 50, true)
+        .expect("查询失败");
+    let mut owners: Vec<(String, String)> = rows
+        .into_iter()
+        .map(|(f, owner)| (f.relative_path, owner))
+        .collect();
+    owners.sort();
+    assert_eq!(
+        owners,
+        vec![
+            ("age fx/a.jpg".to_string(), parent.id.as_str().to_string()),
+            ("mrito/b.jpg".to_string(), child.id.as_str().to_string()),
+        ],
+        "子树成员必须带出它真正所属的相册（界面据此把两拨文件分开）"
+    );
+
+    // `nested = false` 只取相册**自身**的成员。
+    let (own_rows, _) = db
+        .query_album_members_page_with_owner(parent.id.as_str(), true, true, true, None, 50, false)
+        .expect("查询失败");
+    assert_eq!(own_rows.len(), 1, "只看本层时子相册的成员不得出现");
+    assert_eq!(own_rows[0].0.relative_path, "age fx/a.jpg");
+
+    db.close().expect("关闭失败");
+}
+
 /// 游标编解码往返一致；非法游标报错而**不静默从头开始**。
 #[test]
 fn cursor_roundtrip_and_rejects_garbage() {
