@@ -83,9 +83,20 @@ export interface ImageSurface {
   readonly backend: Backend;
   /** 把自建节点挂进宿主；宿主尺寸由 CSS 决定（`position:absolute; inset:0`）。 */
   mount(host: HTMLElement): void;
-  /** 换图。`ok:false` = 这一档救不了，调用方降级；失败后**不得**继续画旧源。 */
+  /**
+   * 换图。`ok:false` = 这一档救不了，调用方降级；失败后**不得**继续画旧源。
+   *
+   * **每份内容自带几何**（D247）：`natural`（原图尺寸）与 `view`（视图变换）属于
+   * **内容**，不属于表面。换图期间旧内容继续用它**自己的**几何绘制，新内容解码完成后
+   * 才替换它——旧内容因此不会被新图的尺寸/变换"拉"变形（用户报的"一瞬间拉伸"）。
+   */
   setSource(source: ImageSource): Promise<SurfaceResult>;
-  /** 同步标记「该画一帧」，实际绘制由共享 rAF 调度器合并（每帧至多一次）。 */
+  /**
+   * 同步标记「该画一帧」，实际绘制由共享 rAF 调度器合并（每帧至多一次）。
+   *
+   * 变换属于**正在加载的那份内容**（没有才轮到正在显示的那份）：换图期间旧内容冻结在
+   * 自己的变换上，新变换等新内容就位后再生效（D247）。
+   */
   setView(view: ViewTransform, viewport: Size, dpr: number): void;
   setVisible(visible: boolean): void;
   dispose(): void;

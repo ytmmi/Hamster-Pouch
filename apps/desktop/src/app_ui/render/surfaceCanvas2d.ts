@@ -28,6 +28,13 @@ import {
   type ViewTransform,
 } from "./surface";
 
+/** 一份内容 = 一张位图 + 它自己的几何（原图尺寸 + 视图变换）。 */
+interface CanvasContent {
+  bitmap: ImageBitmap | null;
+  natural: Size;
+  view: ViewTransform;
+}
+
 export function createCanvas2dSurface(
   deps: SurfaceDeps,
   hooks: SurfaceHooks = {},
@@ -35,9 +42,12 @@ export function createCanvas2dSurface(
   let host: HTMLElement | null = null;
   let canvas: HTMLCanvasElement | null = null;
   let ctx: CanvasRenderingContext2D | null = null;
-  let bitmap: ImageBitmap | null = null;
-  let natural: Size = { width: 0, height: 0 };
-  let view: ViewTransform = { zoom: 1, offset: { x: 0, y: 0 } };
+  /** 当前显示中的内容：**每份内容自带几何**（原图尺寸 + 视图变换），互不串用（D247）。 */
+  let node: CanvasContent | null = null;
+  /** 正在解码的新内容：解码期间它接管新的变换，旧内容冻结在自己的几何上。 */
+  let pending: CanvasContent | null = null;
+  /** 最近一次的变换：新内容诞生时以此为初值（`setView` 先于 `setSource` 到达时也不丢）。 */
+  let latestView: ViewTransform = { zoom: 1, offset: { x: 0, y: 0 } };
   let viewport: Size = { width: 0, height: 0 };
   let dpr = 1;
   let visible = true;
@@ -71,16 +81,21 @@ export function createCanvas2dSurface(
     // SSIM 会在透明区域直接掉下来。
     ctx.fillStyle = deps.background;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    if (!bitmap || !isKnownSize(natural) || viewport.width <= 0 || viewport.height <= 0) {
+    // 只画**正在显示的那份内容**，并用它自己的几何：换图期间旧位图不会被新图的
+    // 尺寸/变换拉变形（D247）。
+    const content = node;
+    if (!content || !content.bitmap || !isKnownSize(content.natural) || viewport.width <= 0 || viewport.height <= 0) {
       stats.lastFrameMs = performance.now() - started;
       return;
     }
+    const natural = content.natural;
+    const view = content.view;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = view.zoom < 1 ? "high" : "low";
     ctx.translate(viewport.width / 2 + view.offset.x, viewport.height / 2 + view.offset.y);
     ctx.scale(view.zoom, view.zoom);
-    ctx.drawImage(bitmap, -natural.width / 2, -natural.height / 2, natural.width, natural.height);
+    ctx.drawImage(content.bitmap, -natural.width / 2, -natural.height / 2, natural.width, natural.height);
     stats.lastFrameMs = performance.now() - started;
   }
 
@@ -150,10 +165,14 @@ export function createCanvas2dSurface(
         return surfaceFail("decode-failed", false, "canvas2d 暂只接受 URL 源");
       }
       const gen = ++generation;
+      // 新内容**自带**几何：它的尺寸与变换与旧内容互不相干（D247）。
+      const content: CanvasContent = { bitmap: null, natural: source.natural, view: latestView };
+      pending = content;
       let next: ImageBitmap;
       try {
         next = await loadBitmap(source.url);
       } catch (error) {
+        if (pending === content) pending = null;
         if (gen === generation) {
           hooks.onFailed?.({
             code: "decode-failed",
@@ -165,17 +184,20 @@ export function createCanvas2dSurface(
       }
       if (disposed || gen !== generation) {
         next.close();
+        if (pending === content) pending = null;
         return SURFACE_OK;
       }
-      const previous = bitmap;
-      bitmap = next;
-      if (isKnownSize(source.natural)) {
-        natural = source.natural;
-      } else if (next.width > 0 && next.height > 0) {
-        natural = { width: next.width, height: next.height };
-        hooks.onNatural?.(natural);
+      content.bitmap = next;
+      if (!isKnownSize(content.natural)) {
+        if (next.width > 0 && next.height > 0) {
+          content.natural = { width: next.width, height: next.height };
+          hooks.onNatural?.(content.natural);
+        }
       }
-      previous?.close();
+      const previous = node;
+      node = content;
+      if (pending === content) pending = null;
+      previous?.bitmap?.close();
       stats.uploads += 1;
       stats.uploadedBytes += next.width * next.height * 4;
       requestDraw();
@@ -183,7 +205,11 @@ export function createCanvas2dSurface(
     },
     setView(nextView: ViewTransform, nextViewport: Size, nextDpr: number): void {
       if (disposed) return;
-      view = nextView;
+      latestView = nextView;
+      // 变换属于**正在加载的那份内容**（没有才轮到正在显示的那份）：
+      // 换图期间旧内容冻结在自己的变换上（D247）。
+      const target = pending ?? node;
+      if (target) target.view = nextView;
       const sizeChanged =
         viewport.width !== nextViewport.width || viewport.height !== nextViewport.height;
       viewport = nextViewport;
@@ -205,8 +231,10 @@ export function createCanvas2dSurface(
         canvas.removeEventListener("contextlost", onContextLost);
         if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
       }
-      bitmap?.close();
-      bitmap = null;
+      node?.bitmap?.close();
+      pending?.bitmap?.close();
+      node = null;
+      pending = null;
       ctx = null;
       canvas = null;
       host = null;

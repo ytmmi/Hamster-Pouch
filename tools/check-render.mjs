@@ -18,7 +18,11 @@
  *     改为断言没有任何文件 import 它；
  * 11. **降级链收口**：`decideBackends` 的任何返回值都必须以 `"dom"` 结尾；
  * 12. **LOD0 阈值两侧**：`shouldPrefetchLowRes` 在 4096 为 `false`、4097 为 `true`，且
- *     9000×6000 与 6000×9000 同为 `true`（判据是长边，不是宽或高）。
+ *     9000×6000 与 6000×9000 同为 `true`（判据是长边，不是宽或高）；
+ * 13. **每份内容自带几何**（D247）：换图待解码窗口内，旧内容保留**自己的**原图尺寸与
+ *     视图变换；新内容就位后才带新尺寸与新变换（假 DOM 真跑 dom / canvas2d 两个后端）；
+ * 14. **源是声明式的、且先于视图落图**：`useImageSurface` 的换源 effect 排在视图 effect
+ *     之前且两者都是 layout effect；`ViewerStage` 不再命令式调 `showSource`/`clearSource`。
  *
  * 环境限制（不是漏测）：无头环境没有 WebGPU（headless 默认关闭，仓内两支截图工具还显式
  * `--disable-gpu`），所以 WebGPU 的**正确性**只在真机上验（`tools/render-probe.mjs` 与
@@ -373,6 +377,347 @@ const lod0 =
   tiles.shouldPrefetchLowRes(null) === true &&
   tiles.LOD0_MIN_LONG_SIDE === 4096;
 check("⑫ shouldPrefetchLowRes 在 4096/4097 两侧取值相反，长边判据对称", lod0);
+
+// ============================== 13. 每份内容自带几何（换图不拉伸） ==============================
+//
+// 缺陷形态（D247）：换图时**新图**的尺寸与变换先到，而**旧图**还在屏幕上——旧图于是被按
+// 新图的盒子/缩放画出来，用户看到"一瞬间拉伸"。修法：尺寸与变换挂在**内容**上；换图期间
+// 旧内容冻结在自己的几何上，新的变换路由给**正在加载**的那份内容。
+//
+// 这里用假 DOM 真跑两个后端：decode 与位图都可控，因此"待解码窗口内"的画面可断言。
+
+/** 假 rAF：帧回调排队，测试里手动冲帧（不依赖真实时钟）。 */
+const frameCallbacks = new Map();
+let frameSeq = 0;
+globalThis.requestAnimationFrame = (cb) => {
+  frameSeq += 1;
+  frameCallbacks.set(frameSeq, cb);
+  return frameSeq;
+};
+globalThis.cancelAnimationFrame = (id) => {
+  frameCallbacks.delete(id);
+};
+const flushFrames = () => {
+  for (let round = 0; round < 8 && frameCallbacks.size > 0; round += 1) {
+    const entries = [...frameCallbacks.entries()];
+    frameCallbacks.clear();
+    for (const [, cb] of entries) cb(0);
+  }
+};
+
+const fakeElements = [];
+const decodeWaiters = [];
+const bitmapWaiters = [];
+const drawCalls = [];
+
+/** 记下每次 drawImage 的位图与几何，用来断言"画面上画的是哪一份内容、用的哪套变换"。 */
+const fakeCtx = {
+  fillStyle: "",
+  imageSmoothingEnabled: true,
+  imageSmoothingQuality: "low",
+  setTransform() {
+    this._tx = 0;
+    this._ty = 0;
+    this._sx = 1;
+    this._sy = 1;
+  },
+  fillRect() {},
+  translate(x, y) {
+    this._tx += x;
+    this._ty += y;
+  },
+  scale(x, y) {
+    this._sx *= x;
+    this._sy *= y;
+  },
+  drawImage(bitmap, dx, dy, dw, dh) {
+    drawCalls.push({
+      bitmap,
+      dx,
+      dy,
+      dw,
+      dh,
+      tx: this._tx,
+      ty: this._ty,
+      sx: this._sx,
+      sy: this._sy,
+    });
+  },
+};
+
+function makeFakeElement(tag) {
+  const el = {
+    tagName: tag,
+    className: "",
+    alt: "",
+    draggable: false,
+    decoding: "",
+    src: "",
+    naturalWidth: 0,
+    naturalHeight: 0,
+    isConnected: false,
+    parentNode: null,
+    width: 0,
+    height: 0,
+    style: {},
+    classList: {
+      add() {},
+      remove() {},
+      contains() {
+        return false;
+      },
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  if (tag === "img") {
+    el.decode = () =>
+      new Promise((resolve, reject) => {
+        decodeWaiters.push({ url: el.src, resolve, reject, done: false });
+      });
+  }
+  if (tag === "canvas") el.getContext = () => fakeCtx;
+  fakeElements.push(el);
+  return el;
+}
+
+function makeFakeHost() {
+  return {
+    isConnected: true,
+    children: [],
+    appendChild(el) {
+      el.parentNode = this;
+      el.isConnected = true;
+      this.children.push(el);
+    },
+    removeChild(el) {
+      el.parentNode = null;
+      el.isConnected = false;
+      this.children = this.children.filter((child) => child !== el);
+    },
+    getBoundingClientRect() {
+      return { width: 640, height: 480 };
+    },
+  };
+}
+
+globalThis.document = {
+  createElement(tag) {
+    return makeFakeElement(tag);
+  },
+};
+
+const BITMAP_SIZES = {
+  A: { width: 1000, height: 800 },
+  B: { width: 200, height: 100 },
+};
+
+globalThis.fetch = async (url) => ({
+  ok: true,
+  status: 200,
+  blob: async () => ({ url }),
+});
+globalThis.createImageBitmap = async (blob) => {
+  const url = blob?.url ?? "";
+  const size = BITMAP_SIZES[url] ?? { width: 0, height: 0 };
+  if (url === "B") {
+    // B 的位图**先不解码**：换图窗口由此可控。
+    return new Promise((resolve) => {
+      bitmapWaiters.push({ url, resolve, size, done: false });
+    });
+  }
+  return {
+    width: size.width,
+    height: size.height,
+    closed: false,
+    close() {
+      this.closed = true;
+    },
+  };
+};
+
+const resolveDecode = (url) => {
+  const waiter = decodeWaiters.find((w) => w.url === url && !w.done);
+  if (!waiter) return false;
+  waiter.done = true;
+  waiter.resolve();
+  return true;
+};
+const resolveBitmap = async (url) => {
+  // 位图要走 fetch → blob → createImageBitmap，中间隔着若干微任务：先等它登记再放行。
+  for (let i = 0; i < 50; i += 1) {
+    const waiter = bitmapWaiters.find((w) => w.url === url && !w.done);
+    if (waiter) {
+      waiter.done = true;
+      waiter.resolve({
+        width: waiter.size.width,
+        height: waiter.size.height,
+        closed: false,
+        close() {
+          this.closed = true;
+        },
+      });
+      return true;
+    }
+    await Promise.resolve();
+  }
+  return false;
+};
+
+const SURFACE_DEPS = {
+  canvasFormat: "bgra8unorm",
+  background: "#000000",
+  uploadBudgetBytes: 32 * 1024 * 1024,
+  tilePx: 1024,
+  tileCacheBytes: 256 * 1024 * 1024,
+};
+const TEST_VIEWPORT = { width: 640, height: 480 };
+const TEST_VIEW_A = { zoom: 1, offset: { x: 0, y: 0 } };
+const TEST_VIEW_B = { zoom: 2.5, offset: { x: 120, y: -80 } };
+const TEST_SIZE_A = { width: 1000, height: 800 };
+const TEST_SIZE_B = { width: 200, height: 100 };
+
+const { createDomSurface } = await import(
+  pathToFileURL(join(RENDER_DIR, "surfaceDom.ts")).href
+);
+const { createCanvas2dSurface } = await import(
+  pathToFileURL(join(RENDER_DIR, "surfaceCanvas2d.ts")).href
+);
+
+// --- dom 后端 ---
+const domSurface = createDomSurface(SURFACE_DEPS, {});
+domSurface.mount(makeFakeHost());
+const domFirst = domSurface.setSource({
+  kind: "url",
+  url: "A",
+  natural: TEST_SIZE_A,
+});
+resolveDecode("A");
+await domFirst;
+domSurface.setView(TEST_VIEW_A, TEST_VIEWPORT, 1);
+flushFrames();
+// B 的 `<img>` 已建，decode 未 resolve ⇒ 此刻正处于"待解码窗口"。
+const domSecond = domSurface.setSource({
+  kind: "url",
+  url: "B",
+  natural: TEST_SIZE_B,
+});
+const domImgs = fakeElements.filter((el) => el.tagName === "img");
+const domElA = domImgs[0];
+const domElB = domImgs[1];
+domSurface.setView(TEST_VIEW_B, TEST_VIEWPORT, 1);
+flushFrames();
+const domFrozen =
+  domElA.style.width === "1000px" &&
+  domElA.style.height === "800px" &&
+  /scale\(1\)/.test(domElA.style.transform) &&
+  !/scale\(2\.5\)/.test(domElA.style.transform);
+check(
+  "⑬ dom 后端：待解码窗口内旧内容保留自己的尺寸与变换（不被新图的盒子/缩放拉变形）",
+  domFrozen,
+  domElA.style.width + "×" + domElA.style.height + "，" + domElA.style.transform,
+);
+resolveDecode("B");
+await domSecond;
+flushFrames();
+const domCommitted =
+  domElB.style.width === "200px" &&
+  domElB.style.height === "100px" &&
+  /scale\(2\.5\)/.test(domElB.style.transform) &&
+  !domElA.isConnected;
+check(
+  "⑬b dom 后端：新内容就位后带自己的尺寸与新变换，旧内容已摘除",
+  domCommitted,
+  domElB.style.width + "×" + domElB.style.height + "，" + domElB.style.transform,
+);
+
+// --- canvas2d 后端 ---
+const canvasSurface = createCanvas2dSurface(SURFACE_DEPS, {});
+canvasSurface.mount(makeFakeHost());
+const canvasFirst = canvasSurface.setSource({
+  kind: "url",
+  url: "A",
+  natural: TEST_SIZE_A,
+});
+await canvasFirst;
+canvasSurface.setView(TEST_VIEW_A, TEST_VIEWPORT, 1);
+flushFrames();
+const drawA = drawCalls[drawCalls.length - 1];
+// B 的位图未就绪 ⇒ 仍在画 A。
+const canvasSecond = canvasSurface.setSource({
+  kind: "url",
+  url: "B",
+  natural: TEST_SIZE_B,
+});
+canvasSurface.setView(TEST_VIEW_B, TEST_VIEWPORT, 1);
+flushFrames();
+const drawDuring = drawCalls[drawCalls.length - 1];
+const canvasFrozen =
+  drawDuring.bitmap === drawA.bitmap &&
+  drawDuring.dw === 1000 &&
+  drawDuring.dh === 800 &&
+  drawDuring.sx === 1 &&
+  drawDuring.tx === 320 &&
+  drawDuring.ty === 240;
+check(
+  "⑬c canvas2d 后端：待解码窗口内旧位图按自己的尺寸与变换绘制（冻结）",
+  canvasFrozen,
+  drawDuring.dw + "×" + drawDuring.dh + "，scale=" + drawDuring.sx,
+);
+await resolveBitmap("B");
+await canvasSecond;
+flushFrames();
+const drawAfter = drawCalls[drawCalls.length - 1];
+const canvasCommitted =
+  drawAfter.bitmap !== drawA.bitmap &&
+  drawAfter.dw === 200 &&
+  drawAfter.dh === 100 &&
+  drawAfter.sx === 2.5 &&
+  drawAfter.tx === 440 &&
+  drawAfter.ty === 160 &&
+  drawA.bitmap.closed === true;
+check(
+  "⑬d canvas2d 后端：新位图就位后按新尺寸与新变换绘制，旧位图已释放",
+  canvasCommitted,
+  drawAfter.dw + "×" + drawAfter.dh + "，scale=" + drawAfter.sx,
+);
+
+// ============================== 14. 源声明式 + 落图次序 ==============================
+//
+// 变换必须落在**正在加载**的那份内容上，所以"换源"与"换视图"必须在同一次提交里按
+// 固定次序发生：先换源、后换视图。命令式调用没有这个保证（调用 setView 时新内容可能
+// 还没建起来，变换就落到旧内容上了 = 用户报的拉伸）。
+
+const hookSrc = readFileSync(join(RENDER_DIR, "useImageSurface.ts"), "utf8");
+const hookCode = stripComments(hookSrc);
+const stageSource = readFileSync(
+  join(SRC_DIR, "app_ui/panels/imageviewer/ViewerStage.tsx"),
+  "utf8",
+);
+const sourceEffect = hookCode.match(
+  /useLayoutEffect\(\(\) => \{[\s\S]{0,2000}?runtime\.state\.source = wanted;/,
+);
+const viewEffect = hookCode.match(/useLayoutEffect\(\(\) => \{\s*pushView\(runtime\);/);
+const orderingOk =
+  Boolean(sourceEffect) &&
+  Boolean(viewEffect) &&
+  sourceEffect.index < viewEffect.index &&
+  // 视图 effect 不得再是被动的 useEffect（被动 effect 会晚于换源提交）。
+  !/useEffect\(\(\) => \{\s*pushView\(runtime\);/.test(hookCode) &&
+  // 控制器不再暴露命令式的换源/清源（源是声明式的）。
+  !/showSource|clearSource/.test(hookCode) &&
+  !/showSource|clearSource/.test(stageSource) &&
+  /source:\s*url\s*\?/.test(stageSource);
+check(
+  "⑭ 源是声明式的、且先于视图落图（换源 layout effect 排在视图 layout effect 之前）",
+  orderingOk,
+  orderingOk
+    ? ""
+    : "sourceEffect@" +
+      (sourceEffect?.index ?? -1) +
+      "，viewEffect@" +
+      (viewEffect?.index ?? -1),
+);
 
 // ============================== 汇总 ==============================
 

@@ -15,7 +15,7 @@
  * 写成 `useCallback` 会绕成一团 use-before-define；状态本来就全在 ref 里，抽出去反而更直白。
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   cachedCapabilityReport,
   decideBackends,
@@ -51,6 +51,14 @@ export interface UseImageSurfaceOptions {
   alt?: string;
   onNatural?: (natural: Size) => void;
   onFailed?: (error: SurfaceError) => void;
+  /**
+   * **要显示的那张图（声明式）**。
+   *
+   * 为什么是声明式而不是"命令式调 `showSource`"：换图必须与"视图变换"落在**同一次提交**里，
+   * 且**先源后视图**——换图期间旧内容冻结在自己的几何上，新的缩放/平移要落到**正在加载**的那份
+   * 内容上（D247）。命令式调用没有这个次序保证：调用 `setView` 的时刻，新内容可能还没建起来。
+   */
+  source?: SurfaceSource | null;
 }
 
 export interface ImageSurfaceController {
@@ -58,16 +66,16 @@ export interface ImageSurfaceController {
   hostRef: React.RefObject<HTMLDivElement | null>;
   /** 当前真正在画的档（探测未完成时是 `dom`）。 */
   backend: Backend | null;
-  /**
-   * 换源。`lowResUrl` 只在「原图长边 > 4096」时给：先上低清档占位，再切全分辨率。
-   * 同一个 URL 重复调用是幂等的（URL + 尺寸三重判重）。
-   */
-  showSource(url: string, natural: Size, lowResUrl?: string | null): void;
-  /** 清空（换仓库、文件被删、预览兜底失败时）。 */
-  clearSource(): void;
 }
 
-interface SurfaceSource {
+/**
+ * 要显示的那张图。
+ *
+ * `natural` 允许 `0×0`（原图尺寸尚未解出来）：表面据此走「待解码」兜底几何，
+ * 与 `.iv-image-pending` 的 contain 几何同口径（缺陷 0027）。
+ * `lowResUrl` 只在「原图长边 > 4096」时给：先上低清档占位，再切全分辨率。
+ */
+export interface SurfaceSource {
   url: string;
   natural: Size;
   lowResUrl: string | null;
@@ -256,8 +264,51 @@ export function useImageSurface(
     return () => observer.disconnect();
   }, [runtime]);
 
+  // 换源（声明式）：源变化 → 表面换图。**必须排在视图 effect 之前**——
+  // 换图期间旧内容冻结在自己的几何上，而新的缩放/平移要落到**正在加载**的那份内容上
+  // （D247：否则新变换先落到旧内容上，旧图被"拉"成新图的缩放 = 用户报的一瞬间拉伸）。
+  const sourceUrl = options.source?.url ?? null;
+  const sourceLowResUrl = options.source?.lowResUrl ?? null;
+  const sourceNaturalWidth = options.source?.natural.width ?? 0;
+  const sourceNaturalHeight = options.source?.natural.height ?? 0;
+  useLayoutEffect(() => {
+    const next = optionsRef.current.source ?? null;
+    const previous = runtime.state.source;
+    if (!next) {
+      // 清空（换仓库、文件被删、预览兜底失败时）：作废在途的换源。
+      if (previous) {
+        runtime.state.source = null;
+        runtime.state.request += 1;
+      }
+      return;
+    }
+    const wanted: SurfaceSource = {
+      url: next.url,
+      natural: next.natural,
+      lowResUrl: next.lowResUrl,
+    };
+    if (previous && previous.url === wanted.url && previous.lowResUrl === wanted.lowResUrl) {
+      // 同一张图（含 LOD0 → 全分辨率是同一个 URL 的情形）：只把后到的真实尺寸补上，
+      // **不重灌**。重灌会让 dom 档新建一次 `<img>`，等于白闪一帧。
+      if (wanted.natural.width > 0 && wanted.natural.height > 0) previous.natural = wanted.natural;
+      return;
+    }
+    runtime.state.source = wanted;
+    const surface = runtime.state.surface;
+    if (!surface) return;
+    const request = ++runtime.state.request;
+    void applySource(runtime, surface, wanted, request);
+  }, [
+    runtime,
+    sourceUrl,
+    sourceLowResUrl,
+    sourceNaturalWidth,
+    sourceNaturalHeight,
+  ]);
+
   // 视图变化只同步给表面；表面自己合并进共享 rAF，不在这里节流。
-  useEffect(() => {
+  // 用 layout effect：换源与视图变化落在同一次提交里，先后由**声明次序**决定（源在前）。
+  useLayoutEffect(() => {
     pushView(runtime);
   }, [runtime, view.zoom, view.offset.x, view.offset.y]);
 
@@ -284,29 +335,5 @@ export function useImageSurface(
     [runtime],
   );
 
-  const showSource = useCallback(
-    (url: string, natural: Size, lowResUrl?: string | null) => {
-      const source: SurfaceSource = { url, natural, lowResUrl: lowResUrl ?? null };
-      const previous = runtime.state.source;
-      if (previous && previous.url === url && previous.lowResUrl === source.lowResUrl) {
-        // 同一张图（含 LOD0 → 全分辨率是同一个 URL 的情形）：只把后到的真实尺寸补上，
-        // **不重灌**。重灌会让 dom 档新建一次 `<img>`，等于白闪一帧。
-        if (natural.width > 0 && natural.height > 0) previous.natural = natural;
-        return;
-      }
-      runtime.state.source = source;
-      const surface = runtime.state.surface;
-      if (!surface) return;
-      const request = ++runtime.state.request;
-      void applySource(runtime, surface, source, request);
-    },
-    [runtime],
-  );
-
-  const clearSource = useCallback(() => {
-    runtime.state.source = null;
-    runtime.state.request += 1;
-  }, [runtime]);
-
-  return { hostRef, backend, showSource, clearSource };
+  return { hostRef, backend };
 }

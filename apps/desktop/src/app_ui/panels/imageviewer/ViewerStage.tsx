@@ -182,17 +182,19 @@ export function ViewerStage({
     uploadBudgetBytes,
     onNatural,
     onFailed,
+    // 源是**声明式**的：表面按"先换源、后换视图"的次序落图（D247）——换图期间旧内容
+    // 冻结在自己的几何上（自己的尺寸 + 自己的缩放），新内容解码完成后才替换它，
+    // 于是"切换不同尺寸的图片"不再出现一瞬间的拉伸。
+    source: url
+      ? {
+          url,
+          // `natural === null` 表示"原图尺寸还没解出来"，按 0×0 交给表面走待解码兜底
+          // （与 `.iv-image-pending` 的 contain 几何同口径）。
+          natural: natural ?? { width: 0, height: 0 },
+          lowResUrl: lowResUrl ?? null,
+        }
+      : null,
   });
-
-  useEffect(() => {
-    if (!url) {
-      surface.clearSource();
-      return;
-    }
-    // `natural === null` 表示"原图尺寸还没解出来"，按 0×0 交给表面走待解码兜底
-    // （与 `.iv-image-pending` 的 contain 几何同口径）。
-    surface.showSource(url, natural ?? { width: 0, height: 0 }, lowResUrl ?? null);
-  }, [surface, url, natural, lowResUrl]);
 
   return (
     <div

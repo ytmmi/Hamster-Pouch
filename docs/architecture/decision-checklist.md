@@ -1494,6 +1494,12 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+### 第 128 轮 · D247：图像查看器换图时"每份内容自带几何"——旧画面不得被新图的尺寸/变换拉变形（2026-11-25）
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **缺陷修复（用户 2026-11-25 报障）**：图像查看器在两张**大小不同**的图片之间切换时，画面会"一瞬间拉伸"——旧图被按新图的尺寸重排一下再复原。该缺陷由渲染层解耦（提交 `1d79341`）引入：表面层把 `natural`（原图尺寸）与 `view`（视图变换）放在**模块级共享状态**里。 | ① `apps/desktop/src/app_ui/render/surfaceDom.ts`：新增 `DomContent{el,natural,view}`，`natural`/`view` 从模块全局改为**挂在内容上**；表面状态拆成 `node`（正在显示）+ `pending`（正在解码）+ `latestView`（新内容的初值）；`setView` 的目标改为 `pending ?? node`——**变换优先落在待解码内容上**，正在显示的旧内容**冻结**在自己的尺寸与变换上（旧内容因此不会被新图的缩放"拉"变形）。<br>② `apps/desktop/src/app_ui/render/surfaceCanvas2d.ts`：同构改造（`CanvasContent{bitmap,natural,view}`，`draw()` 只用当前内容自己的几何画它自己的位图）。<br>③ `apps/desktop/src/app_ui/render/useImageSurface.ts`：源改为**声明式**（`UseImageSurfaceOptions.source`），钩子内用 `useLayoutEffect` 落地源，且该 effect **声明在视图 effect 之前**（视图 effect 也从 `useEffect` 改为 `useLayoutEffect`）；控制器不再暴露 `showSource` / `clearSource`。<br>④ `apps/desktop/src/app_ui/panels/imageviewer/ViewerStage.tsx`：删掉命令式的源 effect，改为给 `useImageSurface` 传 `source`。<br>⑤ `apps/desktop/src/app_ui/render/surface.ts`：`setSource` / `setView` 的契约文案改为"每份内容自带几何"。 | **为什么不能靠"共享 natural + 重新 applyGeometry"修**：旧内容还在屏上时把它的宽高改成新图的尺寸，合成器就会把旧光栅拉进新盒子——那正是用户看到的拉伸；要"旧画面不变"，几何就必须**跟着内容走**，而不是跟着表面走。<br>**为什么变换要优先给待解码内容**：新图的缩放/平移是**新图**的判据；若它先落到旧内容上，旧图会被按新图的缩放拉一遍（观感同样是"跳一下"）。让新内容先"接管"变换、旧内容保持冻结，两条判据互不串用。<br>**为什么源要声明式、且先于变换落地**：命令式调用顺序由 React 的 effect 顺序决定——原来视图 effect（被动）先跑、源 effect（被动）后跑，新变换必然先到表面层。改成两条 `useLayoutEffect` 且**源在前**，新内容在解码前就已经存在（`pending`），变换落到它身上；`decode()` 只能在同步布局阶段之后兑现，因此提交上来的内容永远带着新变换，没有"一帧旧缩放"的竞态。<br>**为什么 `canvas2d` 也要同样改**：它与 dom 档是同一个契约的两档实现（RFC 0013 §11 要两档 SSIM ≥ 0.99）；只改 dom 档会让默认档（canvas2d）继续犯同一条错。 | `pnpm check:render` **13 → 18**（新增第 13 组"每份内容自带几何（换图不拉伸）"4 条：dom 档换图未完成时旧 `<img>` 仍用自己的 `width/height` 与 `transform`、新内容以新尺寸与新变换提交且旧元素被摘除、canvas2d 档换图期间 `drawImage` 仍用旧位图的旧宽高与旧变换、提交后新位图按新宽高新变换绘制且旧位图被 `close()`；第 14 组"源声明式 + 落图次序"1 条：源 effect 用 `useLayoutEffect` 且**声明在**视图 effect 之前、钩子与舞台都不再有 `showSource`/`clearSource`）。`pnpm check:panels` **527/527** 不变。`tsc --noEmit` exit 0、`check:line-count` exit 0、`pnpm check:render:visual`（无头 Edge 逐帧对比 dom↔canvas2d，SSIM 下限 0.99）**3/3**（fit / 1:1 / 4× 三档）。**未做**：真机走查（用户报的"切图瞬间拉伸"需在桌面端复跑确认）。 |
+
 ### 第 127 轮 · D246：相册视图的层级 = **相册树**（子相册与自己的文件平行），文件区按归属切（2026-11-25）
 
 | 决定 | 做法 | 为什么 | 验证 |

@@ -338,6 +338,12 @@ apps/desktop/src/app_ui/
       controlTokens.ts      # 档位字段 → 设计 token（不写死像素、不引入自定义配色）
       controlData.ts        # 数据快照、谓词求值、行/标量取值 helpers
       controlTypes.ts       # 宿主渲染上下文（主题/i18n/数据/事件/状态注入）
+  render/             # 图像渲染后端抽象层（RFC 0013）：`surface.ts` 契约（ImageSource / ViewTransform /
+                      #   ImageSurface）+ 两个后端 `surfaceDom.ts`（`<img>`）/ `surfaceCanvas2d.ts`（Canvas 2D）
+                      #   + `useImageSurface.ts`（React 侧接线：源与变换）+ `registry.ts`（后端选择）+
+                      #   `tiles.ts` / `capabilities.ts`（分块与能力）/ `frameScheduler.ts`（合帧调度）
+                      #   **每份内容自带几何**（D247）：`natural`（原图尺寸）与 `view`（视图变换）挂在**内容**上，
+                      #   换图期间旧内容冻结在自己的几何上——不会被新图的尺寸/变换"拉"变形（"切图瞬间拉伸"）
   panels/             # 各功能面板（同类组件，平铺即可；含 PluginPanel、TagTablePanel、BlueprintPanel）
     markMenu.tsx      # 源 / 相册面板右键「添加标记」的**共享组件**（2026-11-01，D134；2026-11-05，D139
                       #   修订交互）：`MarkMenuTree`（系统标记树状排列、默认折叠；自定义标记区只剩
@@ -382,7 +388,8 @@ apps/desktop/src/app_ui/
                       #   键盘：按键映射与「取焦点判据」都在 viewerKeymap（左=上一张、右=下一张，
                       #   顺序即胶片栏序列；从其他面板进入时面板被程序激活，需自行取焦点）
                       #   换图：`ShownImage{url,natural,fileId}` 单一状态 + 每 URL 一个新 `<img>` 元素
-                      #   （key+decoding=sync）；解码期间保留上一张画面——首帧不可能"半新半旧"（0026/0027/0028）
+                      #   （key+decoding=sync）；解码期间保留上一张画面——首帧不可能"半新半旧"（0026/0027/0028）；
+                      #   D247：表面层每份内容自带几何，换图期间旧画面不被新图的尺寸/变换拉变形
                       #   预加载：取哪些邻居在 viewerPreload（前台才取 / 大图不解码 / 同张只预热一次），
                       #   取图策略与缓存收敛在 shared/mediaUrl.ts（HEIC 预览与当前图共用一份；D208）
     ViewerPanel.tsx   # 查看器（大图/视频/音频预览 + **"书"正文阅读**；**顶部基础信息栏**
