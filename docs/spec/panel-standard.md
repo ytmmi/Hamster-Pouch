@@ -42,8 +42,8 @@
 
 | 关注点 | 权威实现 | 说明 |
 | --- | --- | --- |
-| 面板注册表（内置 17） | `packages/config/src/panels.ts`（`PANEL_IDS` / `PANEL_TITLES`） | 当前为常量清单，实现时升级为注册表 |
-| 面板 → 组件映射 | `apps/desktop/src/app_ui/core/panelRegistry.tsx`（`PANEL_DEFS` / `DOCK_COMPONENTS`） | 插件面板需要动态注册路径 |
+| 面板注册表（内置 17） | `packages/config/src/panels.ts`（`PanelSpec` / `BUILTIN_PANEL_SPECS`） | **已升级为可注册结构**（2026-09 落地）：`registerPluginPanels` / `unregisterPluginPanels` / `allPanels` 在 `:721` / `:736` / `:746` |
+| 面板 → 组件映射 | `apps/desktop/src/app_ui/core/panelRegistry.tsx`（`allPanelDefs` / `useDockComponents`） | **动态注册路径已落地**（2026-09）：dock 组件按 `allPanels()` 派生，`AppUiApp` 直接消费 |
 | 面板注册的 manifest 侧 | `crates/hp-core/src/plugin_contribution.rs`（`ContributionKind::Panel`） | 声明参数扩展见 `docs/spec/plugin-standard.md` 第 4 节 |
 | 面板校验 | `crates/hp-core/src/plugin_validate.rs`（`PluginManifest::validate`；清单结构在 `plugin.rs`） | 硬错误清单见本文第 7 节 |
 | 面板布局（**不是**本文对象） | `layout_presets` / `layout_bindings`（RFC 0011，D151）+ `packages/config/src/layout.ts` | 预设内按层过滤；仓库通过绑定覆盖，缺省走应用级默认 |
