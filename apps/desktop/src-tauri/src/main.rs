@@ -28,6 +28,8 @@ mod mcp;
 mod source_watch;
 // 定期全量校验兜底（D9 的另一半）：漏掉的变化隔几小时由一次增量扫描补齐。
 mod tasks;
+/// 程序自更新（RFC 0012 / D152）：manifest 判定、白名单、资产指纹与下载/落地。
+mod updater;
 mod verify_schedule;
 // 版本号与编译管线（D230）：开发管线四段版本靠 HP_APP_VERSION 注入，见 build.rs。
 mod version;
@@ -326,6 +328,8 @@ fn main() {
             commands::mcp::mcp_reload,
             // 「关于」页（D140）：运行时事实 + 用浏览器打开 GitHub。
             commands::app_info::app_info,
+            commands::update::update_check,
+            commands::update::update_status,
             commands::app_info::app_open_url,
             commands::shared::debug_log,
             commands::tagdict::tag_dict_suggest,

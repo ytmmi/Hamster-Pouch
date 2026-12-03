@@ -609,7 +609,45 @@ libmpv 播放路径 2026-09 起休眠（播放器面板改走 DOM `<video>`，�
 
 **为什么版本事实在 Rust 而不在前端常量**：`tauri build` 打的包用的是编译期烙进二进制的那份身份，前端 `package.json` 的版本与它没有强制同步关系；而这正是更新比较要用的那一个。发布管线的版本就是 `Cargo.toml` 的 `version`（`env!("CARGO_PKG_VERSION")`）；开发管线的四段版本 cargo 根本装不下（只认三段 semver，四段直接编译失败），所以由 `build.rs` 把 `HP_APP_VERSION` 转成 `cargo:rustc-env`，`crate::version::app_version()` 优先取它、缺省才回落到 `CARGO_PKG_VERSION`。同理，构建时间与提交哈希只有构建期才知道，前端 `define` 注入会随 `vite build` 与 `tauri build` 两次构建漂移（`beforeBuildCommand` 先跑 `vite build`，那时还拿不到最终的二进制身份）。
 
-**为什么「检查更新」没有命令**：它是一次普通的 `fetch` 打 GitHub 公开 API（`GET /repos/{owner}/{repo}/releases`），**不改任何状态**、也不需要 Access Token；走 Rust 只是多一层无意义的 IPC，还得为此引入 HTTP 客户端依赖（当前 `Cargo.lock` 里没有任何 HTTP 客户端）。版本比较与 Release 挑选是纯函数（`apps/desktop/src/app_ui/settings/aboutUpdate.ts`），前端直接跑。结论是**三态**而非布尔：`latest`（确认列表里有版本号且没有更高的）/ `outdated`（有更高的，按钮变「去 GitHub 更新」跳到该 Release 页）/ `unavailable`（列表为空或 tag 都不像 `x.y.z`——此时既不说"已是最新"也不说"有新版"）；请求失败（离线 / 限流 / 非 2xx）是第四种结果 `error`，**不折叠成 `latest`**。
+### 3.20 `update.*`（程序自更新，RFC 0012 / D152）
+
+**决策 5：前端不得提供 URL 与哈希。** `csp: null` 意味着一次 XSS 就能调任意命令；若 `update.download` 接受前端传入的 `url + sha256`，攻击者传一份自洽的地址与哈希即可让应用「下载并安装任意 exe」，校验形同虚设。因此 **manifest 地址、主机白名单、`sha256` 的来源全部写死在 Rust**（`crates::updater::MANIFEST_URL` 等常量），下面四条命令的参数里**没有任何地址**。
+
+| 命令 | 用途 | 请求 | 响应 | 迁移状态 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| `update.check` | 拉 `latest.json`、判定并缓存结果 | `{}` | `{ ok, data: UpdateStatus }` | **已包装** | 失败**不折叠成「已是最新」**：落 `error` 态并带错误码 `update_unavailable` / `update_invalid_manifest`。20 s 全局超时 |
+| `update.status` | 读上一次检查的结果，**不发任何请求** | `{}` | `{ ok, data: UpdateStatus \| null }` | **已包装** | 「重新打开关于页不必再打一次网络」；`null` = 本次启动还没检查过 |
+| `update.download` | 下载并校验 exe（落地后发 `update.progress`） | `{}` | `{ ok, data: () }` | **契约先行** | 见 §3.20.1 的落地顺序：本批只到判定，下载/落地/回滚在下一批 |
+| `update.apply` | 拉起 helper 完成 exe 原地替换 | `{}` | `{ ok, data: () }` | **契约先行** | 同上 |
+| `update.rollback` | 回滚到 `target.old` | `{}` | `{ ok, data: () }` | **契约先行** | `migrations: true` 的版本**拒绝回滚**（数据库已升级，旧 exe 读不了，D139） |
+
+**`UpdateStatus` 载荷**（驼峰，D77）：`{ state, currentVersion, pipeline, latestVersion, publishedAt, notesUrl, migrations, localAssetsRev, remoteAssetsRev, error, detail }`。
+`state` 取值与界面语义一一对应：
+
+| `state` | 含义 |
+| --- | --- |
+| `latest` | 线上版本 ≤ 本机 ⇒ 已是最新 |
+| `outdated` | 可以 **exe 原地更新** |
+| `full-package-required` | 版本更高但 `assets_rev` 不等 ⇒ **只能整包**，只给 Release 页链接，**不下载 exe** |
+| `error` | 拉取或解析失败（**不得**降级成 `latest`） |
+
+#### 3.20.1 判定规则只有一条（决策 1）
+
+```
+manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
+否则                                  ⇒ exe 原地更新
+```
+
+不设第二个开关（例如手写的 `requires_full_package`）——两套真相必然漂移。**本地指纹不存在**（开发构建没跑过 `package-build`）⇒ 视为未知、跳过比对、界面标注「开发构建」，**不误报整包**。比对口径是**不等即提示**，不分新旧方向：本地比线上新（用户手工换过资产）同样提示整包。
+
+**下载地址白名单**（决策 3）：只接受 `https` + 主机 `github.com` + 路径前缀 `/ytmmi/Hamster-Pouch/releases/download/`。允许 GitHub 的 302 跳转（真实资产落在 `objects.githubusercontent.com`），**跳转目标不校验**——哈希是钉死的，跳到别处也拿不到能过校验的字节。
+
+#### 3.20.2 本批落地范围（诚实登记）
+
+本轮落地的是**判定侧**：manifest 解析与逐项校验、URL 白名单、版本三段比较、`assets_rev` 内容指纹、`decide()` 单一判定，加 `update.check` / `update.status` 两条命令与 6 条单测（`cargo test updater` 6/6）。
+
+**尚未落地**：`update.download` / `update.apply` / `update.rollback`、单实例锁、`--apply-update` 分流、`update.progress` 事件、前端 `shared/api/update.ts` 与关于页状态机、`tools/package-build.mjs` 写 `assets-rev.txt`、CI 生成 `latest.json`、门禁 `check:manifest`。这些是 RFC 0012 §3「影响面」的其余条目，**未实现的部分在本文里一律标「契约先行」，不写成已实现**。
+**为什么「检查更新」曾有理由不经 Rust、现在这条理由已被推翻**：它是一次普通的 `fetch` 打 GitHub 公开 API（`GET /repos/{owner}/{repo}/releases`），**不改任何状态**、也不需要 Access Token；走 Rust 只是多一层无意义的 IPC，还得为此引入 HTTP 客户端依赖。**RFC 0012 推翻了这条理由**：自更新要**写盘、替换正在运行的 exe、校验哈希**，这些在纯前端根本做不到；而「前端不得提供 URL 与哈希」（决策 5）又把判定的权威强制收到 Rust。HTTP 客户端因此已经是必需依赖（`ureq` + `native-tls`，走 Windows Schannel，不引入 tokio）。版本比较与 Release 挑选是纯函数（`apps/desktop/src/app_ui/settings/aboutUpdate.ts`），前端直接跑。结论是**三态**而非布尔：`latest`（确认列表里有版本号且没有更高的）/ `outdated`（有更高的，按钮变「去 GitHub 更新」跳到该 Release 页）/ `unavailable`（列表为空或 tag 都不像 `x.y.z`——此时既不说"已是最新"也不说"有新版"）；请求失败（离线 / 限流 / 非 2xx）是第四种结果 `error`，**不折叠成 `latest`**。
 
 **为什么「打开链接」必须有命令**：WebView2 里 `window.open` 默认被拦（未开 `dangerousUseHttpScheme`，也没有 shell 插件），"点击更新跳转 GitHub"在纯前端做不到。把 URL 边界收成一个前缀常量，既防注入（URL 会进 `cmd /C start`），也保证这条命令不会变成"打开任意本地文件"的通道。
 

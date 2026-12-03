@@ -37,3 +37,8 @@ hp-fsops = { path = "../../../crates/hp-fsops" }
 hp-plugin-host = { path = "../../../crates/hp-plugin-host" }
 hp-ai = { path = "../../../crates/hp-ai" }
 trash = "5.2.9"
+# 程序自更新（RFC 0012 / D152）：阻塞式 HTTP + 系统证书库（Windows Schannel），
+# 不把 tokio 拖进一个纯桌面应用（决策 3：不用 reqwest）。
+ureq = { version = "3", features = ["native-tls"] }
+# `assets_rev` 的内容指纹与下载校验（决策 4 / 决策 6）。
+sha2 = "0.10"

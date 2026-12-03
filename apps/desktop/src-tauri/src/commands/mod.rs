@@ -49,3 +49,4 @@ pub(crate) mod source;
 pub(crate) mod tag;
 pub(crate) mod tagdict;
 pub(crate) mod task_shell;
+pub(crate) mod update;
