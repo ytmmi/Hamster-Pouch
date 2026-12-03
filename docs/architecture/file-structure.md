@@ -85,7 +85,24 @@ crates/hp-dict/migrations/   # 迁移 SQL（forward-only，发布后禁止修改
 # default_blueprint.json 与 blueprint_factory/）、全局库侧在 crates/hp-global/tests/、词库侧在
 # crates/hp-dict/tests/。
 
-  main.rs             # 入口装配 + AppState（六个宿主级互斥量只经 commands/shared/ 的助手加锁，D194）
+  main.rs             # 入口装配 + AppState（六个宿主级互斥量只经 commands/shared/ 的助手加锁，D194）。
+                      #   **fn main() 第一行是 `--apply-update` 分流**（RFC 0012 决策 7）：早于 Tauri、
+                      #   早于任何 data\ 读写——apply 模式碰到的目录可能正是别的版本铺的；
+                      #   单实例 plugin 必须**第一个注册**（决策 9）；`.build().run(...)` 在
+                      #   ExitRequested / Exit 上调用 shutdown::run
+  shutdown.rs         # 退出前的有序收尾（D251 / 决策 9）：MCP → 源监听 → 兜底调度 → 任务取消 → 库。
+                      #   先停对外可见的再停内部的：反过来会留一个窗口——库已关、MCP 还在收请求，
+                      #   那些请求拿到的是 io 错误而不是干净的「服务已停止」。用 try_state 而非
+                      #   state（退出路径不能 panic）；库的关闭走 commands::shared::close_all_databases，
+                      #   不在退出路径上另开加锁点（check:db-boundary 守着）
+  updater/            # 程序自更新（RFC 0012 / D152）——**判定→下载→落地**三段，逐段可单测：
+    mod.rs            #   manifest 解析与逐项校验、下载地址白名单（https + github.com + 本仓
+                      #   releases/download 前缀，**按字符串前缀判、不解析 URL**）、版本三段比较、
+                      #   assets_rev 内容指纹、以及把它们收敛成**一条**决策的 decide()
+    download.rs       #   Range 续传（.part 非空才带）、读停滞超时、退避重试、**对整个文件重算
+                      #   sha256**（不复用流式中间值，否则续传必然算错）、进度节流、空间预检
+    apply.rs          #   `--apply-update` 最小模式：等父进程 → 改名替换 → 看护 60 s → 失败自动
+                      #   回滚。**只用 std**，不碰 crate::commands、不初始化 Tauri
   build.rs            # 构建脚本：经 `cargo:rustc-env` 注入 `HP_BUILD_TIME`（本地时间 `YYYY/MM/DD HH:MM:SS`，
                       #   先读同名环境变量以便 CI 固定时间戳，否则调 `powershell.exe Get-Date -Format`；
                       #   不用 `cmd` 的 `%DATE%`——随 locale 变形）与 `HP_BUILD_COMMIT`（`git rev-parse --short HEAD`），
@@ -151,6 +168,11 @@ crates/hp-dict/migrations/   # 迁移 SQL（forward-only，发布后禁止修改
                         #   （写库、按仓库隔离、同一本书换个副本不跟过去）。位置游标与 book.content
                         #   同语义，桥接层不做数值校验（越界由 book.content 兜底）
     ai.rs fsops.rs      # AI 打标桥接 / 文件操作桥接
+    update.rs           # 程序自更新的四条命令（2026-11-26，RFC 0012 / D152）：update.check /
+                        #   update.status / update.download / update.apply / update.rollback。
+                        #   **参数里没有任何地址**——manifest 地址、主机白名单、sha256 来源全在
+                        #   Rust（决策 5：csp 为 null，前端一旦能传 url+sha256，校验就形同虚设）；
+                        #   本地资产指纹的实时扫描（复算而非信随包文件）与下载前的 25 MB 空间预检也在这里
     mcp.rs              # 内置 MCP 服务桥接（2026-10-24，D119）：只有 mcp.status / mcp.reload
                         #   两条命令——**启停由设置项 `mcp.enabled` 单一决定**，不另开开关
     app_info.rs         # 「关于」页的运行时事实（2026-11-05，D140）：app.info（版本 = `env!("CARGO_PKG_VERSION")`、
@@ -244,20 +266,26 @@ apps/desktop/src/app_ui/
     settingsRegistry.ts # 设置注册表（宿主项 + 面板项 + 插件项；`kind` 只取控件输入类）
     McpServiceStatus.tsx # 「MCP」大类底部的服务状态块（D119）：运行状态 / 端点 / 令牌 /
                         #   工具数，端点与令牌可一键复制；`mcp_status` 命令的唯一界面消费点
-    AboutPanel.tsx      # 「关于」大类的整块详情（D140）：两类内容——①**构建时事实**（版本 /
-                        #   构建时间 / 提交哈希 / 许可证 / 链接，走 `app.info` 命令，**不进设置注册表**，
-                        #   因为用户既不能写也不该写）；②**自我更新**（检查更新 / 非最新时跳 Release 页 +
-                        #   唯一设置项 `ui.autoCheckUpdate`）。排版与其它大类一致（标题 + 横线分隔 +
-                        #   一行行值），**不套卡片**；图标直接 `import` `src-tauri/icons/icon.ico`
-                        #   （Vite 认 `*.ico` 资源、WebView2 原生可解码），不复制第二份二进制
-    aboutUpdate.ts      # 更新检查的**纯逻辑**（D140，可无 Tauri 断言）：`parseVersion` / `compareVersions` /
-                        #   `pickLatestRelease` / `evaluateUpdate` / `checkForUpdate`。数据源是 GitHub
-                        #   Releases（tag 形如 `v0.1.1-beta`）；只比较 x.y.z 三段、容忍 v 前缀与任意后缀、
-                        #   也容忍开发包的四段 `x.y.z.a-Alpha`（第四段是本地开发迭代号，线上没有对应产物，D230）；
-                        #   **失败关闭**（解析失败返回 0、`!response.ok` 抛错而不是谎报"已是最新"）；
-                        #   跳过 draft、**不跳过 prerelease**；
-                        #   结论是**三态** `latest` / `outdated` / `unavailable`——"列表为空或 tag
-                        #   都不像版本号"必须与"确认已最新"分开，否则首发前会谎称已是最新
+    AboutPanel.tsx      # 「关于」大类的整块详情（D140；自更新部分 2026-11-26 按 RFC 0012 / D152 重写）：
+                        #   两类内容——①**构建时事实**（版本 / 构建时间 / 提交哈希 / 许可证 / 链接，
+                        #   走 `app.info`，**不进设置注册表**，因为用户既不能写也不该写）；
+                        #   ②**自更新状态机**（决策 11）：idle → checking → (latest | outdated |
+                        #   full-package-required | error)，下载期 downloading → ready → applying；
+                        #   主按钮按状态切换（下载更新 / 重启并更新 / 去 GitHub 更新），migrations:true
+                        #   时回滚被拒；恢复「已下载待安装」走 `update.status`（读缓存、不发请求）；
+                        #   另有「上次更新未完成」一行（自动回滚后用户要知道原因）。排版与其它大类
+                        #   一致（标题 + 横线 + 一行行值），**不套卡片**；图标直接 `import`
+                        #   `src-tauri/icons/icon.ico`，不复制第二份二进制
+    aboutUpdate.ts      # 更新状态的**纯逻辑**（可无 Tauri 断言）。RFC 0012 / D152 起分两半：
+                        #   ① **保留**（决策 12）：`parseVersion` / `compareVersions` / `isNewerVersion`——
+                        #      只比 x.y.z 三段、容忍 v 前缀与任意后缀、也容忍开发包的四段
+                        #      `x.y.z.a-Alpha`（第四段是本地迭代号，线上没有对应产物，D230）；
+                        #   ② **新增**（决策 11）：`phaseFromStatus` / `downloadPercent` / `canRollback` /
+                        #      `primaryAction` 四个纯函数，把状态机判据从 JSX 里拿出来，门禁可直接断言
+                        #      （`pnpm check:update-ui`，含「未知 state 必须落 error」这条真机覆盖不到的规则）；
+                        #   ③ **已退役**（决策 12）：`parseReleasesJson` / `pickLatestRelease` /
+                        #      `evaluateUpdate` / `checkForUpdate` / `RELEASES_API_URL`——自更新的判定权威
+                        #      已收到 Rust（`updater::decide`），前端不得持有地址与哈希（决策 5）
   menu/               # 顶部功能条、右键菜单
   shared/             # **AudioWaveform**（音频波形图：三处面板共用的一套显示 + 取图；
                       #   手势（2026-11-13 / D168）：`onSeek` 之外还收 `onTap`——`pointerup` 时位移
@@ -1142,6 +1170,18 @@ HamsterPouch/
                               #   `verify-plugin-signature.mjs <插件目录>` 是纯校验：签名、逐文件哈希、
                               #   以及「清单外的多余文件」——公钥**从 `hp-plugin-signing/src/lib.rs`
                               #   的 `BUILTIN_PUBKEY_HEX` 解析**，不读 pem（读 pem 等于允许信任锚漂移）。
+                              # **自更新资产指纹 `assets-rev.mjs`**（RFC 0012 决策 4，`pnpm check:assets-rev`）：
+                              #   `sha256(sorted("<相对路径>:<字节数>:<sha256>\n"))[0..16]`，覆盖 `external-cli/**`、
+                              #   `plugins/system/**`、基底词库。**只纳入内容**——不纳入 mtime / BUILD-INFO（那两样
+                              #   每次构建都变，纳入后「资产没变」会被误判成「变了」，客户端每次启动都提示整包）。
+                              #   写入方：`package-build.mjs` 的 `writeAssetsRev`（**dev 与 release 两条管线都写**——
+                              #   读取方只认「exe 旁边有没有这个文件」，只写发布包的话开发期一次也测不到）。
+                              # **`gen-manifest.mjs`**（决策 2）：从构建产物生成 `latest.json`；assets_rev
+                              #   **读包内的 assets-rev.txt 而不重算**（两处各算一次必然漂移）。
+                              # **`check-manifest.mjs`**（`pnpm check:manifest`）：11 项静态门禁——schema、
+                              #   版本与 `versions.json` 逐字一致、两个 sha256 形状、两条 URL 白名单、
+                              #   assets_rev 形状、包名取自 artifact-name。这是「忘了回写 latest.json 就永远
+                              #   收不到更新」这条静默失效通道的唯一防线。
                               # 修数据工具（默认 dry-run，需 `--apply` 才写库，写前自动备份到 `backups/`）：
                               #   `fix-layer-layout.mjs`（给缺布局的层补该层专属布局）、
                               #   `fix-blueprint-home.mjs`（把某层标为主界面并清掉"上次所在层"）。

@@ -2,11 +2,22 @@
 
 状态：**主体已实现（2026-11-26）**。本文落实用户 2026-11-10 确认的口径。
 
-> **实现进度**：决策 1–10、13、14 的客户端与打包侧已落地（判定内核、下载续传与校验、helper 原地替换与看护回滚、`--apply-update` 分流、单实例锁、退出钩子、`assets_rev` 的写入方与读取方、`latest.json` 的生成与门禁）。
-> **尚未落地**：决策 11（关于页状态机与前端 `shared/api/update.ts`）、决策 12 的前端退役（`aboutUpdate.ts` 的 `parseReleasesJson` 等仍在用）。
-> 逐条证据见 `docs/architecture/decision-checklist.md` 的 D249–D252（第 130–133 轮）与 `docs/spec/commands-events.md` §3.20。实现落地前，
-「关于」页仍是 D140 的形态：只有一次 `fetch` 检查 + 「去 GitHub 更新」跳 Release 页，
-用户手动整包替换。
+> **实现进度：决策 1–14 全部落地（2026-11-26）。**
+>
+> | 决策 | 落点 |
+> | --- | --- |
+> | 1 判定规则、2 manifest、3 信任边界、4 assets_rev | `updater/mod.rs`；`tools/assets-rev.mjs` / `gen-manifest.mjs` / `check-manifest.mjs` |
+> | 5 前端不得提供 URL 与哈希 | 四条命令参数里没有任何地址 |
+> | 6 下载 | `updater/download.rs`（Range 续传 / 整文件校验 / 空间预检） |
+> | 7 落地状态机、8 回滚与看护 | `updater/apply.rs`（`--apply-update` 分流在 main() 第一行） |
+> | 9 单实例 + 退出钩子 | `shutdown.rs`；`tauri-plugin-single-instance` 第一个注册 |
+> | 10 命令与事件 | 契约 §3.20；`update.progress` |
+> | 11 关于页状态机、12 前端退役 | `shared/api/update.ts`；`AboutPanel.tsx`；`check:update-ui` |
+> | 13 设置项不变、14 updates/ 是运行态 | 未新增设置键；发布包排除 `data/updates/` |
+>
+> 逐条证据见 `docs/architecture/decision-checklist.md` 的 D249–D253（第 130–134 轮）与 `docs/spec/commands-events.md` §3.20。
+> **唯一未经真实发布验证的部分**：`release.yml` 的完整跑通需要 GitHub Actions 环境与真实 Release 资产；
+> 本地已验的是生成、校验、打包写指纹与两侧算法一致。
 
 用户确认的三条口径：
 

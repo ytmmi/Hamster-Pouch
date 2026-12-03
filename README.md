@@ -21,7 +21,7 @@
 - **图书**：图书预览面板与完整阅读器（目录、阅读选项、书签 / 笔记 / 高亮）
 - **插件与自动化**：插件安装、信任与能力校验；事件蓝图驱动界面自动化
 - **内置 MCP 服务**：可选开启的本机 MCP 端点，供外部 AI 客户端按标准协议读写仓库数据
-- **关于与更新**：「全部设置 → 关于」展示版本、构建时间与许可证；更新检查读 GitHub Releases，非最新时跳转 Release 页
+- **关于与更新**：「全部设置 → 关于」展示版本、构建时间与许可证；**exe 原地自更新**（下载 → 校验 sha256 → 重启完成替换，失败自动回滚），随包资产变更时改为提示整包替换
 - **界面**：dockview 可停靠面板布局；简体中文 / 繁體中文 / English
 
 ## 技术栈
@@ -122,7 +122,7 @@ pnpm app:build    # 编译并打出便携发布包
 - 发布走手动流程：`Actions → Release Package → Run workflow`，输入 `version`（**留空则沿用当前发布版本号、不打号**——想让流水线自动 +1 就在这里显式填 `next`，或填形如 `0.1.2-beta` 的具体版本原样使用）、`publish`（是否创建 GitHub Release）、`notes`。同一版本重跑会覆盖资产。
 - 版本事实在 `tools/versions.json` 的 `release` / `dev` 两个字段里，由 `node tools/version.mjs` 统一读写（`--pipeline dev|release` 选管线，默认 `release`）：`--current` 显示、`--next` 预览 +1（开发加 `A`、发布加 `Z`）、`--write <v>` 指定、`--apply` 按 `HP_VERSION` 或 +1 落盘、`--verify` 校验三处发布副本与 `versions.json` 一致。
 - 发布版本另有三处派生副本（`tauri.conf.json` / 桥接 crate 的 `Cargo.toml` / `apps/desktop/package.json`），由 `version.mjs` 同步；**开发版本不进这三处**——cargo 只认三段 semver，四段版本由 `build.rs` 以 `HP_APP_VERSION` 环境变量烙进二进制（见 `apps/desktop/src-tauri/src/version.rs`）。
-- 「全部设置 → 关于」页展示的版本 / 构建时间 / 提交哈希来自构建期注入（`build.rs` 的 `cargo:rustc-env`），其中版本号与管线名（`dev` / `release`）来自 `HP_APP_VERSION` / `HP_APP_PIPELINE`；更新检查读 GitHub Releases 的 `v<version>` 标签，只比较前三段。
+- 「全部设置 → 关于」页展示的版本 / 构建时间 / 提交哈希来自构建期注入（`build.rs` 的 `cargo:rustc-env`），其中版本号与管线名（`dev` / `release`）来自 `HP_APP_VERSION` / `HP_APP_PIPELINE`。自更新的版本事实读仓库根的 `latest.json`（由发布流程生成并提交），只比较前三段；随包资产的指纹（`assets_rev`）不等时不出 exe、改提示整包。
 
 ## 持续集成
 
