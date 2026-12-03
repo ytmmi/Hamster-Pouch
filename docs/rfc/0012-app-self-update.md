@@ -1,6 +1,10 @@
 # RFC 0012：程序自更新（exe 原地替换 + 资产变更提示整包）
 
-状态：正式草案。本文落实用户 2026-11-10 确认的口径，**只定义设计，不含实现**。实现落地前，
+状态：**主体已实现（2026-11-26）**。本文落实用户 2026-11-10 确认的口径。
+
+> **实现进度**：决策 1–10、13、14 的客户端与打包侧已落地（判定内核、下载续传与校验、helper 原地替换与看护回滚、`--apply-update` 分流、单实例锁、退出钩子、`assets_rev` 的写入方与读取方、`latest.json` 的生成与门禁）。
+> **尚未落地**：决策 11（关于页状态机与前端 `shared/api/update.ts`）、决策 12 的前端退役（`aboutUpdate.ts` 的 `parseReleasesJson` 等仍在用）。
+> 逐条证据见 `docs/architecture/decision-checklist.md` 的 D249–D252（第 130–133 轮）与 `docs/spec/commands-events.md` §3.20。实现落地前，
 「关于」页仍是 D140 的形态：只有一次 `fetch` 检查 + 「去 GitHub 更新」跳 Release 页，
 用户手动整包替换。
 

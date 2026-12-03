@@ -308,7 +308,10 @@ jobs:
           TAG="v$VERSION"
           ZIP="apps/desktop/src-tauri/target/release/dist/$(node tools/artifact-name.mjs --version "$VERSION" --zip)"
           shopt -s nullglob
-          FILES=("$ZIP" plugins-dist/*.zip)
+          # 裸 exe 也作为资产（RFC 0012 决策 2）：自更新只下这一个文件，
+          # 与 zip 里那份**同源**（package-build 复制的是同一个文件）⇒ 一个哈希管两处。
+          BARE_EXE="apps/desktop/src-tauri/target/release/$NAME/hamster-pouch-desktop.exe"
+          FILES=("$ZIP" "$BARE_EXE" plugins-dist/*.zip)
           NOTES="$EXTRA_NOTES"
           if [ -z "$NOTES" ]; then
             NOTES="Hamster Pouch $VERSION（Windows x64 便携包）
@@ -326,3 +329,41 @@ jobs:
             gh release create "$TAG" "${FILES[@]}" --title "Hamster Pouch $VERSION" --notes "$NOTES"
           fi
           echo "::notice::已发布 $TAG：${{ github.server_url }}/${{ github.repository }}/releases/tag/$TAG"
+
+      # 生成并提交 latest.json（RFC 0012 决策 2）。
+      #
+      # **顺序是硬约束**：必须在 Release 资产上传**之后**。反过来的话，用户会先看到
+      # 指向不存在资产的清单，拿到 404 → 落 error 态（fail-closed，不会误判「已是最新」），
+      # 但会白白放出一批检查失败。
+      #
+      # 这是 RFC 里唯一新增的「静默失效」通道：忘了回写，用户就永远收不到更新，
+      # 而且看起来和「已是最新」一模一样。这里用 gen-manifest 从**构建产物**算，
+      # 而不是让人手写；再由 check:manifest 断言版本一致性，两条一起兜底。
+      - name: 生成并提交 latest.json
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          NAME: ${{ steps.zip.outputs.name }}
+          ZIP: ${{ steps.zip.outputs.zip }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          node tools/gen-manifest.mjs --self-test
+          # assets_rev 由 package-build 写进包内，这里**读入不重算**——两处各算一次必然漂移。
+          node tools/gen-manifest.mjs \
+            --release-dir "apps/desktop/src-tauri/target/release/$NAME" \
+            --zip "$ZIP" \
+            --out latest.json
+          # 发布期门禁：version 必须与 tools/versions.json 的 release 逐字一致。
+          # 这条就是 RFC §5 第 4 条「忘记改 latest.json 的版本号会让流程失败」。
+          node tools/check-manifest.mjs --manifest latest.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add latest.json
+          if git diff --cached --quiet; then
+            echo "::notice::latest.json 无变化，跳过提交"
+          else
+            git commit -m "chore(release): latest.json → $VERSION"
+            git push
+          fi

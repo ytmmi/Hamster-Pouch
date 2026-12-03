@@ -42,6 +42,7 @@
     "check:settings-ui": "node tools/check-settings-ui.mjs",
     "check:manifest": "node tools/check-manifest.mjs",
     "check:assets-rev": "node tools/assets-rev.mjs --self-test",
+    "check:gen-manifest": "node tools/gen-manifest.mjs --self-test",
     "gen:setting-facts": "node --no-warnings --import ./tools/blueprint-check-register.mjs tools/gen-setting-facts.mjs",
     "check:setting-facts": "node --no-warnings --import ./tools/blueprint-check-register.mjs tools/gen-setting-facts.mjs --check",
     "gen:panel-facts": "node --no-warnings --import ./tools/blueprint-check-register.mjs tools/gen-panel-facts.mjs",
