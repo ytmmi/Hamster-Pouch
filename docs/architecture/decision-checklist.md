@@ -1499,6 +1499,23 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+
+### 第 134 轮 · D253：关于页自更新状态机与前端退役（RFC 0012 决策 11 / 12 · 2026-11-26）
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **把自更新接到用户眼前**——此前命令/判定/下载/落地/发布侧均已就绪，但用户看不到按钮。 |
+① `shared/api/update.ts`（新）：四条命令封装，**参数里没有任何地址**。<br>
+② `aboutUpdate.ts`：`phaseFromStatus` / `downloadPercent` / `canRollback` / `primaryAction` 四个纯函数，把判据从 JSX 里拿出来。<br>
+③ `AboutPanel.tsx`：状态机 `idle → checking → (latest | outdated | full-package-required | error)`、下载期 `downloading → ready → applying`；主按钮按状态切换；`migrations: true` 时回滚被拒；新增「上次更新未完成」行。<br>
+④ 三语各 9 个新键；`UpdateStatus` / `UpdateProgress` 进 `shared/types/app.ts`（**驼峰**，与同文件里蛇形的 `AppInfo` 不同）。<br>
+⑤ 决策 12 退役：界面不再调 `checkForUpdate` / `parseReleasesJson`。 |
+**为什么判据要抽成纯函数**：状态机写在 JSX 里就只能靠点界面验证；抽出来之后门禁能直接读源码断言「未知 state 必须落 error」，而这条恰好是真机覆盖不到的（见验证列第 ④ 条）。<br>**为什么「上次更新未完成」要显示**：决策 8 的看护失败会**自动回滚**——用户看到的是「程序还在旧版本」，如果不说原因，他会以为更新功能坏了。<br>**为什么按钮语义按状态而不是按版本比较**：`full-package-required` 时**不能**给「下载更新」（exe 换来也缺资产），只能给 Release 页链接并说明原因；`ready` 时「检查更新」要灰掉，否则用户可能在待安装状态下再下载一遍。 |
+① `pnpm typecheck` 0；`pnpm build` 成功；`check:panels` **527/527**、`check:settings` **56/56**、`check:commands` 18/18、`check:db-boundary` 18/18、`check:event-names` 6/6。<br>
+② **新工具 `tools/real-about-update-verify.mjs`：真机 7/7**（判据不含网络）：能打开「全部设置 → 关于」、出现「检查更新」、点击后有结果、**连不上时不谎报「已是最新」**、失败文案是「检查更新失败」、无版本时不显示「下载更新」/「重启并更新」。<br>
+③ **新门禁 `tools/check-update-ui.mjs`：12/12**。<br>
+④ **变异实测（本轮最重要的一条教训）**：先把 `phaseFromStatus` 的 default 从 `"error` 改成 `"latest`（把失败折叠成「已是最新」），**真机 7/7 照样全绿**——因为后端失败时根本不返回 status，前端 `catch` 直接落 error，那条分支真机走不到。所以补了源码级门禁；再跑同一变异 ⇒ **11/12，FAIL 点名该条**。<br>
+⑤ 另一处假红：真机脚本首版定长等 12 s，而后端清单请求有 **20 s 全局超时**，于是把「仍在检查中」误判成「没有结果」。已改为轮询到落定（上限 45 s）后稳定 7/7。 |
 ### 第 133 轮 · D252：assets_rev 的写入方与 latest.json 的生成（RFC 0012 决策 2 / 4 · 2026-11-26）
 
 | 决定 | 做法 | 为什么 | 验证 |
