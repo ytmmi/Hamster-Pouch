@@ -27,6 +27,50 @@ export interface AppInfo {
   repo_url: string;
 }
 
+
+/**
+ * `update.check` / `update.status` 的返回体（契约 §3.20，RFC 0012 决策 10）。
+ *
+ * **字段是驼峰**：桥接层的 `UpdateStatus` 带 `rename_all = "camelCase"`（D77）。
+ * 这一点与上面 `AppInfo` 的蛇形不同——事件载荷与自更新命令都走驼峰，别照抄邻居。
+ */
+export interface UpdateStatus {
+  /**
+   * 判定结果，与界面文案一一对应：
+   * - `latest`：线上版本 ≤ 本机；
+   * - `outdated`：可以 **exe 原地更新**；
+   * - `full-package-required`：资产变了 ⇒ 只能整包，只给 Release 页链接；
+   * - `ready`：已下载待安装（重启后仍可读回）；
+   * - `error`：拉取或解析失败（**不得**降级成 `latest`）。
+   */
+  state: string;
+  /** 本机版本（开发构建是四段 `X.Y.Z.A-Alpha`）。 */
+  currentVersion: string;
+  /** 编译管线：`dev` / `release`。开发构建要标注，且不误报整包。 */
+  pipeline: string;
+  latestVersion: string | null;
+  publishedAt: string | null;
+  notesUrl: string | null;
+  /** 该版本会迁移数据库 ⇒ 回滚按钮必须置灰（回滚到旧版本读不了新库，D139）。 */
+  migrations: boolean;
+  /** 本地资产指纹；`null` = 开发构建，没有 `assets-rev.txt`。 */
+  localAssetsRev: string | null;
+  remoteAssetsRev: string | null;
+  /** 失败原因码（`update_unavailable` / `update_invalid_manifest` / …），成功时为 null。 */
+  error: string | null;
+  /** 人可读的诊断串，仅供日志；界面文案按 `error` 码走 i18n。 */
+  detail: string | null;
+  /** 上一次更新失败的记录（自动回滚之后尤其需要）。 */
+  lastError: string | null;
+}
+
+/** `update.progress` 事件的载荷（决策 10）。 */
+export interface UpdateProgress {
+  received: number;
+  total: number;
+  /** `downloading` / `verifying` */
+  phase: string;
+}
 /** GitHub Releases API 里本项目关心的字段（只声明用得到的，其余忽略）。 */
 export interface GitHubRelease {
   tag_name: string;

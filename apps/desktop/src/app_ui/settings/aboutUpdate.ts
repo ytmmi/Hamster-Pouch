@@ -175,7 +175,116 @@ export function evaluateUpdate(
   return { state: "outdated", newer: { version, url: latest.html_url }, checked: releases.length };
 }
 
-/** GitHub 上本项目的 Release 列表地址（只用公开读取，不带 token）。 */
+
+// ───────────────────────── D152 / RFC 0012 决策 11、12 ─────────────────────────
+//
+// 上面这些函数里，**只有版本比较那一组继续使用**（决策 12：parseVersion /
+// compareVersions / isNewerVersion 保留——它们是纯函数、可离线断言）。
+// 而 `parseReleasesJson` / `pickLatestRelease` / `evaluateUpdate` / `checkForUpdate` /
+// `RELEASES_API_URL` 已被下面的命令式路径取代：
+//
+// 为什么必须退役：**前端不得提供 URL 与哈希**（决策 5）。自更新要写盘、要替换正在
+// 运行的 exe、要校验 sha256，这些在纯前端做不到；而一旦把「从 100 个 release 里挑最大」
+// 留在前端，判定权威就分裂成了两处。现在权威在 Rust（`updater::decide`），
+// 前端只负责**表达意图**。
+//
+// 代价（如实记）：D140 那段「离线断言能从列表里挑出最大版本」的覆盖随之消失。
+// 补偿是 Rust 侧 6 条单测 + `check:manifest` 的版本一致性断言。
+
+/**
+ * 关于页的**运行时状态机**（决策 11）：
+ *
+ * ```
+ * idle → checking → (latest | outdated | full-package-required | error)
+ * outdated 下：idle → downloading(p) → ready → applying
+ * ```
+ *
+ * 注意 `idle` 与 `error` 都是**初值**：`idle` = 本次打开还没查过；
+ * `error` = 查过且失败了。两者绝不可合并——把「查不到」显示成「已是最新」
+ * 是在替用户做一个我们并不知道的断言。
+ */
+export type UpdatePhase =
+  | "idle"
+  | "checking"
+  | "latest"
+  | "outdated"
+  | "full-package-required"
+  | "downloading"
+  | "ready"
+  | "applying"
+  | "error";
+
+/** 下载进度（来自 `update.progress` 事件）。`total === 0` 表示总数未知。 */
+export interface UpdateDownloadProgress {
+  received: number;
+  total: number;
+  phase: string;
+}
+
+/**
+ * 后端 `state` 字符串 → 界面阶段。
+ *
+ * 未知取值一律落 `error` 而不是 `latest`：后端将来加了新状态而前端没跟上时，
+ * 宁可显示「检查失败」，也不能凭空断言"你已是最新"。
+ */
+export function phaseFromStatus(state: string): UpdatePhase {
+  switch (state) {
+    case "latest":
+      return "latest";
+    case "outdated":
+      return "outdated";
+    case "full-package-required":
+      return "full-package-required";
+    case "ready":
+      return "ready";
+    default:
+      return "error";
+  }
+}
+
+/** 进度百分比（0–100）；总数未知时返回 `null`（界面画不定进度条）。 */
+export function downloadPercent(progress: UpdateDownloadProgress | null): number | null {
+  if (progress === null || progress.total <= 0) return null;
+  const pct = (progress.received / progress.total) * 100;
+  return Math.max(0, Math.min(100, pct));
+}
+
+/**
+ * 回滚按钮是否可用。
+ *
+ * **`migrations: true` 时永远不可用**：该版本升级过数据库，旧 exe 读不了新库（D139），
+ * 回滚过去只会得到一个打不开的程序。这条必须在界面上说清，而不是让用户点完才失败。
+ */
+export function canRollback(status: { migrations: boolean; state: string } | null): boolean {
+  if (status === null) return false;
+  if (status.migrations) return false;
+  return status.state === "ready" || status.state === "latest";
+}
+
+/**
+ * 主按钮该显示什么（决策 11 的按钮语义）。
+ *
+ * - `outdated` → 「下载更新」；
+ * - `ready` → 「重启并更新」；
+ * - `full-package-required` → 「去 GitHub 更新」（**不下载 exe**）；
+ * - 其余 → 只留「检查更新」。
+ */
+export type PrimaryAction = "none" | "download" | "apply" | "open-release";
+
+export function primaryAction(phase: UpdatePhase): PrimaryAction {
+  switch (phase) {
+    case "outdated":
+      return "download";
+    case "ready":
+      return "apply";
+    case "full-package-required":
+      return "open-release";
+    default:
+      return "none";
+  }
+}
+
+/** @deprecated D152 起不再使用（决策 12 退役）。保留导出只为让旧调用点编译期可见。 */
 export const RELEASES_API_URL =
   "https://api.github.com/repos/ytmmi/Hamster-Pouch/releases?per_page=100";
 
