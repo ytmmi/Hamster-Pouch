@@ -1495,6 +1495,28 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+
+### 第 130 轮 · D249：程序自更新的判定内核落地（RFC 0012 第一批 · 2026-11-26）
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **按用户指令「按建议顺序完成」第 3 项开工 RFC 0012**，本轮只落**判定侧**，不碰下载与落地。 |
+① `apps/desktop/src-tauri/src/updater/mod.rs`（新）：`Manifest::parse`（schema / version / published_at / assets_rev / exe / full_package 逐项校验，sha256 必须 64 位小写、assets_rev 必须 16 位小写）、`validate_download_url`（https + 主机 `github.com` + 路径前缀 `/ytmmi/Hamster-Pouch/releases/download/`，**按字符串前缀判定**、不解析 URL）、`parse_version_triplet`（只取 X.Y.Z，第四段与后缀接受但丢弃）、`compute_assets_rev`（sha256(sorted("路径:字节数:sha256"))[0..16]）、`decide`（**唯一**判定规则）。<br>
+② `apps/desktop/src-tauri/src/commands/update.rs`（新）：`update.check` / `update.status` 两条 D76 包装命令；本地资产指纹的实时扫描（`external-cli` / `plugins/system` / `data/system/tag_lib_base.sqlite3`，只取路径 + 字节数 + 内容哈希）与下载前的 25 MB 空间预检。<br>
+③ `Cargo.toml` 增 `ureq`（`native-tls`）与 `sha2`。<br>
+④ 契约 `docs/spec/commands-events.md` 新增 §3.20，并把 §3.19 那段「检查更新不经 Rust、当前 `Cargo.lock` 里没有任何 HTTP 客户端」改写为**已被 RFC 0012 推翻**。 |
+**为什么先做判定侧**：RFC 0012 §3 的其余条目（下载续传、helper 落地、单实例锁、退出钩子、前端状态机、CI 生成 manifest）都依赖「哪些情况该更新」这个前提；判定错一次，后面每一条都在错的基础上工作。而判定恰好是**纯函数**——不碰网络、不碰文件系统，最容易用单测钉死。<br>
+**为什么白名单按字符串前缀判、不解析 URL**：本仓不引入 `url` crate（D20 本地化纪律），且要拦的恰恰是「解析器把奇怪输入解释成合法主机」这类事故。`github.com.evil.example` 会被拦下，因为要求主机名后**紧跟**斜杠。逐字符前缀是**最容易审计**的写法。<br>
+**为什么版本只比 X.Y.Z**：与 D230 / D140 同口径——开发包是四段 `X.Y.Z.A-Alpha`，`A` 线上永远没有对应产物，拿它比较只会得出「本地 0.1.1.1 比线上 0.1.1 新」这种无意义结论。<br>
+**为什么本地指纹要实时扫一遍**：随包的 `assets-rev.txt` 是**打包时**写的事实，而用户可以手工替换资产（决策 4 明确「本地比 manifest 新同样提示整包」）。判据必须是「此刻磁盘上是什么」，所以 `update.check` 在读到文件后顺手复算一次。<br>
+**为什么没有指纹时不报错**：开发构建（`cargo build` / `tauri dev`）本来就没有这个文件，决策 4 要求「视为未知、跳过比对、界面标注开发构建，不误报整包」。<br>
+**为什么失败不许折叠成「已是最新」**：把「查不到」说成「您已是最新」是在替用户做一个我们并不知道的断言（与 `aboutUpdate.ts` 里 `unavailable` 与 `latest` 必须分开是同一条理由）。<br>
+**为什么下载前要判空间**：写满磁盘会把用户的库写坏，这条比「更新失败」严重得多，所以必须在**下载之前**拒绝。 |
+① `cargo test updater` **6/6**：manifest 样例可解析 + 坏形状四例（schema 不是 1、assets_rev 大写、sha256 大写、版本只有两段）；`github.com.evil.example` / http / 他仓 / 非 releases 路径四条全被白名单拦下、正例通过；四段与三段在比较里**相等**而 0.1.2 更大；`decide()` 四种组合（更高版本即使指纹不同也只报 latest、无指纹走 exe、指纹同走 exe、指纹异走整包）；`assets_rev` 与输入顺序无关、改字节数必变、长度 16 且为小写十六进制。<br>
+② `cargo test`（桥接层全量）**107 passed / 0 failed**；`cargo clippy --all-targets` **零警告**（唯一保留的 `UpdateError::Apply` 已按项目惯例 `#[allow(dead_code)]` 并注明属下一批）；`cargo fmt --check` 通过。<br>
+③ `pnpm app:build` 成功（开发包 `dev-20261203-224853`，`0.1.1.17-Alpha`）。<br>
+④ `check:commands` 18/18、`check:status` OK（1363 处引用）、`check:doc-status` 0、`check:encoding` OK（980 文件）、`check:line-count`、`check:file-structure` 7/7、`check:event-names` 6/6。<br>
+⑤ **未做**：三条下载/落地命令、单实例锁、`--apply-update` 分流、`update.progress` 事件、前端封装与关于页状态机、CI 生成 `latest.json`、门禁 `check:manifest`。契约 §3.20 已把它们标为「契约先行」。 |
 ### 第 129 轮 · D248：第 122–128 轮的真机走查欠账——按「门禁可判 / 必须人眼」二分收口（2026-11-26）
 
 | 决定 | 做法 | 为什么 | 验证 |
