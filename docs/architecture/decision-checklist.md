@@ -1497,6 +1497,26 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+
+### 第 132 轮 · D251：单实例锁与退出钩子（RFC 0012 决策 9 · 2026-11-26）
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **先做决策 9，而不是继续往更新链上加功能**。 |
+① `tauri-plugin-single-instance` **第一个注册**（第二实例聚焦首实例后退出）。<br>
+② `main()` 末尾由裸 `.run(...)` 改为 `.build(...).run(|app, event| ...)`，在 `ExitRequested` / `Exit` 上调用 `shutdown::run`。<br>
+③ `shutdown.rs`：顺序「MCP → 源监听 → 兜底调度 → 任务取消 → 库」；用 `try_state` 而非 `state`（退出路径不能 panic）。<br>
+④ `TaskRegistry::cancel_current_for_shutdown`：只置取消标志、**不注销**。<br>
+⑤ `commands/shared::close_all_databases`：库的关闭走既有唯一入口。 |
+**为什么这两个排在更新链前面**：单实例锁是「替换 exe」这条路径的**前提**——没有它，更新时再双击一次图标就是两个进程抢同一个 `data` 目录，而且两个进程都可能去改同一个 exe。退出钩子是决策 7 的**前提**：helper 要等父进程退出，而「退出」此前只是进程消失。<br>
+**为什么先停 MCP 再停库**：MCP 是唯一对外开门的组件。反过来会留一个窗口——库已经关了、MCP 还在收请求，那些请求拿到的是 `io` 错误而不是一个干净的「服务已停止」。<br>
+**为什么任务只取消不注销**：注销会让收尾线程找不到自己的控制块，于是永远不发终止事件，界面上留下一个停在「运行中」的浮窗。取消标志是信号，注销是收尾线程的职责。<br>
+**为什么库的关闭不能写在 `shutdown.rs` 里**：首版就是这么写的，被 `check:db-boundary` 当场挡下（16/18，点名「绕过 shared.rs 直接锁仓库句柄」）。退出路径不是例外——绕过唯一入口会让「谁可以打开/关闭库」这条不变式出现第二个入口，而那正是这类门禁存在的理由。 |
+① `cargo test` **120 passed / 0 failed**；`cargo clippy --all-targets` **0 警告**；`check:db-boundary` **18/18**。<br>
+② **新工具 `tools/real-single-instance-verify.mjs`：4/4 PASS**——首实例起来后再启动第二个，它 **179–198 ms 内自行退出**，首实例仍在、常驻进程数始终为 1。<br>
+③ **新工具 `tools/real-shutdown-verify.mjs`：2/2 PASS**——正常关闭（`taskkill` 不带 `/F`，走 `ExitRequested` 优雅路径）后 `debug.log` 新增「[shutdown] 有序收尾完成」。<br>
+④ **变异实测**：把钩子体换成 `let _ = (&app, &event);` 后重编 ⇒ shutdown 那条 FAIL（1/2，「新增日志 1635 字节，未见 shutdown 行」）；恢复后 2/2。<br>
+⑤ 两轮重编（`pnpm app:build`）均成功，验证均在**新包**上复跑通过。 |
 ### 第 131 轮 · D250：自更新的下载与落地（RFC 0012 第二批 · 2026-11-26）
 
 | 决定 | 做法 | 为什么 | 验证 |
