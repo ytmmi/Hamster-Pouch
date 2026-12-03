@@ -1498,6 +1498,28 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+
+### 第 133 轮 · D252：assets_rev 的写入方与 latest.json 的生成（RFC 0012 决策 2 / 4 · 2026-11-26）
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **接通「资产变了要提示整包」这条保护**——上一轮登记过：决策 4/2 未落地前，`full-package-required` 在实际发布里**走不到**。 |
+① `tools/assets-rev.mjs`（新）：唯一实现 + 8 项自检。<br>
+② `tools/package-build.mjs`：抽 `writeAssetsRev`，**dev 与 release 两条管线都写**；发布包另加 `rm data/updates/`（决策 14）。<br>
+③ `tools/check-manifest.mjs`（新，11 项）+ `check:manifest` / `check:assets-rev` / `check:gen-manifest`。<br>
+④ `tools/gen-manifest.mjs`（新）：从构建产物生成 `latest.json`，9 项自检。<br>
+⑤ `.github/workflows/release.yml`：裸 exe 资产 + 生成并提交 `latest.json`（**排在资产上传之后**，步骤内跑 `check-manifest` 断言版本一致）。 |
+**为什么 `assets_rev` 只纳入内容、不纳入 mtime/BUILD-INFO**：那两样每次构建都变，纳入后「资产没变」会被误判成「资产变了」，客户端每次启动都提示整包。这是这条机制最容易犯、也最难在测试里发现的错，所以判据只能是内容。<br>
+**为什么 dev 包也要写**：读取方只认「exe 旁边有没有这个文件」。只有发布包写的话，开发期永远判「开发指纹未知」，这条机制**一次也测不到**——那正是上一轮登记的那个缺口的成因。<br>
+**为什么 `gen-manifest` 读 `assets-rev.txt` 而不重算**：两处各算一次必然漂移，而漂移的表现是「永远提示整包」或「永远不提示」——两种都很难归因。写入方算一次、其他人读，是唯一不会漂的形状。<br>
+**为什么 CI 必须排在资产上传之后**：反过来用户会先看到指向不存在资产的清单，拿到 404 → 落 `error` 态（fail-closed，不会误判「已是最新」），但会白白放出一批检查失败。<br>
+**为什么门禁要断言 version 与 versions.json 逐字一致**：这就是 RFC §5 第 4 条——「忘记改 `latest.json` 的版本号」这条静默失效通道的唯一防线。 |
+① `assets-rev --self-test` **8/8**、+ `gen-manifest --self-test` **9/9**。<br>
+② `check-manifest` 双向验证：合法样例 **11/11**；version 改成 0.1.0-beta ⇒ FAIL 两条（版本不一致 + 包名不匹配）；exe.url 改成 `github.com.evil.example` ⇒ FAIL 白名单。<br>
+③ `pnpm app:package` 实跑打印 `assets_rev: 0b92dde8119cc4ca（54 个随包资产）`，对同一包重算**逐字相同**。<br>
+④ **端到端**：真实开发包 ⇒ `gen-manifest` 生成 ⇒ `check-manifest` **11/11**（assets_rev 正是 `0b92dde8119cc4ca`）。<br>
+⑤ **真机闭环**：新包上调 `update_check`，`localAssetsRev` = `0b92dde8119cc4ca`，与 Node 侧**逐字相同**（两侧算法同源）；该次调用因本机网络不通落 `error`（os error 10054），**没有折叠成「已是最新」**。<br>
+⑥ `check:status` OK、+ `check:doc-status` 0、+ `check:encoding` OK（988 文件）、release.yml YAML 解析通过。 |
 ### 第 132 轮 · D251：单实例锁与退出钩子（RFC 0012 决策 9 · 2026-11-26）
 
 | 决定 | 做法 | 为什么 | 验证 |
