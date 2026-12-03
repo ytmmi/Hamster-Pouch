@@ -14,7 +14,7 @@
 //!
 //! 每条都走 D76 的 `ApiResponse`（`{ ok, data?, error? }`）。
 
-use super::shared::{ApiError, ApiResponse, api_err, api_ok};
+use super::shared::{ApiError, ApiResponse, EmitHp, api_err, api_ok};
 use crate::updater::{self, LocalAssetsRev, Manifest, UpdateAction};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -44,6 +44,9 @@ pub(crate) struct UpdateStatus {
     pub error: Option<String>,
     /// 人可读的诊断串，仅供日志；界面文案按 `error` 码走 i18n。
     pub detail: Option<String>,
+    /// 上一次更新失败的记录（`data\\updates\\last-error.txt`）。
+    /// 关于页要能告诉用户「上次为什么没更新成」——自动回滚之后尤其需要。
+    pub last_error: Option<String>,
 }
 
 impl UpdateStatus {
@@ -60,6 +63,7 @@ impl UpdateStatus {
             remote_assets_rev: None,
             error: None,
             detail: None,
+            last_error: updater::apply::read_last_error(),
         }
     }
 }
@@ -237,6 +241,187 @@ fn has_room_for(bytes: u64) -> bool {
     match std::fs::metadata(&exe_dir) {
         Ok(_) => need <= (1u64 << 40),
         Err(_) => true,
+    }
+}
+
+// ── 决策 6：下载 ──
+
+/// `update.download`：下载到 staging 并校验，完成后写 `pending.json`。
+///
+/// 目标版本由 **Rust 自己**从 manifest 决定，不接受任何参数（决策 5 / 决策 10）。
+/// 进度经 `update.progress` 发（≤ 4 次/秒，见 `updater::download`）。
+#[tauri::command]
+pub(crate) async fn update_download(app: tauri::AppHandle) -> ApiResponse<()> {
+    let manifest = match updater::fetch_manifest() {
+        Ok(m) => m,
+        Err(e) => return api_err(ApiError::new(e.code(), e.to_string())),
+    };
+    // 判定必须仍然是「可以 exe 更新」：资产变了就必须整包，不能只换 exe。
+    let (_, local_kind) = local_assets_rev();
+    match updater::decide(&manifest, crate::version::app_version(), &local_kind) {
+        UpdateAction::ExeOnly => {}
+        UpdateAction::Latest => {
+            return api_err(ApiError::new(
+                "update_already_latest",
+                "当前已是最新版本，无需下载",
+            ));
+        }
+        UpdateAction::FullPackageRequired => {
+            return api_err(ApiError::new(
+                "update_full_package_required",
+                "随包资产已变更，此版本必须整包替换",
+            ));
+        }
+    }
+
+    let app_for_event = app.clone();
+    let mut emit = |phase: updater::download::Phase, received: u64, total: u64| {
+        app_for_event.emit_hp(
+            "update.progress",
+            serde_json::json!({
+                "received": received,
+                "total": total,
+                "phase": phase.as_str(),
+            }),
+        );
+    };
+
+    match updater::download::download(&manifest.exe, &mut emit) {
+        Ok(done) => {
+            let info = updater::download::PendingInfo {
+                version: manifest.version.clone(),
+                sha256: done.sha256.clone(),
+                size: done.size,
+                downloaded_at: now_iso8601(),
+                assets_rev: manifest.assets_rev.clone(),
+            };
+            let pending_json = done
+                .path
+                .parent()
+                .map(|p| p.join("pending.json"))
+                .unwrap_or_else(|| std::path::PathBuf::from("pending.json"));
+            if let Err(e) = std::fs::write(&pending_json, info.to_json()) {
+                return api_err(ApiError::new(
+                    "update_download_failed",
+                    format!("写 pending.json 失败：{e}"),
+                ));
+            }
+            cache_ready(&info);
+            api_ok(())
+        }
+        Err(e) => api_err(ApiError::new(e.code(), e.to_string())),
+    }
+}
+
+/// `update.apply`：拉起 helper 完成 exe 原地替换。命令返回后**本进程退出**。
+///
+/// 参数里没有地址也没有路径（决策 5）：helper 的目标从 `pending.json` 与当前 exe 推出。
+#[tauri::command]
+pub(crate) fn update_apply(app: tauri::AppHandle) -> ApiResponse<()> {
+    let staging = match updater::download::staging_dir() {
+        Ok(d) => d,
+        Err(e) => return api_err(ApiError::new(e.code(), e.to_string())),
+    };
+    let pending_exe = staging.join("pending.exe");
+    if !pending_exe.exists() {
+        return api_err(ApiError::new(
+            "update_nothing_pending",
+            "没有待安装的更新，请先下载",
+        ));
+    }
+    let target = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            return api_err(ApiError::new(
+                "update_apply_failed",
+                format!("无法确定当前程序路径：{e}"),
+            ));
+        }
+    };
+    let args = updater::apply::ApplyArgs {
+        parent_pid: std::process::id(),
+        source: pending_exe,
+        target,
+    };
+    // 拉起 helper：**由 staging 里的新 exe 执行替换**（决策 7）。
+    let spawned = hp_media::hidden_command(&args.source)
+        .arg("--apply-update")
+        .arg("--parent-pid")
+        .arg(args.parent_pid.to_string())
+        .arg("--source")
+        .arg(&args.source)
+        .arg("--target")
+        .arg(&args.target)
+        .spawn();
+    match spawned {
+        Ok(_) => {
+            // 让前端先把「正在重启」画出来，再退出。
+            let handle = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                handle.exit(0);
+            });
+            api_ok(())
+        }
+        Err(e) => api_err(ApiError::new(
+            "update_apply_failed",
+            format!("拉起更新程序失败：{e}"),
+        )),
+    }
+}
+
+/// `update.rollback`：回滚到 `target.old`。
+///
+/// **`migrations: true` 的版本拒绝回滚**：数据库已升级，旧 exe 读不了（D139）。
+#[tauri::command]
+pub(crate) fn update_rollback() -> ApiResponse<()> {
+    if let Some(info) = updater::download::PendingInfo::read(
+        &updater::download::staging_dir()
+            .unwrap_or_default()
+            .join("pending.json"),
+    ) && pending_migrations(&info.version)
+    {
+        return api_err(ApiError::new(
+            "update_rollback_blocked",
+            "此版本已升级数据库，无法回滚到旧版本",
+        ));
+    }
+    let Ok(target) = std::env::current_exe() else {
+        return api_err(ApiError::new("update_apply_failed", "无法确定当前程序路径"));
+    };
+    let old = updater::apply::old_path(&target);
+    if !old.exists() {
+        return api_err(ApiError::new(
+            "update_no_rollback_material",
+            "没有可回滚的旧版本",
+        ));
+    }
+    match updater::apply::rollback(&target) {
+        Ok(()) => api_ok(()),
+        Err(e) => api_err(ApiError::new("update_apply_failed", e)),
+    }
+}
+
+/// 该版本是否声明了 `migrations: true`（回滚必须置灰）。
+///
+/// 从缓存的 manifest 判定结果里读：`update.check` 已经把 `migrations` 记在 `UpdateStatus`。
+fn pending_migrations(_version: &str) -> bool {
+    cached_status().map(|s| s.migrations).unwrap_or(false)
+}
+
+/// `cache_ready`：下载完成后把状态置为「待安装」，重启后 `update.status` 仍能读回（决策 13）。
+fn cache_ready(info: &updater::download::PendingInfo) {
+    let mut s = cached_status().unwrap_or_else(|| UpdateStatus::base("ready"));
+    s.state = "ready".to_string();
+    s.latest_version = Some(info.version.clone());
+    cache_status(&s);
+}
+
+fn now_iso8601() -> String {
+    // 不引入 chrono：只需要一个可读的时间戳，秒级精度够。
+    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => format!("{}", d.as_secs()),
+        Err(_) => "0".to_string(),
     }
 }
 // ── 缓存：一次检查的结果，供 `update.status` 与「重新打开关于页」复用 ──

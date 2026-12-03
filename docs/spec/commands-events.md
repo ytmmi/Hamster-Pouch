@@ -617,9 +617,9 @@ libmpv 播放路径 2026-09 起休眠（播放器面板改走 DOM `<video>`，�
 | --- | --- | --- | --- | --- | --- |
 | `update.check` | 拉 `latest.json`、判定并缓存结果 | `{}` | `{ ok, data: UpdateStatus }` | **已包装** | 失败**不折叠成「已是最新」**：落 `error` 态并带错误码 `update_unavailable` / `update_invalid_manifest`。20 s 全局超时 |
 | `update.status` | 读上一次检查的结果，**不发任何请求** | `{}` | `{ ok, data: UpdateStatus \| null }` | **已包装** | 「重新打开关于页不必再打一次网络」；`null` = 本次启动还没检查过 |
-| `update.download` | 下载并校验 exe（落地后发 `update.progress`） | `{}` | `{ ok, data: () }` | **契约先行** | 见 §3.20.1 的落地顺序：本批只到判定，下载/落地/回滚在下一批 |
-| `update.apply` | 拉起 helper 完成 exe 原地替换 | `{}` | `{ ok, data: () }` | **契约先行** | 同上 |
-| `update.rollback` | 回滚到 `target.old` | `{}` | `{ ok, data: () }` | **契约先行** | `migrations: true` 的版本**拒绝回滚**（数据库已升级，旧 exe 读不了，D139） |
+| `update.download` | 下载并校验 exe（全程发 `update.progress`） | `{}` | `{ ok, data: () }` | **已包装** | 目标版本由 Rust 从 manifest 自己决定。Range 续传、坏哈希**删 `.part` 且不产生可执行文件**、落地 `staging\\pending.exe + pending.json` |
+| `update.apply` | 拉起 helper 完成 exe 原地替换 | `{}` | `{ ok, data: () }` | **已包装** | 命令返回后本进程退出；替换由 **staging 里的新 exe** 执行（`--apply-update` 分流在 `main()` 第一行、早于 Tauri） |
+| `update.rollback` | 回滚到 `target.old` | `{}` | `{ ok, data: () }` | **已包装** | `migrations: true` 的版本**拒绝回滚**（数据库已升级，旧 exe 读不了，D139），回 `update_rollback_blocked` |
 
 **`UpdateStatus` 载荷**（驼峰，D77）：`{ state, currentVersion, pipeline, latestVersion, publishedAt, notesUrl, migrations, localAssetsRev, remoteAssetsRev, error, detail }`。
 `state` 取值与界面语义一一对应：
@@ -642,11 +642,11 @@ manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
 
 **下载地址白名单**（决策 3）：只接受 `https` + 主机 `github.com` + 路径前缀 `/ytmmi/Hamster-Pouch/releases/download/`。允许 GitHub 的 302 跳转（真实资产落在 `objects.githubusercontent.com`），**跳转目标不校验**——哈希是钉死的，跳到别处也拿不到能过校验的字节。
 
-#### 3.20.2 本批落地范围（诚实登记）
+#### 3.20.2 落地范围（诚实登记）
 
-本轮落地的是**判定侧**：manifest 解析与逐项校验、URL 白名单、版本三段比较、`assets_rev` 内容指纹、`decide()` 单一判定，加 `update.check` / `update.status` 两条命令与 6 条单测（`cargo test updater` 6/6）。
+**已落地**：manifest 解析与逐项校验、URL 白名单、版本三段比较、`assets_rev` 内容指纹、`decide()` 单一判定、`update.check` / `update.status`、`update.download`（Range 续传 + 整文件 sha256 校验 + 25 MB 空间预检）、`update.apply`、`update.rollback`、`--apply-update` helper（等父进程 → 改名替换 → 看护 60 s → 失败自动回滚）、`update.progress` 事件。单测 `cargo test updater` **20/20**，其中 4 条是**本地假 HTTP 服务上的真实往返**（下载校验、坏哈希删文件、Range 续传、服务器不认 Range 时覆盖重写）。
 
-**尚未落地**：`update.download` / `update.apply` / `update.rollback`、单实例锁、`--apply-update` 分流、`update.progress` 事件、前端 `shared/api/update.ts` 与关于页状态机、`tools/package-build.mjs` 写 `assets-rev.txt`、CI 生成 `latest.json`、门禁 `check:manifest`。这些是 RFC 0012 §3「影响面」的其余条目，**未实现的部分在本文里一律标「契约先行」，不写成已实现**。
+**尚未落地**：单实例锁（决策 9）、`RunEvent::ExitRequested` 退出钩子（决策 9）、前端 `shared/api/update.ts` 与关于页状态机（决策 11）、`tools/package-build.mjs` 写 `assets-rev.txt`（决策 4 的写入方）、CI 生成 `latest.json`（决策 2）、门禁 `check:manifest`。这些是 RFC 0012 §3「影响面」的其余条目，**未实现的部分在本文里一律标「契约先行」，不写成已实现**。<br>**已知缺口（如实登记）**：决策 9 的单实例锁未落地前，「更新时用户又双击图标」仍是两个进程抢同一个 `data\\` 的风险；决策 11 的前端状态机未落地前，四条命令只能由外部直接调用，关于页仍走 D140 的「去 GitHub 更新」跳转。
 **为什么「检查更新」曾有理由不经 Rust、现在这条理由已被推翻**：它是一次普通的 `fetch` 打 GitHub 公开 API（`GET /repos/{owner}/{repo}/releases`），**不改任何状态**、也不需要 Access Token；走 Rust 只是多一层无意义的 IPC，还得为此引入 HTTP 客户端依赖。**RFC 0012 推翻了这条理由**：自更新要**写盘、替换正在运行的 exe、校验哈希**，这些在纯前端根本做不到；而「前端不得提供 URL 与哈希」（决策 5）又把判定的权威强制收到 Rust。HTTP 客户端因此已经是必需依赖（`ureq` + `native-tls`，走 Windows Schannel，不引入 tokio）。版本比较与 Release 挑选是纯函数（`apps/desktop/src/app_ui/settings/aboutUpdate.ts`），前端直接跑。结论是**三态**而非布尔：`latest`（确认列表里有版本号且没有更高的）/ `outdated`（有更高的，按钮变「去 GitHub 更新」跳到该 Release 页）/ `unavailable`（列表为空或 tag 都不像 `x.y.z`——此时既不说"已是最新"也不说"有新版"）；请求失败（离线 / 限流 / 非 2xx）是第四种结果 `error`，**不折叠成 `latest`**。
 
 **为什么「打开链接」必须有命令**：WebView2 里 `window.open` 默认被拦（未开 `dangerousUseHttpScheme`，也没有 shell 插件），"点击更新跳转 GitHub"在纯前端做不到。把 URL 边界收成一个前缀常量，既防注入（URL 会进 `cmd /C start`），也保证这条命令不会变成"打开任意本地文件"的通道。
@@ -665,6 +665,7 @@ manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
 | `source.unmount.error` | `{ taskId, sourceId, error }`（**完全卸载的终止失败事件**；发射点 `apps/desktop/src-tauri/src/commands/source.rs:291`（清理失败）与 `:307`（工作线程 panic 终止，`error` 固定为「卸载线程异常终止」），DTO `source.rs:111`；前端监听 `apps/desktop/src/app_ui/core/taskStore.ts:179`） |
 | `file.changed` | `{ repoId, fileId, change: modified|renamed|moved }`（**2026-11-10 已接线**（缺陷 0045）：`apps/desktop/src-tauri/src/source_watch.rs` 为每个**已挂载**源起一个 `hp_scanner::SourceWatcher` 线程，静默 900 ms 后把攒下的路径对库核一次再发；`change` 当前**只发 `modified`**（`renamed`/`moved` 没有可靠判定源：`notify` 的 rename 事件既可能是改名也可能是移动，且契约未定义"新旧路径如何配对"）。**语义边界**：只对**索引里已有**的文件发（新增文件走独立的 `file.created`，见下一行）；`file.changed` 本身**不触发重扫**。 |
 | `file.created` | `{ repoId, sourceId, relativePath }`（**2026-11-11 新增**（第 37 轮裁决 4）：磁盘上有、索引里没有 → 监听报出这条，并在这一批静默后请求**一次自动增量扫描**把文件真正接进索引。**没有 `fileId`**：此刻索引行还不存在；也不并进 `file.changed.change`（那个枚举描述已索引文件的变化）。auto-scan 三条限流：`CREATE_QUIET` 1.5 s、`SCAN_MIN_INTERVAL` 30 s、`MAX_DEFER` 30 s；走与「扫描」按钮同一道闸门（手动任务在跑时**不插队、不排队**，等下一个窗口）。发射点 `apps/desktop/src-tauri/src/source_watch.rs`，汇总口径见 `docs/issues/0045` 的 2026-11-11 追记 |
+| `update.progress` | `{ received, total, phase }`（**RFC 0012 决策 10**：`phase` ∈ `downloading` / `verifying`；**≤ 4 次/秒**节流，收尾帧一律放行否则进度条会停在最后一个节流点。`total` 取 manifest 的 `size`，拿不到时为 0 = 未知） |
 | `file.backfill.progress` | `{ taskId, processed, total }`（**2026-11-11 新增**（0043 阶段 2）：`total` 是本轮开始时待回填的行数、**整轮不变**；`processed` 含失败行。250 ms 节流 + 首帧与收尾帧一律放行。`total === 0` 时后端**一帧都不发**——没有待补的行就不该闪浮窗。发射点 `apps/desktop/src-tauri/src/commands/file.rs`，前端监听 `core/taskStore.ts`） |
 | `file.backfill.completed` | `{ taskId, filled, failed, cancelled, error }`（**2026-11-11 新增**：`filled` 是**真的写进库**的行数（扫描抢先写入的不计），`failed` 是读头失败的行数——这些行保持 `NULL`，下次开仓再试；`error` 只在整轮中止（库打不开 / 线程 panic）时非空，**「失败若干行」不算错误**；**2026-11-15 追记（D223）**：父目录在、文件不在的行不再计入 `failed`，而是记 `missing_status = 1` 并退出待回填队列——否则每开一次仓库都要重试一批永远读不到的行） |
 | `file.missing` | `{ repoId, fileId }`（**2026-11-10 已接线**：磁盘上文件消失且索引里 `missing_status = 0` 时发，并发完即把 `missing_status` 置 1；已标记过的不重复发） |

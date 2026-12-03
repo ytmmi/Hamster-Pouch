@@ -17,6 +17,9 @@
 
 use std::fmt;
 
+pub(crate) mod apply;
+pub(crate) mod download;
+
 /// 线上 manifest 的固定地址（决策 2：仓库根 `latest.json`，走 raw.githubusercontent.com）。
 pub(crate) const MANIFEST_URL: &str =
     "https://raw.githubusercontent.com/ytmmi/Hamster-Pouch/main/latest.json";

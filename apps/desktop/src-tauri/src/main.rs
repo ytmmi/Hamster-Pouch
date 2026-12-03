@@ -110,6 +110,16 @@ fn make_state() -> AppState {
 }
 
 fn main() {
+    // **RFC 0012 决策 7：分流点必须是 main() 的第一行，早于 Tauri、早于任何 data\ 读写。**
+    // apply 模式碰到的目标文件可能正是别的版本铺的目录，任何 data\ 读写（日志、库、
+    // 缩略图）都会在「程序文件正在被换掉」的窗口里制造第二个故障点。
+    //
+    // 参数不全时 parse_args 返回 None（正常启动的 argv 本来就没有这些），
+    // 因此这条分支对日常双击图标零影响。
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(args) = updater::apply::parse_args(&argv) {
+        std::process::exit(updater::apply::run_helper(&args));
+    }
     tauri::Builder::default()
         // 原生系统对话框：媒体源「选取文件夹」入口（权限见 capabilities/default.json 的 dialog:allow-open）。
         .plugin(tauri_plugin_dialog::init())
@@ -330,6 +340,9 @@ fn main() {
             commands::app_info::app_info,
             commands::update::update_check,
             commands::update::update_status,
+            commands::update::update_download,
+            commands::update::update_apply,
+            commands::update::update_rollback,
             commands::app_info::app_open_url,
             commands::shared::debug_log,
             commands::tagdict::tag_dict_suggest,
