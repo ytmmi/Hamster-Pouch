@@ -1496,6 +1496,27 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+
+### 第 131 轮 · D250：自更新的下载与落地（RFC 0012 第二批 · 2026-11-26）
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **决策 6/7/8 落地**：下载续传、helper 原地替换、看护回滚。 |
+① `updater/download.rs`：`download_into`（暂存目录可注入，生产走 `data/updates/staging`）；Range 续传、停滞超时、退避重试、整文件 sha256、进度节流、空间预检。<br>
+② `updater/apply.rs`：`parse_args` / `replace_exe` / `rollback` / `wait_for_parent` / `watchdog_ok`；`run_helper` 串起决策 7 的五个步骤。<br>
+③ 三条命令 + `main()` 第一行的 `--apply-update` 分流。<br>
+④ `UpdateStatus` 增 `lastError`。 |
+**为什么下载目标要能注入**：端到端验收必须跑真实 HTTP 往返，而生产路径写死了 `data/updates/staging`。把目录做成参数，用例就能指向临时目录——放宽的只是「写到哪儿」，**下载地址与哈希仍由 manifest + 白名单决定**，安全边界没动。<br>
+**为什么校验必须重算整个文件**：续传路径下流式中间值只覆盖后半段，复用它会得到「续传必然校验失败」，或更糟——某个拼错的实现「错误地通过」。整文件重算是唯一不会算错的写法。<br>
+**为什么 200 要覆盖重写而不是追加**：服务器不认 Range 时它会把**整个文件**发回来；追加就会得到「前半段旧 + 整段新」的错位文件，而它的字节数还恰好可能对上。这一条专门写了用例。<br>
+**为什么 helper 只用 std**：apply 时目标目录可能正是别的版本铺的，任何 `data\` 读写都会在「程序文件正在被换掉」的窗口里制造第二个故障点；也因此它不能调 `commands::shared::app_data_root`，路径推导是**刻意重写一遍**的。<br>
+**为什么要看护 60 s**：这不是健康探测（不查库、不查网络、不等窗口），只证明「新 exe 跑到了 main()」。误判代价小（回滚到已知可用版本，用户再点一次），不做它的代价大——发一个起不来的版本，用户面对的是闪退的程序和一个没人知道该改回名的 `.old` 文件。<br>
+**为什么窗口不达标就杀掉再回滚**：留着那个进程会锁住 `target`，Windows 上改名会失败，于是「回滚」本身也失败——先 `kill` 再改名是让回滚能成立的前提。 |
+① `cargo test updater` **20/20**；桥接层全量 **120 passed / 0 failed**；`cargo clippy --all-targets` **0 警告**；`cargo fmt --check` 通过。<br>
+② **本地假 HTTP 服务上的真实往返 4 条**（std::net 一次性服务，支持 Range/206）：下载→校验→pending.exe 且两个阶段都发过；坏 sha256 删 .part 且不产生 pending.exe；预置半个 .part 续传后**逐字节相同**；服务器不认 Range 时覆盖重写仍正确。<br>
+③ **变异实测**：把 `let append = status == 206 && from > 0` 改成 `false` ⇒ 续传那条 FAIL（7/8）；把 sha 校验短路成 `if false && …` ⇒ 坏哈希那条 FAIL（7/8）；恢复后 8/8。<br>
+④ `check:commands` 18/18、`check:event-names` 6/6（事件目录 24 条）、`check:hidden-console` 8/8（helper 的 spawn 走 `hidden_command`）、`check:status` OK、`check:doc-status` 0、`check:line-count`。<br>
+⑤ **仍未落地**：单实例锁与退出钩子（决策 9）、前端状态机与关于页（决策 11）、`assets-rev.txt` 的写入方（决策 4）、CI 生成 `latest.json`（决策 2）、门禁 `check:manifest`。 |
 ### 第 130 轮 · D249：程序自更新的判定内核落地（RFC 0012 第一批 · 2026-11-26）
 
 | 决定 | 做法 | 为什么 | 验证 |
