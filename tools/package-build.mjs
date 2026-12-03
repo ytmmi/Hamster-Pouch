@@ -83,10 +83,11 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { cp, link, mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
+import { cp, link, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { assetsRevOf } from "./assets-rev.mjs";
 import { compareBlueprintWithLayout } from "./blueprint-pair.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -430,6 +431,32 @@ if (pipeline === "dev") {
   console.log("[package-build] 发布包（X.Y.Z[-beta]）：只带系统内容，不改开发版本");
 }
 
+/**
+ * 写 `data\\system\\assets-rev.txt`（RFC 0012 决策 4 的**写入方**）。
+ *
+ * **两条管线都要写**：判定的读取方是客户端，它只认「exe 旁边有没有这个文件」。
+ * 只有发布包写、开发包不写的话，开发包永远被判成「开发构建、指纹未知」，
+ * 于是「资产变了要提示整包」在开发期**一次也测不到**——那是这条机制最容易漏掉的验证面。
+ *
+ * 必须在随包资产**全部落位之后**调用：早算一步就会漏掉后面刚铺的文件，
+ * 「资产变了」检测随即恒为假。
+ */
+async function writeAssetsRev(pkgRoot, label) {
+  const { rev, entries, complete } = assetsRevOf(pkgRoot);
+  if (!complete) {
+    throw new Error(
+      `[package-build] assets_rev 计算失败（${label}）：包内没有任何随包资产（external-cli / plugins\\system / 基底词库）`,
+    );
+  }
+  const target = join(pkgRoot, "data", "system", "assets-rev.txt");
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, `${rev}\n`, "utf8");
+  console.log(
+    `[package-build]   assets_rev: ${rev}（${entries.length} 个随包资产 → data\\system\\assets-rev.txt）`,
+  );
+  return rev;
+}
+
 // 编译机上的活动数据快照：两条管线都要读（dev 整份复制、release 只取系统内容）
 const dataStat = await stat(DATA).catch(() => null);
 
@@ -515,6 +542,9 @@ if (pipeline === "dev") {
   devSize += devBundled.external.bytes + devBundled.plugins.bytes;
   verifyBundledRuntime(devDir, { allowLink: true });
 
+  // 开发包同样写：读取方只认「exe 旁边有没有这个文件」，开发期也要能走到整包判定。
+  await writeAssetsRev(devDir, "开发包");
+
   console.log(`[package-build] 开发包: ${devDir}`);
   console.log(
     `[package-build]   内容: exe + data\\（用户数据）+ external-cli\\ + plugins\\system\\ 共 ${fmtMB(devSize)}`,
@@ -536,6 +566,9 @@ if (pipeline === "dev") {
       await rm(join(relDir, "data", sub), { recursive: true, force: true });
     }
     await rm(join(relDir, "data", "debug.log"), { force: true });
+  // `data\updates\` 是运行态（RFC 0012 决策 14）：暂存的 pending.exe / .part / last-error
+  // 全是"可丢"的东西，绝不能被塞进发布包——那等于把开发机的更新残留发给用户。
+  await rm(join(relDir, "data", "updates"), { recursive: true, force: true });
 
     // 系统插件的**来源是仓库根** `plugins/system/*/`——它就是 `plugin.installBundled` 的来源根，
     // 也是 `placeBundledRuntime` 整目录带进包的那一批。**不再**按活动数据的注册表反查：
@@ -654,6 +687,12 @@ if (pipeline === "dev") {
   // 后者是**已安装**的运行时插件目录，前者是 `plugin.installBundled` 的**随包来源**根。
   const relBundled = await placeBundledRuntime(relDir, "真实复制", false);
   verifyBundledRuntime(relDir, { allowLink: false });
+
+  // `assets_rev`（RFC 0012 决策 4 的**写入方**）：铺完发布包、资产齐了之后算一次，
+  // 写到 `data\system\assets-rev.txt` 随包发布。客户端只在下**载前**读它一次，
+  // 再与线上 manifest 比对——不等即提示整包。
+  //
+  await writeAssetsRev(relDir, "发布包");
 
   console.log(
     `[package-build] 发布包: ${join(relDir, "hamster-pouch-desktop.exe")} + data\\system\\（系统数据库）` +
