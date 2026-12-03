@@ -130,6 +130,20 @@ impl TaskRegistry {
         Some(control)
     }
 
+    /// 进程退出前请求取消**当前任务**（RFC 0012 决策 9）。
+    ///
+    /// 只置取消标志、**不注销**：任务的收尾线程还要靠 `finish` 正常退场并发出终止事件。
+    /// 在这里顺手清掉控制块会让收尾找不到自己，反而留下一个"永远停在运行中"的浮窗。
+    pub(crate) fn cancel_current_for_shutdown(&self) {
+        if let Ok(guard) = self.current.lock()
+            && let Some(control) = guard.as_ref()
+        {
+            control
+                .cancel
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
     /// 注销任务。**只有 id 匹配当前任务才清除**——旧任务的收尾不得抹掉新任务的控制块。
     pub(crate) fn finish(&self, task_id: &str) {
         let mut guard = self.lock();

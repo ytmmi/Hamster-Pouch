@@ -14,6 +14,9 @@ tauri-build = { version = "2.7.4", features = [] }
 tauri = { version = "2.12.5", features = ["protocol-asset"] }
 # 原生系统对话框：「添加媒体源」改为**选取文件夹**，不再手工输入路径。
 tauri-plugin-dialog = "2.8.3"
+# 单实例锁（RFC 0012 决策 9）：**必须第一个注册**。没有它，「更新时用户又双击了
+# 图标」就是两个进程抢同一个 `data\`，D139 的「不新旧混跑」当场破防。
+tauri-plugin-single-instance = "2.5.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }

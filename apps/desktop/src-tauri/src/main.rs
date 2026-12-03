@@ -25,6 +25,7 @@ mod commands;
 // 内置 MCP（模型上下文协议）服务（D119）：随应用启动的本机 HTTP 服务。
 mod mcp;
 // 媒体源实时监听接线（D9）：挂载的源 → `file.changed|missing|restored` 事件。
+mod shutdown;
 mod source_watch;
 // 定期全量校验兜底（D9 的另一半）：漏掉的变化隔几小时由一次增量扫描补齐。
 mod tasks;
@@ -121,6 +122,17 @@ fn main() {
         std::process::exit(updater::apply::run_helper(&args));
     }
     tauri::Builder::default()
+        // **单实例锁必须是第一个注册的 plugin**（RFC 0012 决策 9）：第二实例聚焦第一实例后退出。
+        // 没有它，「更新时用户又双击了图标」就是两个进程抢同一个 `data\\`，D139 的
+        // 「不新旧混跑」当场破防；更新流程里的「替换 exe」更是要求同一时刻只有一个进程。
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            // 第二个实例已经把窗口交还给第一个，这里只把它提到前台。
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+        }))
         // 原生系统对话框：媒体源「选取文件夹」入口（权限见 capabilities/default.json 的 dialog:allow-open）。
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -348,6 +360,14 @@ fn main() {
             commands::tagdict::tag_dict_suggest,
             commands::tagdict::taglib_status,
         ])
-        .run(tauri::generate_context!())
-        .expect("仓鼠颊启动失败");
+        .build(tauri::generate_context!())
+        .expect("仓鼠颊启动失败")
+        // **退出钩子（RFC 0012 决策 9）**：以前这里是裸 `.run(...)`，MCP 服务、源监听、
+        // 兜底调度与 WAL 库全靠 OS 兜底——进程消失时 MCP 的 TCP 连接是被 RST 掐断的，
+        // 库也要多做一次崩溃恢复。现在在退出前按固定顺序收尾（见 `shutdown.rs`）。
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
+                shutdown::run(app);
+            }
+        });
 }

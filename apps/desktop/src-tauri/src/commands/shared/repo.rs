@@ -120,6 +120,23 @@ fn check_repo_id(open_id: &str, repo_id: &str) -> HpResult<()> {
 ///
 /// 与 [`with_global`] 同理：借出的 `&RepoDb` 出闭包即随 guard 落回，
 /// 「拿着句柄跨 `await` / 在临界区里做慢 IO」在结构上就写不出来。
+/// 退出前关闭全部库句柄（RFC 0012 决策 9）。
+///
+/// **为什么放在这里、而不是在 `shutdown.rs` 里直接锁**：仓库句柄与全局库句柄的
+/// 装卸只允许发生在本模块（`pnpm check:db-boundary` 有两条断言守着）。退出路径
+/// 不是例外——绕过这里会让"谁可以打开/关闭库"这条不变式出现第二个入口。
+///
+/// 顺序：先仓库库后全局库。仓库库持有更多未落盘的索引写入，先关它能让 WAL
+/// checkpoint 尽早发生；全局库最后关，是因为其它收尾步骤可能还要读它。
+pub(crate) fn close_all_databases(state: &AppState) {
+    if let Ok(mut guard) = state.repo.lock() {
+        *guard = None;
+    }
+    if let Ok(mut guard) = state.global_db.lock() {
+        *guard = None;
+    }
+}
+
 pub(crate) fn with_repo<T>(
     state: &AppState,
     repo_id: &str,
