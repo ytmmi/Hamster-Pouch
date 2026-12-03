@@ -442,6 +442,11 @@ export const en: Record<keyof DictZhCN, string> = {
   "music.settings.style.haze": "Style 1 · Haze",
   "music.settings.style.disc": "Style 2 · Disc",
   "music.settings.volume": "Volume",
+"music.settings.hazeQuality": "Background haze",
+"music.settings.hazeQuality.full": "Full (three glows, two cross-faded layers)",
+"music.settings.hazeQuality.gpu": "Full · WebGPU (shader drawn, lower cost)",
+"music.settings.hazeQuality.balanced": "Lite (one layer per glow, half the cost)",
+"music.settings.hazeQuality.off": "Off (base tint and vignette only)",
 
   "color.imageOnly": "Color reference supports images only",
   "color.empty": "No palette (right-click \"Re-analyze this file\", or rescan the source in full)",

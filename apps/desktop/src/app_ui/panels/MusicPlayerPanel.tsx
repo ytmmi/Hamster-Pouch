@@ -38,7 +38,7 @@
  *   `span[role=img]`，不是"灰掉的按钮"。
  */
 
-import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import * as api from "../shared/api";
 import { errorTextOf } from "../shared/api/response";
@@ -53,6 +53,8 @@ import { useApp } from "../core/AppContext";
 import { getMusicPlayRequest, subscribeMusicPlay } from "../core/musicPlayStore";
 import type { PanelRenderCtx } from "../core/panelRegistry";
 import { MusicStage } from "./music/MusicStage";
+import { stageVars } from "./music/haze";
+import { normalizeHazeQuality } from "./music/hazeQuality";
 import { normalizeMusicStyle } from "./music/musicStyle";
 import { parseLrc, type LrcDoc } from "./music/lrc";
 import { trackArtistOf, trackTitleOf } from "./music/trackInfo";
@@ -145,6 +147,33 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
   /** 上次可见性（只对"可见→隐藏"的**转换**做自动暂停；挂载即隐藏不算切走）。 */
   // 初始值同样只看「是否显示」：挂载时另有一个面板在前台并不代表本面板被隐藏。
   const wasVisibleRef = useRef(Boolean(panelApi.isVisible));
+  /**
+   * 舞台是否在渲染（= 面板是否显示）。只读，供 `MusicStage` 决定跑不跑动画/填充循环：
+   * 隐藏的标签里 rAF 仍按 60Hz 空转，色晕的合成动画也照样在提交，集显上等于"没在
+   * 听歌也在发热"。与自动暂停共用同一个订阅口（`usePanelActivity`，D212），判据是
+   * **可见性**而不是焦点——失焦继续播是既定口径（D171）。
+   */
+  const [stageActive, setStageActive] = useState(() => Boolean(panelApi.isVisible));
+  /**
+   * 窗口本身的可见性（最小化 / 被完全遮挡）。
+   *
+   * **为什么不能只靠 `panelApi.isVisible`**：dockview 的判据是"本面板是不是组内激活标签"。
+   * 窗口最小化时所有标签都还是"激活"的，面板不会重挂载，舞台照样在半屏外跑动画
+   * （实测：最小化后排他测得的 GPU 占用不降）。浏览器给的是另一条信号——
+   * `document.visibilityState` 变成 `hidden`。
+   *
+   * 两者是**互补**的，不是重复：切标签 = 面板卸载（dockview 默认不保留 DOM，实测
+   * 切走后 `.player-music` 直接不在树上）；最小化 = 面板还在、只是看不见。
+   */
+  const [windowVisible, setWindowVisible] = useState(() => !document.hidden);
+  useEffect(() => {
+    const sync = () => setWindowVisible(!document.hidden);
+    document.addEventListener("visibilitychange", sync);
+    sync();
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, []);
+  /** 舞台是否该跑动画：面板显示**且**窗口可见。 */
+  const stageRunning = stageActive && windowVisible;
   /** 播放命令进行中：抑制重复触发。 */
   const busyRef = useRef(false);
   /**
@@ -163,6 +192,11 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
   const isAudio = selectedFile?.media_type === "audio";
   /** 样式（设置里切换；非法值回落缺省）。 */
   const style = normalizeMusicStyle(usePanelSettingValue("music", "style", panelApi));
+  /**
+   * 色晕渲染档位（2026-12-04）：集显上动态背景压力大，给一档用户可选的降级。
+   * 走面板设置的标准读取路径，四条热更新触发源与声明缺省都由它负责。
+   */
+  const hazeQuality = normalizeHazeQuality(usePanelSettingValue("music", "hazeQuality", panelApi));
   /** 可播放队列（"上一首 / 下一首"的范围）。 */
   const queue = useMusicQueue(app, panelApi);
 
@@ -179,6 +213,16 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
 
   /** 取料（封面 / 歌词 / 色晕）。 */
   const [media, setMedia] = useState<PanelMedia>(EMPTY_MEDIA);
+  /**
+   * 色晕底色：与 CSS 版的 `--player-haze-base` **同源**（都从 `stageVars` 算）。
+   *
+   * WebGPU 版要它做基色与暗角；CSS 版由样式表从 CSS 变量取。两版取同一份，换封面时
+   * 两边的底色不会漂移——这是"切档位不换观感"的前提。
+   */
+  const hazeBaseColor = useMemo(
+    () => stageVars(media.hazeColors)["--player-haze-base"] ?? "#241a3a",
+    [media.hazeColors],
+  );
   /** 取料世代号：快速连点上一首/下一首时，旧请求的结果必须作废。 */
   const mediaGenerationRef = useRef(0);
 
@@ -392,6 +436,7 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
   usePanelActivity(panelApi, ({ isVisible }) => {
     const prevVisible = wasVisibleRef.current;
     wasVisibleRef.current = isVisible;
+    setStageActive(isVisible);
     if (isVisible) {
       // 回到前台：刷新设置值，使设置修改无需重启即生效。
       void reloadAutoPauseSetting();
@@ -615,6 +660,9 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
         {isAudio ? (
           <MusicStage
             style={style}
+            active={stageRunning}
+            hazeQuality={hazeQuality}
+            hazeBaseColor={hazeBaseColor}
             coverUrl={media.coverUrl}
             title={title}
             artist={artist}

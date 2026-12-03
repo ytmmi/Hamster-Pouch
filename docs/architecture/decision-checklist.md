@@ -1500,6 +1500,18 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+### 第 136 轮 · D255：色晕改由 WebGPU 片元着色器绘制（2026-12-04）
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **口径（用户 2026-12-04）**：「对音乐播放器面板的动态模糊背景进行性能优化，可以使用 webgpu，并且要先联网收集资料，再进行优化」。 | ① **资料先行**：确认 WebView2(Chromium 158) 支持 `navigator.gpu`、`powerPreference: "high-performance"` 在双显卡上真能取到独显、片元里的解析噪声可替代烘焙 SVG 遮罩。真机探测 adapter=`intel/gen-12lp`、`maxTextureDimension2D=8192`、canvas 可 configure。<br>② **新增 `full-gpu` 档**（显式选择，默认仍是 CSS `full`）：`hazeShader.ts`（WGSL，顶点+片元两入口，三团漂移/交叉淡入/噪波全在片元，一次 `draw(3)`）、`hazeGpuParams.ts`（把 CSS 三条 keyframes 抽成纯函数，供门禁与两版对账）、`hazeGpu.ts`（管线/生命周期/设备丢失）、`useHazeGpu.ts`（React 挂载与启停）。<br>③ **失败必回落**：无 WebGPU / 无适配器 / 设备丢失 → canvas 保持 `opacity: 0`，下面照常由 CSS 版画，`cssQuality` 落回 `full`。 | **为什么不做默认**：解析噪声与烘焙 SVG 遮罩不可能逐像素一致，把外观变化做成默认＝未经确认的视觉改动（与 D175/D177「用户看着定稿」的口径相悖）。**为什么值得做**：CSS 版的 86% 占用是**填充率**——六层 `mask-image` 每帧逐层重采样；塌成一次全屏绘制后每像素只算一遍，这才是集显上省得下来的部分。**为什么失败方向必须是回落**：着色器编译失败、适配器为空这些情况在用户机器上都会发生，表现成"选了 GPU 档却一片黑"是最差的结果。 | ① `pnpm typecheck` exit 0；`check:panels` **530 → 532**（全绿）、`check:settings` 56/56、`check:setting-facts` 39 项、`check:status`/\`check:doc-status\` OK。<br>② 真机 `real-haze-perf` **8/8**：`full-gpu` 档 canvas `data-state=ready`、尺寸 1214×1032、CSS 六层让位（`data-blobs=off`）；最小化停表与还原恢复仍成立。<br>③ **GPU 占用实测**（集显 Intel Iris Xe，同一次运行内交替测两轮取中位数）：CSS `full` **80.7%**（3D 66.1%）→ WebGPU `full-gpu` **58.6%**（3D 41.9%），总量 **−22 个百分点（−27%）**、3D 引擎 **−24 个百分点（−37%）**；同轮 `balanced` 65.4%、`off` 27.1%。<br>④ **负面结论如实登记**：帧耗时 p95 四档均为 6.4–6.6ms，**看不出差别**——本负载下 CSS 版并没有掉帧，省下的是 GPU 占用与发热，**不是流畅度**。<br>⑤ **未做**：C（全局强制独显）仍待裁决；D239–D246 八项观感走查仍挂账。 |
+
+### 第 135 轮 · D254：音乐面板的渲染开销——不可见即停表 + 三档色晕（2026-12-04）
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **口径（用户 2026-12-04）**：「优化 gpu 选择，如在音乐播放器面板的压力下，使用独立显卡（如果有独显）进行渲染（当前音乐播放器动态模糊背景对于集显压力大）」；随后裁决实施顺序 **A → B → 实测 → 再决定要不要 C**。 | ① **A 停表**：`MusicStage` 新增 `active` → 根节点 `data-idle`；CSS `animation-play-state: paused`（不用 `animation: none`，那会丢相位）；歌词填充 rAF 入参改 `playing && active`。<br>② **B 三档**：面板设置 `panel.music.hazeQuality`（`full`/`balanced`/`off`，缺省 `full`）；`balanced` 每团一层 blob（6→3 层 mask），`off` 只留底色与暗角且 CSS 真的 `display: none`。<br>③ **实测**：新增 `tools/real-haze-perf.mjs`（三档帧耗时 + DOM 结构 + 切走停表），另用 GPU Engine 计数器量真实占用。<br>④ **C 不接线**：`--force_high_performance_gpu` 实测有效但全局生效、影响续航，留待用户裁决。 | **为什么先量再改**：既然瓶颈能被"降档"直接砍掉一半以上（集显 86.2% → 26.8%），先换卡等于把同样的活搬到更快的核上；实测也证实换卡只把完整档从 86.2% 压到 68.3%，而**降档**把它压到 26.8%。**为什么停表要两条信号**：dockview 的 `isVisible` 只表示"组内激活标签"，窗口最小化时它仍是 `true`——实测最小化后 GPU 仍占 84.2%，补 `document.visibilityState` 才闭住。**为什么切标签那半条其实不靠它**：dockview 默认不保留隐藏面板 DOM（实测切走后 `.player-music` 不在树上），只有媒体预览设了 `renderer: "always"`。 | ① `pnpm typecheck` exit 0；`check:panels` **527 → 530**（全绿）、`check:settings` 56/56、`check:commands` 18/18、`check:file-structure` 7/7、`check:event-names` 6/6、`check:encoding` 992 文件、`check:line-count` exit 0。<br>② `pnpm gen:setting-facts` 重新生成（39 项，含 `hazeQuality`）——**不跑的话后端 `setting.set` 会以"未知设置键"拒绝**（实测踩到）。<br>③ 真机 `real-haze-perf` **4/5**：三档 DOM 结构正确（full 6 blob / balanced 3 blob / off `display: none`）、三档 p95 方向正确。第 5 条「切走停表」的判据本身写错（点的是**别的组**标签，按 dockview 语义不算隐藏），已改为同组切换并注明。<br>④ GPU 占用实测（三次中位数）：集显 full **86.2%**（3D 71.9%）/ off **26.8%**（3D 12.7%）；独显 full **68.3%**（3D 28.0%）/ off **28.1%**。WebGL renderer 串在默认与 `--force_high_performance_gpu` 下分别为 Intel Iris Xe 与 RTX 4060，证明 C 的开关真实有效。<br>⑤ **未做**：C 的接线（待裁决）；D239–D246 的八项观感走查仍挂账。 |
+
 ### 第 134 轮 · D253：关于页自更新状态机与前端退役（RFC 0012 决策 11 / 12 · 2026-11-26）
 
 | 决定 | 做法 | 为什么 | 验证 |

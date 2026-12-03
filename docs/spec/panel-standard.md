@@ -546,6 +546,29 @@
     - `pnpm check:panels` 断言（`tools/panels/book-reader.mjs` 的 ①b、`tools/panels/blueprint-layout.mjs`）：两栏百分比之和 ≤ 100、窄面板那一段确实是 `@container` 且两栏都 `width: 100%` 并纵向分层（一侧贴顶、一侧贴底）、画布与检查器在阈值下真的纵向且检查器不再固定宽、**同时宽面板仍并排**（修窄面板不能反过来毁掉宽面板）、阈值与检查器固定宽的算术成立（阈值下画布仍 ≥ 300px）。
 
 
+21. **音乐面板的渲染开销：不可见即停表 + 三档色晕（D254，2026-12-04）**：用户「优化 gpu 选择，如在音乐播放器面板的压力下，使用独立显卡（如果有独显）进行渲染（当前音乐播放器动态模糊背景对于集显压力大）」。裁决顺序是 **A（不可见即停表）→ B（档位）→ 实测 → 再决定 C（全局强制独显）**，三步都已落地并实测。
+    - **先量，再改**：本机（RTX 4060 Laptop + Intel Iris Xe）用 `tools/tmp-gpu-util.mjs` 采 Windows「GPU Engine」计数器，同一段播放取三次中位数。**集显**上色晕完整档 GPU 占用 **86.2%**（3D 引擎 71.9%），`off` 档 **26.8%**（3D 12.7%）；**加 `--force_high_performance_gpu` 换到独显**后完整档 **68.3%**（3D 28.0%）。也就是说：**降档省的是"绝对值最大的那一份"，换卡只是把同样的活搬到更快的核上**——这正是裁决里"先 A/B 再决定 C"的经验依据。
+    - **A（不可见即停表）**：`MusicStage` 新增 `active`，根节点挂 `data-idle="true"`；CSS 用 `animation-play-state: paused`（**不能**用 `animation: none`——那会把相位清零，切回来从头播）。歌词填充的 rAF 入参改成 `playing && active`：隐藏标签里 rAF 照常 60Hz，每帧一次 `style.setProperty` 是白烧的一帧。判据是**两条信号之积**：`panelApi.isVisible`（切标签）**与** `document.visibilityState`（窗口最小化）。**实测教训**：只接前者挡不住最小化——dockview 的 `isVisible` 只表示"本面板是组内激活标签"，最小化时它仍是 `true`，实测最小化后 GPU 占用 84.2% 一点没降；补上 `visibilitychange` 后才闭住。反过来，**切标签本来就不靠这条**：dockview 默认不保留隐藏面板的 DOM（实测切走后 `.player-music` 直接不在树上），只有媒体预览被显式设成 `renderer: "always"`。
+    - **B（三档）**：面板设置 `panel.music.hazeQuality` = `full` / `balanced` / `off`（缺省 `full`，与引入前逐像素一致）。`balanced` 每团只留一层 blob（6 → 3 层 mask 重采样，代价是 D177 那个"两层交叉淡入"的形变感变弱）；`off` 只留底色与暗角（`.player-haze[data-blobs="off"] .player-haze-cluster { display: none }`，真的不画而不是画了再藏）。取值域与设置声明由 `tools/panels/music.mjs` 逐项对账；**改 TS 声明后必须跑 `pnpm gen:setting-facts`**，否则后端 `setting.set` 会以"未知设置键"拒绝（本轮实测踩到，写入方见 `crates/hp-core/src/panel_settings_generated.rs`）。
+    - **C 的结论（待用户裁决后再接线）**：`additionalBrowserArgs: "--force_high_performance_gpu"` 在本机 WebView2 158 上**确实生效**（WebGL 的 `UNMASKED_RENDERER` 从 Intel Iris Xe 变成 RTX 4060）。但它是**整个 WebView2 进程级**的开关，会让独显常亮、影响续航，因此没有默认开启；同时**替换**该字段还会顶掉 wry 的默认参数串，接线时必须拼接而不是覆盖。
+    - 门禁 `check:panels` **527 → 530**（三条：停表的双信号与 `paused` 写法、档位设置与 `HAZE_QUALITIES` 对账、按档位真少画）。
+22. **色晕的 WebGPU 渲染（D255，2026-12-04）**：用户「对音乐播放器面板的动态模糊背景进行性能优化，可以使用 webgpu，并且要先联网收集资料，再进行优化」。资料先行的结论与本机实测如下。
+    - **联网资料的三条要点**（先查后写，不是先写后解释）：① WebView2 基于 Chromium，`navigator.gpu` 在 **158** 上可用，且 `requestAdapter({ powerPreference: "high-performance" })` 在双显卡机器上**真的能拿到独显**（本机取到 RTX 4060）；② WebGPU canvas 用 `configure({ alphaMode })`，`opaque` 省掉一次 alpha 合成；③ 片元着色器里的**解析噪声**可以替代烘焙的 SVG 遮罩——这是省掉六层 `mask-image` 重采样的关键（CSS 版的代价正是逐层遮罩采样）。
+    - **本机能力探测**（真机，不靠文档推断）：`hasNavigatorGpu = true`、adapter = `intel / gen-12lp`、设备可创建、`maxTextureDimension2D = 8192`、canvas `webgpu` 上下文可 `configure`。
+    - **实现**：新增 `full-gpu` 档（**显式选择，不是默认**）。四个文件**全部落在 `app_ui/render/`**——`check:render` 第 ⑧ 条要求所有绘制入口收在这一层（色晕是第二个走这条通道的特性）：`hazeShader.ts`（独立 WGSL，顶点 + 片元两个入口，三团漂移/交叉淡入/噪波轮廓全在片元里算，全屏一次 `draw(3)`）、`hazeParams.ts`（把 CSS 三条 keyframes 的周期、峰值、位移抽成纯函数，让门禁能跑、两版能对账）、`hazeGpu.ts`（管线、rAF、设备丢失、销毁）、`useHazeGpu.ts`（创建一次 / 按需启停 / 卸载释放）。面板侧只写 `<HazeSurface>`，由 `render/HazeSurface.tsx` 拥有那块画布——**面板代码里不出现 `<canvas>`**。
+    - **为什么不做默认**：解析噪声生成的轮廓与烘焙的 SVG 遮罩**不可能逐像素一致**。把外观变化做成默认，就是一次未经确认的视觉改动——这与 D175/D177 几轮"用户看着定稿"的口径相悖。
+    - **失败方向**：没有 WebGPU / 适配器拿不到 / 设备丢失 → `data-state` 不是 `ready`，canvas 保持 `opacity: 0`，下面**照常由 CSS 版画**；同时 `cssQuality` 落回 `full`。两者绝不叠加（叠了就是两倍亮度）。
+    - **实测（集显 Intel Iris Xe，同一次运行内交替测 `full` → `full-gpu` 两轮取中位数，压掉机器热漂移）**：
+      **CSS `full` 80.7%（3D 引擎 66.1%）→ WebGPU `full-gpu` 58.6%（3D 41.9%）**，
+      总量 **降 22 个百分点（−27%）**、3D 引擎 **降 24 个百分点（−37%）**；
+      同轮对照 `balanced` 65.4%、`off` 27.1%。
+    - **如实记一条负面结论**：帧耗时 p95 四档都在 **6.4–6.6ms**（刷新率上限附近），**看不出差别**
+      ——本负载下 CSS 版并没有掉帧，这次优化省的是 **GPU 占用与发热**，不是流畅度。
+      若诉求是"更流畅"，这条给不了；若诉求是"别让集显一直烧着"（用户原话是后者），它给的正是这个。
+    - **另一个诚实的边界**：占用从 80.7% 降到 58.6% 并没有降到 `off` 的 27.1%——因为
+      着色器每帧仍在算 4 层 fbm 噪声（每像素约 12 次 `valueNoise`）。要继续压，下一步是把
+      噪声降到 2 层、或把内部分辨率降一半再双线性放大（色晕是低频内容，肉眼看不出）。
+    - 门禁 `check:panels` **530 → 532**（两条：GPU 档是显式且失败必回落、WGSL 与参数模块自洽）。
 - **`cargo test -p hp-core`**：面板声明的硬错误清单、命名空间规则、`settings.kind` 白名单、`has_class = false` 的类目拒绝、`mount.overlay_content = false` 的浮层拒绝。
 - **回归**：内置 17 个面板的声明必须能通过校验且与现状一致（**零行为变化**）；插件面板缺失时蓝图可保存且灰显「未接通」。
 - `pnpm typecheck` / `pnpm build` / `check-line-count` / `check-doc-status` 通过。

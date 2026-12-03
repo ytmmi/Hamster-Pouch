@@ -451,6 +451,11 @@ export const zhCN = {
   "music.settings.style.haze": "样式 1 · 色晕",
   "music.settings.style.disc": "样式 2 · 唱片",
   "music.settings.volume": "音量",
+"music.settings.hazeQuality": "背景色晕渲染",
+"music.settings.hazeQuality.full": "完整（三层光斑，两层交叉淡入）",
+"music.settings.hazeQuality.gpu": "完整 · WebGPU（着色器绘制，占用更低）",
+"music.settings.hazeQuality.balanced": "精简（每层光斑只留一层，省一半开销）",
+"music.settings.hazeQuality.off": "关闭（只留底色与暗角）",
 
   // 色彩参考
   "color.imageOnly": "色彩参考仅支持图片",

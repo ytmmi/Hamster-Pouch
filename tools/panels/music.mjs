@@ -34,6 +34,13 @@ const hazeMod = await import(
 const musicStyleMod = await import(
   pathToFileURL(join(ROOT, "apps/desktop/src/app_ui/panels/music/musicStyle.ts")).href
 );
+const hazeQualityMod = await import(
+  pathToFileURL(join(ROOT, "apps/desktop/src/app_ui/panels/music/hazeQuality.ts")).href
+);
+const hazeGpuParamsMod = await import(
+  pathToFileURL(join(ROOT, "apps/desktop/src/app_ui/render/hazeParams.ts")).href
+);
+const { HAZE_CLUSTERS, fadeOpacity } = hazeGpuParamsMod;
 const musicSpec = config.panelSpec("music");
 const videoSpec = config.panelSpec("player");
 const playableQueueSrc = readFileSync(
@@ -1185,6 +1192,138 @@ check(
       .test(musicStageSrc) &&
     !/player-info-dash/.test(musicStageSrc) &&
     !/player-info-dash/.test(stylesSource),
+);
+
+// ==================== 音乐面板的渲染开销（2026-12-04：GPU / 集显压力） ====================
+//
+// 用户口径：「优化 gpu 选择，如在音乐播放器面板的压力下，使用独立显卡（如果有独显）进行渲染
+// （当前音乐播放器动态模糊背景对集显压力大）」。裁决顺序是 A（不可见即停表）→ B（档位）
+// → 实测 → 再决定要不要全局强制独显。这两条钉住 A 与 B 的**结构性判据**，防止回退。
+
+check(
+  "D254：面板不可见时舞台**停表**——色晕/唱片动画暂停、歌词填充不跑 rAF（不是「还在后台烧帧」）",
+  // 判据三件套：
+  // ① 面板把可见性透给舞台（active），来源必须是 usePanelActivity 的 isVisible
+  //   ——判据是「显示」而不是「焦点」（D171：失焦要继续放）；
+  // ② 舞台把它落到 data-idle 上，且填充循环的 playing 入参被 active 与过；
+  // ③ CSS 只在 data-idle="true" 下暂停，并且用 animation-play-state 而不是 animation: none
+  //   ——后者会把相位清零，切回来从头播，视觉上跳一下。
+  /const \[stageActive, setStageActive\] = useState\(\(\) => Boolean\(panelApi\.isVisible\)\)/.test(
+    musicPanelSrc,
+  ) &&
+    /setStageActive\(isVisible\)/.test(musicPanelSrc) &&
+    // 窗口最小化是**另一条**信号：dockview 的 isVisible 只管"组内激活标签"，
+    // 最小化时它仍是 true（实测舞台照跑），必须再看 document.hidden。
+    /document\.addEventListener\("visibilitychange", sync\)/.test(musicPanelSrc) &&
+    /const stageRunning = stageActive && windowVisible;/.test(musicPanelSrc) &&
+    /active=\{stageRunning\}/.test(musicPanelSrc) &&
+    /data-idle=\{active \? undefined : "true"\}/.test(musicStageSrc) &&
+    /playing && active/.test(musicStageSrc) &&
+    /\.player-music\[data-idle="true"\] \.player-haze-cluster,[\s\S]{0,240}?animation-play-state: paused;/.test(
+      stylesSource,
+    ) &&
+    // 反向：不许把 animation: none 当成"暂停"写进 idle 块（会丢相位）。
+    !/\.player-music\[data-idle="true"\][\s\S]{0,400}?animation: none;/.test(stylesSource),
+);
+
+check(
+  "D254：色晕档位是**面板设置** panel.music.hazeQuality（select，候选与 HAZE_QUALITIES 逐项相等、缺省 full）",
+  (() => {
+    const decl = musicSpec?.settings?.find((setting) => setting.key === "hazeQuality");
+    const values = (decl?.options ?? []).map((option) => option.value);
+    return (
+      decl?.kind === "select" &&
+      decl?.default === hazeQualityMod.DEFAULT_HAZE_QUALITY &&
+      eqList(values, [...hazeQualityMod.HAZE_QUALITIES]) &&
+      hazeQualityMod.HAZE_QUALITY_SETTING_KEY === "hazeQuality" &&
+      // 未知值（旧版本 / 手改库）落回缺省，不是空白舞台。
+      hazeQualityMod.normalizeHazeQuality("nope") === hazeQualityMod.DEFAULT_HAZE_QUALITY &&
+      hazeQualityMod.hazeQualityTitleKey("balanced") === "music.settings.hazeQuality.balanced" &&
+      // 三档的语义逐项钉死：完整 = 两层、精简 = 一层、关闭 = 不画。
+      hazeQualityMod.hazeBlobLayersPerCluster("full") === 2 &&
+      hazeQualityMod.hazeBlobLayersPerCluster("balanced") === 1 &&
+      hazeQualityMod.hazeBlobsVisible("off") === false &&
+      hazeQualityMod.hazeBlobsVisible("full") === true
+    );
+  })(),
+  JSON.stringify(musicSpec?.settings?.find((setting) => setting.key === "hazeQuality") ?? null),
+);
+
+check(
+  "D254：舞台按档位**真少画**——balanced 少渲染三个 -alt 层、off 档 CSS 隐藏色团",
+  // 「设置项存在」不等于「渲染真的省了」。这里钉的是渲染面：JSX 里三个 -alt 元素必须
+  // 受同一个条件控制（漏一个，balanced 就只省三分之二），off 的隐藏落在 CSS 上。
+  (() => {
+    const altCount = (musicStageSrc.match(/player-haze-blob-[abc]-alt/g) ?? []).length;
+    const guarded = (musicStageSrc.match(/\{twoLayers \? /g) ?? []).length;
+    return (
+      altCount === 3 &&
+      guarded === 3 &&
+      /hazeBlobLayersPerCluster\(cssQuality\) > 1/.test(musicStageSrc) &&
+      /data-blobs=\{blobsVisible \? "on" : "off"\}/.test(musicStageSrc) &&
+      /\.player-haze\[data-blobs="off"\] \.player-haze-cluster \{[\s\S]{0,80}?display: none;/.test(
+        stylesSource,
+      )
+    );
+  })(),
+);
+
+check(
+  "D255：WebGPU 色晕是**显式档位**且**失败必回落**（既不是默认换渲染，也不允许画不出来）",
+  // 判据四件套：
+  // ① 有 full-gpu 档，且它**不是**默认（默认仍是 CSS 的 full）；
+  // ② 失败方向是"掉回 CSS 版"（hazeFallbackQuality），不是留一块空白 canvas；
+  // ③ canvas 只在 data-state="ready" 时可见（CSS opacity），没就绪时下面照常由 CSS 画；
+  // ④ 着色器里不许出现 @fragment 缺失 / 管线必须两条 entryPoint —— 建管线时 entryPoint
+  //   写错只会得到一个 null 渲染器，运行期表现为"选了 GPU 档却还在用 CSS"，很难归因。
+  (() => {
+    const decl = musicSpec?.settings?.find((setting) => setting.key === "hazeQuality");
+    const values = (decl?.options ?? []).map((option) => option.value);
+    return (
+      values.includes("full-gpu") &&
+      decl?.default !== "full-gpu" &&
+      hazeQualityMod.hazeUsesGpu("full-gpu") === true &&
+      hazeQualityMod.hazeUsesGpu("full") === false &&
+      hazeQualityMod.hazeFallbackQuality("full-gpu") === "full" &&
+      /\.player-haze-gpu\[data-state="ready"\] \{[\s\S]{0,60}?opacity: 1;/.test(stylesSource) &&
+      // 让位判据必须来自**实际就绪状态**（onStateChange），不能由"用户选了 GPU 档"推断：
+      // 让位早了会闪空白，让位晚了会叠成两倍亮度。
+      /const gpuActive = gpuRequested && gpuReady;/.test(musicStageSrc) &&
+      /onStateChange=\{setGpuReady\}/.test(musicStageSrc) &&
+      /const cssQuality: HazeQuality = gpuActive \? "off" : effectiveQuality;/.test(musicStageSrc) &&
+      // 绘制入口只能在 render/（check:render ⑧）：面板里不许直接写 <canvas>。
+      /import \{ HazeSurface \} from "\.\.\/\.\.\/render\/HazeSurface";/.test(musicStageSrc) &&
+      !/<canvas\b/.test(musicStageSrc)
+    );
+  })(),
+  JSON.stringify(musicSpec?.settings?.find((setting) => setting.key === "hazeQuality")?.options ?? null),
+);
+
+check(
+  "D255：WGSL 与参数模块自洽（顶点/片元两个入口都在、三团参数与 CSS 的周期逐项对得上）",
+  // 着色器是字符串，编译期查不出错；这条把"结构上一定得成立"的部分钉住：
+  // ① 两个 entryPoint 都存在（改管线时写错名字会得到 null）；
+  // ② 三团参数与 CSS 的漂移周期一致（53/71/89），两层的淡入周期一致（19/26/31）；
+  // ③ 交叉淡入的两层相位相反：同一时刻两层之和不等于 0（否则整团会闪）。
+  (() => {
+    const shaderSrc = readFileSync(
+      join(ROOT, "apps/desktop/src/app_ui/render/hazeShader.ts"),
+      "utf8",
+    );
+    const periods = HAZE_CLUSTERS.map((c) => c.periodSec);
+    const fades = HAZE_CLUSTERS.map((c) => c.fadeSec);
+    const spec = HAZE_CLUSTERS[0];
+    const sumAt = (ms) => fadeOpacity(spec, 0, ms) + fadeOpacity(spec, 1, ms);
+    return (
+      /@vertex[\s\S]{0,200}?fn vs\(/.test(shaderSrc) &&
+      /@fragment[\s\S]{0,400}?fn fs\(/.test(shaderSrc) &&
+      eqList(periods, [53, 71, 89]) &&
+      eqList(fades, [19, 26, 31]) &&
+      sumAt(0) > 0.5 &&
+      sumAt(9000) > 0.5 &&
+      Math.abs(sumAt(0) - sumAt(9000)) < 0.35
+    );
+  })(),
 );
 
 }

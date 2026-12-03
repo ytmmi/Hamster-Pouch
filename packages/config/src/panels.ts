@@ -674,6 +674,21 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
         title_key: "music.settings.volume",
         default: 100,
       },
+      {
+        // 色晕的渲染档位（2026-12-04，用户口径「动态模糊背景对集显压力大」）：
+        // 取值域与 `panels/music/hazeQuality.ts` 的 `HAZE_QUALITIES` **逐项一致**，
+        // 非法值由 `normalizeHazeQuality` 回落缺省（`full` = 行为与以前完全一致）。
+        key: "hazeQuality",
+        kind: "select",
+        title_key: "music.settings.hazeQuality",
+        default: "full",
+        options: [
+          { value: "full", title_key: "music.settings.hazeQuality.full" },
+          { value: "full-gpu", title_key: "music.settings.hazeQuality.gpu" },
+          { value: "balanced", title_key: "music.settings.hazeQuality.balanced" },
+          { value: "off", title_key: "music.settings.hazeQuality.off" },
+        ],
+      },
     ],
   },
   { id: "tasks", titleKey: "panel.tasks", category: "system", hasClass: false, blueprintNode: "control", origin: SYSTEM_ORIGIN },

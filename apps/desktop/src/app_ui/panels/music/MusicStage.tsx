@@ -51,6 +51,16 @@ import type { TranslationKey } from "../../i18n";
 import { activeLrcIndex, lrcWindow, pairLrcLines, type LrcDoc, type LrcItem } from "./lrc";
 import { stageVars } from "./haze";
 import { hasRuby, parseRuby, type RubySegment } from "./ruby";
+import {
+  DEFAULT_HAZE_QUALITY,
+  hazeBlobLayersPerCluster,
+  hazeBlobsVisible,
+  hazeFallbackQuality,
+  hazeUsesGpu,
+  hazeVignetteOf,
+  type HazeQuality,
+} from "./hazeQuality";
+import { HazeSurface } from "../../render/HazeSurface";
 import type { MusicStyle } from "./musicStyle";
 import type { RepeatMode } from "./queueView";
 import { formatClock, formatMs, formatRemaining } from "../shared/time";
@@ -122,11 +132,57 @@ export interface MusicStageProps {
   onVolumeCommit: (value: number) => void;
   onToggleShuffle: () => void;
   onToggleRepeat: () => void;
+  /**
+   * 舞台是否**真的在人眼前**（面板可见）。
+   *
+   * 面板被切走（隐藏标签）时，色晕的四组漂移/淡入动画与歌词填充的 rAF 循环都还在跑——
+   * 它们不占画面，却照样每帧提交合成与样式写入，集显上直接表现为"没在听歌也在发热"。
+   * 置 `false` 后：根节点挂 `data-idle`（CSS 侧 `animation-play-state: paused`），
+   * 歌词填充退回"按粗时钟落一帧"，不跑循环。缺省 `true`——非 dockview 宿主（测试）
+   * 与单面板场景行为不变。
+   */
+  active?: boolean;
+  /**
+   * 色晕渲染档位（面板设置 `hazeQuality`，见 `./hazeQuality`）。
+   *
+   * `full` 与引入本设置之前**逐像素一致**；`balanced` 每团只留一层 blob（省一半 mask
+   * 重采样）；`off` 只留底色与暗角。缺省 `full`——非 dockview 宿主与既有调用点无须改。
+   */
+  hazeQuality?: HazeQuality;
+  /** 底色（`--player-haze-base`，由 `haze.ts` 从封面主色算出）；WebGPU 版要它做基色与暗角。 */
+  hazeBaseColor: string;
   t: (key: TranslationKey, vars?: Record<string, string | number>) => string;
 }
 
 export function MusicStage(props: MusicStageProps) {
-  const { style, lyrics, positionMs, playing, t, readPositionMs } = props;
+  const {
+    style,
+    lyrics,
+    positionMs,
+    playing,
+    active = true,
+    hazeQuality = DEFAULT_HAZE_QUALITY,
+    hazeBaseColor,
+    t,
+    readPositionMs,
+  } = props;
+  /**
+   * WebGPU 渲染（D255）：只有 `full-gpu` 档才建渲染器。
+   *
+   * 失败方向刻意"往下掉"——没有 WebGPU、适配器拿不到、设备丢失时，`gpuFailed` 让下面
+   * 的判据退回 CSS 完整档，用户看到的是"照常的色晕"，不是一块空白。
+   * 创建本身是**异步且不阻塞**的：首帧仍由 CSS 版画，设备就绪后才由 canvas 接管。
+   */
+  const gpuRequested = hazeUsesGpu(hazeQuality);
+  const effectiveQuality = hazeFallbackQuality(hazeQuality);
+  const [gpuReady, setGpuReady] = useState(false);
+  // 设备没建成 / 丢了 → 回落 CSS 版（而不是画一块空的 canvas）。
+  const gpuActive = gpuRequested && gpuReady;
+  const cssQuality: HazeQuality = gpuActive ? "off" : effectiveQuality;
+
+  // 档位只决定"画几层"，不参与任何播放语义；两个判据都从纯函数取，别处不再重复写死。
+  const twoLayers = hazeBlobLayersPerCluster(cssQuality) > 1;
+  const blobsVisible = hazeBlobsVisible(cssQuality) && !gpuActive;
   const items = useMemo(() => (lyrics ? pairLrcLines(lyrics.lines) : null), [lyrics]);
   // 歌词的"当前时刻"只有一个：`positionMs + LYRIC_LEAD_MS`。行的淡入/放大过渡约 0.5s，
   // 提前一个过渡时长判定，动画收尾那一刻正好是新句开唱（用户 2026-11-13 D171）。
@@ -135,7 +191,9 @@ export function MusicStage(props: MusicStageProps) {
   const clockMs = positionMs + LYRIC_LEAD_MS;
   // 当前行是 **state** 而不是 `useMemo`：推进它的是一次 rAF 循环（每帧读播放头真值），
   // 不是每次 props 变化。换句那一下才重渲染，填充本身不碰 React（见 `useLyricFill`）。
-  const fill = useLyricFill(items, lyrics?.synced ?? false, clockMs, playing, readPositionMs);
+  // 不可见时不跑填充循环（`active` 一起进判据）：rAF 在隐藏标签里**照常 60Hz**，
+  // 每帧一次 `style.setProperty` 就是白白烧掉的一帧。
+  const fill = useLyricFill(items, lyrics?.synced ?? false, clockMs, playing && active, readPositionMs);
   const activeIndex = fill.activeIndex;
   const visible = useMemo(
     () => (items ? lrcWindow(items.length, activeIndex, LRC_RADIUS) : { start: 0, end: 0 }),
@@ -145,6 +203,8 @@ export function MusicStage(props: MusicStageProps) {
     <div
       className="player-music"
       data-style={style}
+      // 面板不可见 → 挂 `data-idle`：CSS 侧暂停全部舞台动画（见 `styles.css` 同名选择器）。
+      data-idle={active ? undefined : "true"}
       style={stageVars(props.hazeColors)}
     >
       {/*
@@ -165,18 +225,29 @@ export function MusicStage(props: MusicStageProps) {
         两张图的和，才会"看起来一直在变"。定位/漂移放在外层 `.player-haze-cluster`
         上，两层只负责自己的透明度（mask 是元素级的，做不成子层）。
       */}
-      <div className="player-haze" aria-hidden="true">
+      {/* `off` 档不渲染色团：底色与暗角由 `.player-haze` / `.player-haze::after` 自己给，
+          整套配色仍在。 */}
+      <div className="player-haze" aria-hidden="true" data-blobs={blobsVisible ? "on" : "off"}>
+        {/* WebGPU 档：一块画布顶替下面六层 DOM。没就绪时它是隐藏的，下面照样由
+            CSS 版画——两者不会同时可见（否则会叠成两倍亮度）。画布本身归
+            `render/HazeSurface`（`check:render` ⑧：绘制入口只在 render/）。 */}
+        <HazeSurface
+          enabled={gpuRequested}
+          active={active}
+          onStateChange={setGpuReady}
+          options={{ colors: props.hazeColors, baseColor: props.hazeBaseColor, vignette: hazeVignetteOf(effectiveQuality) }}
+        />
         <span className="player-haze-cluster player-haze-cluster-a">
           <span className="player-haze-blob player-haze-blob-a" />
-          <span className="player-haze-blob player-haze-blob-a-alt" />
+          {twoLayers ? <span className="player-haze-blob player-haze-blob-a-alt" /> : null}
         </span>
         <span className="player-haze-cluster player-haze-cluster-b">
           <span className="player-haze-blob player-haze-blob-b" />
-          <span className="player-haze-blob player-haze-blob-b-alt" />
+          {twoLayers ? <span className="player-haze-blob player-haze-blob-b-alt" /> : null}
         </span>
         <span className="player-haze-cluster player-haze-cluster-c">
           <span className="player-haze-blob player-haze-blob-c" />
-          <span className="player-haze-blob player-haze-blob-c-alt" />
+          {twoLayers ? <span className="player-haze-blob player-haze-blob-c-alt" /> : null}
         </span>
       </div>
 

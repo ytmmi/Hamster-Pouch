@@ -6632,6 +6632,58 @@ button.danger {
   }
 }
 
+/*
+ * 面板不可见时**停表**（2026-12-04，用户口径：「音乐播放器的动态模糊背景对集显压力大」）。
+ *
+ * dockview 把隐藏标签的 DOM 留在树上，只是不显示——CSS 动画**不会**因此停止：
+ * 三个 cluster 的 53/71/89s 漂移、六个 blob 的 19/26/31s 淡入、唱片的 16s 自转
+ * 都还在每个合成帧提交一次。看不到却照付，集显上就是"没在听歌也在发热"。
+ *
+ * `animation-play-state: paused` 是暂停而不是取消：合成器保留当前帧，切回来时从**原相位**
+ * 继续（不是从头播），所以视觉上没有跳变。
+ *
+ * 判据由面板给（`usePanelActivity` 的 `isVisible`），本文件只认 `data-idle`。
+ */
+.player-music[data-idle="true"] .player-haze-cluster,
+.player-music[data-idle="true"] .player-haze-blob,
+.player-music[data-idle="true"] .player-disc {
+  animation-play-state: paused;
+}
+
+/*
+ * WebGPU 色晕（D255）：一块 canvas 顶替六层 DOM。
+ *
+ * `inset: 0` 贴满舞台，层级与 `.player-haze` 的色团一致（在底色之上、文字之下）。
+ * 只有 `data-state="ready"` 才显示——设备没建成 / 丢了就藏起来，让下面照样由 CSS 版画，
+ * 两者绝不叠加（叠了会变成两倍亮度）。
+ */
+.player-haze-gpu {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+
+.player-haze-gpu[data-state="ready"] {
+  opacity: 1;
+}
+
+/* `off` 档：不渲染色团，底色与暗角仍在（配色不丢，只是不动）。 */
+.player-haze[data-blobs="off"] .player-haze-cluster {
+  display: none;
+}
+
+/* 暂停后不再需要每帧提升合成层：撤掉 will-change，让浏览器把这几个层收回去。 */
+.player-music[data-idle="true"] .player-haze-cluster,
+.player-music[data-idle="true"] .player-haze-blob {
+  will-change: auto;
+}
+
 /* ===== 图像查看器面板 ===== */
 
 .iv-panel {

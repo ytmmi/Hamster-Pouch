@@ -361,4 +361,13 @@ pub const PANEL_SETTING_DECLS: &[SettingDeclFact] = &[
         options: &[],
         requires_capability: None,
     },
+    SettingDeclFact {
+        id: "hazeQuality",
+        owner_kind: "panel",
+        owner_id: Some("music"),
+        kind: "select",
+        scope: SettingScope::App,
+        options: &["full", "full-gpu", "balanced", "off"],
+        requires_capability: None,
+    },
 ];

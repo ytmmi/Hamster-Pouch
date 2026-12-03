@@ -438,6 +438,11 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "music.settings.style.haze": "樣式 1 · 色暈",
   "music.settings.style.disc": "樣式 2 · 唱片",
   "music.settings.volume": "音量",
+"music.settings.hazeQuality": "背景色暈渲染",
+"music.settings.hazeQuality.full": "完整（三層光斑，兩層交叉淡入）",
+"music.settings.hazeQuality.gpu": "完整 · WebGPU（著色器繪製，佔用更低）",
+"music.settings.hazeQuality.balanced": "精簡（每層光斑只留一層，省一半開銷）",
+"music.settings.hazeQuality.off": "關閉（只留底色與暗角）",
 
   "color.imageOnly": "色彩參考僅支援圖片",
   "color.empty": "無調色盤（右鍵「重新分析該檔案」或全量重掃來源即可擷取）",
