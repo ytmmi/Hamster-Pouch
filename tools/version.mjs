@@ -440,6 +440,28 @@ export function writeAppVersion(version) {
  */
 export function verifyCopies() {
   const versions = readVersions();
+  // **正向断言之外还要有负向断言**（2026-12）：只比"三处副本 == versions.json"是**相对**校验，
+  // 一旦 versions.json 本身被写成四段开发版本（`X.Y.Z.A-Alpha`），三处副本跟着一起错也会全绿。
+  // 而 cargo 只认三段 semver —— 四段版本进了这三处，构建会以"版本号非法"失败，
+  // 失败点离真正的写入点很远。所以这里对**每一处副本**独立校验形状：
+  // 开发版本只能待在 tools/versions.json 的 `dev` 字段里（D230），派生副本恒为发布形状。
+  const shapeErrors = readAllVersions()
+    .map((item) => {
+      try {
+        normalizeVersion(item.version);
+        return null;
+      } catch {
+        return item.file + "=" + item.version;
+      }
+    })
+    .filter(Boolean);
+  if (shapeErrors.length > 0) {
+    throw new Error(
+      "发布派生副本的版本形状非法（只允许三段 X.Y.Z 或 X.Y.Z-beta，四段 -Alpha 是开发管线独占）：" +
+        shapeErrors.join("，") +
+        " —— 跑一次 node tools/version.mjs --write <版本> 收口",
+    );
+  }
   const drifted = readAllVersions().filter((item) => item.version !== versions.release);
   if (drifted.length > 0) {
     throw new Error(
@@ -538,6 +560,15 @@ export function selfTest() {
   eq(pipelineDrift("0.1.2-beta", "0.1.1.9-Alpha").delta, -1, "dev 落后时 delta 为负");
   throws(() => pipelineDrift("0.1.1-beta", "0.1.1"), "开发版本形状不对要抛");
   throws(() => tripletParts("不是版本"), "取不出三段要抛");
+
+  // 派生副本的形状闸门（2026-12）：verifyCopies 的负向断言必须有夹具，
+  // 否则它退化成"只比相等"的旧形态也不会有任何人对发现。
+  for (const ok of ["0.1.1", "0.1.1-beta", "2.0.0-rc.1"]) {
+    eq(normalizeVersion(ok), ok, "发布形状合法 " + ok);
+  }
+  for (const bad of ["0.1.1.1-Alpha", "0.1.1.2-alpha", "1.0.0.3-Alpha"]) {
+    throws(() => normalizeVersion(bad), "四段开发版本不得进入派生副本 " + bad);
+  }
 
   console.log("版本号推导自检通过（" + count + " 项）");
 }

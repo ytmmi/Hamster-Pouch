@@ -19,14 +19,24 @@
  * 用法：`pnpm check:layouts`（默认读应用数据目录的全局库）。
  */
 
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const DEFAULT_DB = join(
-  "E:/Hamster Pouch/apps/desktop/src-tauri/target/release/data/system",
-  "hamster-pouch-global.sqlite3",
-);
+/** 仓库根：从脚本位置推，HP_PROJECT_ROOT 可覆盖。 */
+const ROOT = process.env.HP_PROJECT_ROOT
+  ? resolve(process.env.HP_PROJECT_ROOT)
+  : resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/**
+ * 缺省全局库：开发包**已构建数据目录**的 system/hamster-pouch-global.sqlite3。
+ *
+ * 2026-12 之前这里写死过开发机的绝对路径（E:/Hamster Pouch/...）——那是本机快照而非契约。
+ * 显式传路径仍然优先（process.argv[2]）。
+ */
+const DEFAULT_DB = join(ROOT, "apps/desktop/src-tauri/target/release/data/system", "hamster-pouch-global.sqlite3");
 const dbPath = process.argv[2] ?? DEFAULT_DB;
 
 const results = [];
@@ -35,14 +45,39 @@ const check = (label, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${label}${detail ? ` — ${detail}` : ""}`);
 };
 
-/** 查询辅助：sqlite3 -json。 */
+/**
+ * 查询辅助：走 Node 内置的 `node:sqlite`，**不再 spawn 外部 `sqlite3` CLI**。
+ *
+ * 2026-12 换掉的两个理由：
+ * 1. **外部 CLI 是隐式前提**——机器上没装 sqlite3（或 PATH 里没有）时，门禁报的是
+ *    spawnSync sqlite3 EPERM/ENOENT，看起来像环境坏了，实际是"这条门禁比别的门禁
+ *    多要一个二进制"；同仓的 blueprint-delete-check / blueprint-runtime-check
+ *    早就在用 node:sqlite，口径本就不统一。
+ * 2. 少一层 JSON 往返（CLI 输出字符串再 parse），空结果集不必再特判。
+ *
+ * **为什么要先复制到临时目录再查**：本门禁是**只读审计**，不该碰开发包的实时库。
+ * 直接打开会在库旁生成 / 改写 -wal、-shm 边车文件，还可能与正在运行的应用抢锁；
+ * 这些副作用对一个"体检"没有任何价值。复制一份到系统临时目录再查，既保持零副作用，
+ * 也让门禁能在应用正开着的时候安全运行。
+ * （同类口径：blueprint-runtime-check 也一直是对临时副本操作。）
+ */
+let snapshotPath = null;
+function snapshot(db) {
+  if (!snapshotPath) {
+    const dir = mkdtempSync(join(tmpdir(), "hp-layout-check-"));
+    snapshotPath = join(dir, "global.sqlite3");
+    copyFileSync(db, snapshotPath);
+  }
+  return snapshotPath;
+}
+
 function query(db, sql) {
-  const out = execFileSync("sqlite3", ["-json", db, sql], {
-    encoding: "utf8",
-    maxBuffer: 256e6,
-  }).trim();
-  // 空结果集时 sqlite3 -json 输出空字符串（不是 `[]`）。
-  return out ? JSON.parse(out) : [];
+  const conn = new DatabaseSync(snapshot(db), { readOnly: true });
+  try {
+    return conn.prepare(sql).all();
+  } finally {
+    conn.close();
+  }
 }
 
 /**

@@ -42,10 +42,15 @@
 # - **不跑 `check:doc-status` 之外什么都没有的"文档存在性"检查**：PASS 的判定
 #   属门禁自己，CI 不重复判断。
 # - **不跑"本地开发库体检"类门禁**（`check:layouts` / `check:blueprint-*`）：
-#   这些脚本里写死 `ROOT = "E:/Hamster Pouch"`，读的是开发机的 release 数据目录
-#   与真实 sqlite 夹具。它们审计的是**本机库状态**，不是仓库内容——在全新
-#   checkout 上必然失败（2026-10-25 首次真跑就红了这 7 项）。它们继续留在
-#   D120-R4 的本地钩子里跑，CI 不假装它们通过了。
+#   它们审计的是**本机已构建开发包里的那份数据**（`apps/desktop/src-tauri/
+#   target/release/data`），不是仓库内容。CI 是全新 checkout，没有这份数据，
+#   跑起来只会是空转。它们继续留在 D120-R4 的本地钩子里跑，CI 不假装它们通过了。
+#   **2026-12 口径修正**：以前这里写的是"脚本里写死 `ROOT = "E:/Hamster Pouch"`，
+#   全新 checkout 上必然失败"。那句话**已经失效**——7 个脚本都改成从自身位置推导
+#   ROOT（`HP_PROJECT_ROOT` 可覆盖）、默认库改成从目录结构发现，`layout-check` 还
+#   改成对临时副本只读查询（不再 spawn 外部 `sqlite3`）。于是"在别人机器上失败"
+#   的原因从"路径不存在"变成了"那份数据还不存在"，但**结论不变**：CI 仍不跑它们。
+#   这条注释改的是**理由**，不是策略——策略没变就不要让它挂着一句错的解释。
 
 name: CI
 
@@ -132,10 +137,9 @@ jobs:
         run: |
           set -uo pipefail
           # check:clippy → 单独作业（要全量编译，含 vcpkg）。
-          # check:layouts / check:blueprint-* → **本地开发库体检**：脚本里写死
-          #   `ROOT = "E:/Hamster Pouch"`，读的是开发机的 release 数据目录与
-          #   真实 sqlite 夹具。它们审计"我这台机器上的库"，不是仓库内容，
-          #   全新 checkout 上必然失败（2026-10-25 首次真跑：这 7 项同时红）。
+          # check:layouts / check:blueprint-* → **本地开发库体检**：读的是本机
+          #   已构建开发包里的那份数据，不是仓库内容；CI 没有这份数据，跑起来是空转。
+          #   （路径已不再写死——2026-12 起从脚本位置推导，详见上方「不做的事」第 4 条。）
           EXCLUDE="check:clippy check:layouts check:blueprint-runtime check:blueprint-delete check:blueprint-engine check:blueprint-geometry check:blueprint-slots check:blueprint-minimap"
           mapfile -t NAMES < <(EXCLUDE="$EXCLUDE" node -p '
             const exclude = new Set(process.env.EXCLUDE.split(/\s+/).filter(Boolean));

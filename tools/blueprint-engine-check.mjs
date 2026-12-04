@@ -12,9 +12,13 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const ROOT = "E:/Hamster Pouch";
+/** 仓库根：从脚本位置推（同 tools/build.mjs / version.mjs 的口径），HP_PROJECT_ROOT 可覆盖。 */
+const ROOT = process.env.HP_PROJECT_ROOT
+  ? resolve(process.env.HP_PROJECT_ROOT)
+  : resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const { BlueprintEngine } = await import(
   pathToFileURL(`${ROOT}/apps/desktop/src/app_ui/core/blueprintEngine.ts`).href

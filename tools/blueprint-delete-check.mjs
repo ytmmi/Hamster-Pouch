@@ -15,12 +15,36 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
-import { pathToFileURL } from "node:url";
+import { readdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const ROOT = "E:/Hamster Pouch";
-const defaultDb =
-  "E:/Hamster Pouch/apps/desktop/src-tauri/target/release/data/user/repos/00c37ce8-8464-4808-8c51-c9af38e86516.sqlite3";
-const dbPath = process.argv[2] ?? defaultDb;
+/** 仓库根：从脚本位置推，HP_PROJECT_ROOT 可覆盖。 */
+const ROOT = process.env.HP_PROJECT_ROOT
+  ? resolve(process.env.HP_PROJECT_ROOT)
+  : resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/**
+ * 缺省仓库库：开发包**已构建数据目录**里 repos/ 下的那个 .sqlite3。
+ *
+ * 2026-12 之前这里写死的是开发机上一个具体仓库文件的绝对路径
+ * （E:/Hamster Pouch/.../00c37ce8-...sqlite3）——那是"本机快照"，不是契约：
+ * 换台机器、重建一次仓库、跑一次 pnpm clean 都会让它指向不存在的文件，
+ * 而失败信息只会说"文件不存在"，看不出是路径写死。
+ * 现在改为**从结构推**：目录 + repos/ 下唯一的 .sqlite3。
+ * 显式传路径仍然优先（process.argv[2]）。
+ */
+function pickDevRepoDb() {
+  const dir = resolve(ROOT, "apps/desktop/src-tauri/target/release/data/user/repos");
+  try {
+    const found = readdirSync(dir).filter((f) => f.endsWith(".sqlite3"));
+    return found.length === 1 ? join(dir, found[0]) : null;
+  } catch {
+    return null;
+  }
+}
+
+const dbPath = process.argv[2] ?? pickDevRepoDb();
 
 const { softRemove, softRemoveMany } = await import(
   pathToFileURL(`${ROOT}/apps/desktop/src/app_ui/panels/blueprintDelete.ts`).href

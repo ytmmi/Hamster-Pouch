@@ -1,0 +1,108 @@
+{
+  "meta": {
+    "note": "门禁覆盖矩阵：仓库的每个顶层目录、门禁脚本依赖的文档、hooks 阶段、以及每条 check:* 的成本档位，都必须在这里登记。未登记 = check:gate-coverage 失败。新增顶层目录 / 门禁输入文档 / hook 时，先登记再提交。",
+    "tiers": {
+      "text": "纯 Node/TS 断言，不编译、不读本机数据库 —— 可在 pre-commit 全量跑（秒级）。",
+      "compile": "会调用 cargo（fmt / clippy / ts-rs 生成等），分钟级 —— 放 pre-push 或 CI 的专用作业。",
+      "local-data": "读**本机已构建的开发包数据**（apps/desktop/src-tauri/target/release/data）。路径已改为从脚本位置推导、库已改为临时副本只读（2026-12），因此在别的机器上不再是「路径不存在」、而是「那份数据还不存在」—— 仍只在开发机手动跑：CI 没有开发包数据，跑起来是无意义空转。"
+    }
+  },
+  "topLevelDirs": {
+    "apps": "产品源码：前端 app_ui / test_ui、宿主 src-tauri",
+    "crates": "Rust 领域 crate（hp-core / hp-repo / hp-global / hp-dict / hp-scanner / hp-media ...）",
+    "packages": "前端共享包：config / ui / shared-types",
+    "plugins": "插件：system（palette / python-core）与 examples",
+    "plugins-dist": "可安装扩展包的存放处（安装来源，不是装配来源，D36.8）",
+    "tools": "门禁脚本、数据管线（tagdict）、构建与打包脚本",
+    "docs": "规范 / 决策 / 架构 / 路线图 / 缺陷登记",
+    "external-cli": "随仓库分发的 FFmpeg 运行时子集",
+    "archive": "私人开发资料的本地存档备份（.gitignore 排除，不入库）",
+    "backups": "库存数据备份与修数据中间产物（.gitignore 排除，不入库）",
+    "参考": "设计参考素材（不参与构建）"
+  },
+  "gateInputs": [
+    "docs/spec/panel-standard.md",
+    "docs/spec/control-standard.md",
+    "docs/spec/settings-standard.md",
+    "docs/spec/blueprint-node-standard.md",
+    "docs/spec/commands-events.md",
+    "docs/spec/database-schema.md",
+    "docs/spec/module-boundaries.md",
+    "docs/spec/readme-standard.md",
+    "docs/spec/shared-types.md",
+    "docs/architecture/overview.md",
+    "docs/architecture/decision-checklist.md",
+    "docs/architecture/file-structure.md"
+  ],
+  "optionalDocs": [
+    "docs/architecture/implementation-status.md",
+    "docs/architecture/schema-drift.md",
+    "docs/architecture/command-event-drift.md",
+    "docs/issues/README.md"
+  ],
+  "hookPhases": [
+    "pre-commit",
+    "pre-push"
+  ],
+  "checkTiers": {
+    "text": [
+      "check:assets-rev",
+      "check:artifact-name",
+      "check:blueprint-connect",
+      "check:blueprint-fixture",
+      "check:blueprint-layout-sync",
+      "check:blueprint-nodes",
+      "check:blueprint-pair",
+      "check:book-structure",
+      "check:build-plan",
+      "check:bundled-runtime",
+      "check:commands",
+      "check:controls",
+      "check:core-structure",
+      "check:db-boundary",
+      "check:doc-facts",
+      "check:doc-status",
+      "check:encoding",
+      "check:event-names",
+      "check:file-structure",
+      "check:gate-coverage",
+      "check:gen-manifest",
+      "check:hidden-console",
+      "check:i18n-literals",
+      "check:line-count",
+      "check:manifest",
+      "check:media-structure",
+      "check:media-url",
+      "check:panel-facts",
+      "check:panels",
+      "check:player-shared",
+      "check:plugin-wire",
+      "check:render",
+      "check:render:visual",
+      "check:setting-facts",
+      "check:settings",
+      "check:settings-ui",
+      "check:status",
+      "check:stores",
+      "check:task-shell",
+      "check:tree-panels",
+      "check:update-ui",
+      "check:version"
+    ],
+    "compile": [
+      "check:clippy",
+      "check:control-facts",
+      "check:fmt",
+      "check:types"
+    ],
+    "local-data": [
+      "check:blueprint-delete",
+      "check:blueprint-engine",
+      "check:blueprint-geometry",
+      "check:blueprint-minimap",
+      "check:blueprint-runtime",
+      "check:blueprint-slots",
+      "check:layouts"
+    ]
+  }
+}
