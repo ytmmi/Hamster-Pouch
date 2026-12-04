@@ -235,22 +235,6 @@ export function mediaViewClass(view: MediaViewMode): string {
   return `mp-view-${view}`;
 }
 
-/**
- * 「按在别处 → 关掉右上角下拉」的判定：**按钮内**或**弹出层内**都不算"别处"。
- *
- * 两个入参由调用方按 DOM 归属判定（按钮用 `ref.contains`，弹出层用
- * `target.closest(".context-menu")`——`ContextMenu` 是 portal 到 `document.body` 的，
- * 弹出层的 DOM **不在按钮里**）。
- *
- * 为什么把它单独写成函数：这是**修过的缺陷**——只排除按钮时，按在选项上的 `mousedown`
- * 会先把下拉关掉并卸载弹出层，选项的 `click` 根本不会发生，表现为"下拉能开、选了什么
- * 都没反应"。把它收敛成一个可断言的纯函数，`pnpm check:panels` 就能守住
- * `(按钮外, 弹出层内) === 不关闭` 这条不变量，谁也不能"化简"回 `!inButton`。
- */
-export function shouldCloseDropdown(inButton: boolean, inPopup: boolean): boolean {
-  return !inButton && !inPopup;
-}
-
 /** 瀑布流列间距（px；与样式表 `.mp-masonry` / `.mp-masonry-col` 的 `gap` 一致）。 */
 export const MASONRY_GAP = 8;
 

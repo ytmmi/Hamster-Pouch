@@ -288,7 +288,12 @@ apps/desktop/src/app_ui/
                         #   ③ **已退役**（决策 12）：`parseReleasesJson` / `pickLatestRelease` /
                         #      `evaluateUpdate` / `checkForUpdate` / `RELEASES_API_URL`——自更新的判定权威
                         #      已收到 Rust（`updater::decide`），前端不得持有地址与哈希（决策 5）
-  menu/               # 顶部功能条、右键菜单
+  menu/               # 顶部功能条、右键菜单，以及**二级窗口的统一收起**
+                      #   dismissLayer.ts（纯判据：哪些节点算"窗口内"、什么算"点了别处"——
+                      #     8 组真值表被 check:panels 逐项断言，D257）
+                      #   useDismissableLayer.ts（唯一监听实现：mousedown 收起、Esc 收起（`dismissOnEscape`）、
+                      #     pointerup 清拖拽起点；
+                      #     所有右键菜单 / 菜单栏下拉 / 工具条弹层 / 帮助浮层 / 音量浮层都接它）
   shared/             # **AudioWaveform**（音频波形图：三处面板共用的一套显示 + 取图；
                       #   手势（2026-11-13 / D168）：`onSeek` 之外还收 `onTap`——`pointerup` 时位移
                       #   < `WAVE_DRAG_THRESHOLD_PX`（4px）算**点击**（媒体播放器用它暂停/继续），
@@ -590,11 +595,13 @@ apps/desktop/src/app_ui/
                             #   （`MEDIA_VIEW_MODES` 第四项 `name`），容器形态由 `mediaPreviewMode(view)` 派生
                             #   后缀筛选（D239）：候选与每项计数由 `extensionFacet` 从**当前来源/相册**的
                             #   条目算出（不写死清单），复选框在后缀名前，一个都不勾 = 显示全部；
-                            #   弹层复用 portal 的 `ContextMenu`，关闭判定与工具条下拉共用 `shouldCloseDropdown`
+                            #   弹层复用 portal 的 `ContextMenu`；收起与工具条下拉共用
+                            #   `menu/useDismissableLayer`（D257：判据只有一份）
     mediaPreviewActions.ts  # 文件操作动作（删除/重命名/复制路径/重新分析）
                             #   **两个面板共用**：媒体预览缺省按相册上下文分流（`albumScoped = true`），
                             #   图书预览传 `false`（文本类进不了相册成员列表，否则删除是静默空操作）
     mediaPreviewMenu.tsx    # 右键菜单（动作开关与渲染；**媒体预览与图书预览同一份实现**）
+                            #   收起走 `menu/useDismissableLayer`（D257：左键 / 右键点在别处都收）
     mediaPreviewSelection.ts # 选中集与 `selection_change` / `click` / `double_click` 上报
                             #   （令牌防过期 + 运行期 context）；三处 target 均带 `marks: file.marks`
                             #   （D137/D138：缺 marks 则经标记节点的链永不命中；零额外 IPC）

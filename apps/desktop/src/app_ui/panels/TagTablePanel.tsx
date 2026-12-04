@@ -28,6 +28,7 @@ import * as api from "../shared/api";
 import { errorTextOf } from "../shared/api/response";
 import { useApp } from "../core/AppContext";
 import { ContextMenu } from "../menu/ContextMenu";
+import { useDismissableLayer } from "../menu/useDismissableLayer";
 import type { TagTreeNode } from "../shared/types";
 
 /**
@@ -109,6 +110,17 @@ export function TagTablePanel(): JSX.Element {
   const [fileDropId, setFileDropId] = useState<string | null>(null);
   const draftRef = useRef<HTMLInputElement>(null);
   const committedRef = useRef(false);
+  /**
+   * 点菜单外任意处关闭右键菜单：交给 `menu/useDismissableLayer`（**唯一实现**）。
+   *
+   * 原先靠面板根的 `onClick={() => setMenu(null)}` 兜（只对"点在本面板里"生效）：
+   * 点在其它面板、状态栏或窗口背景上时菜单不会消失。现在按下即收、别处右键同样收，
+   * 且拖拽/滚轮手势不误收（用户 2026-12-04 口径："指针下一步操作不在此窗口上就消除"）。
+   *
+   * **不传 `ownRef`**：菜单之外的任何落点——包括本面板里的**另一样**——都算"点了别处"；
+   * 只有菜单自己的节点（`.context-menu`）与触发件是例外，前者由统一判据认，后者这里没有。
+   */
+  useDismissableLayer({ active: menu !== null, onDismiss: () => setMenu(null) });
 
   const load = useCallback(async () => {
     if (!app.repoId) {
@@ -402,7 +414,7 @@ export function TagTablePanel(): JSX.Element {
     });
 
   return (
-    <div className="panel tag-table" onClick={() => setMenu(null)}>
+    <div className="panel tag-table">
       {!app.repoId && (
         <span className="placeholder">{app.t("common.selectRepo")}</span>
       )}

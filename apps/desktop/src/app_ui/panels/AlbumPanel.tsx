@@ -16,6 +16,7 @@ import * as api from "../shared/api";
 import { errorTextOf } from "../shared/api/response";
 import { useApp } from "../core/AppContext";
 import { ContextMenu } from "../menu/ContextMenu";
+import { useDismissableLayer } from "../menu/useDismissableLayer";
 import { usePanelMarks } from "../core/panelMarksStore";
 import { MarkMenuTree, syncAlbumAutoMark } from "./markMenu";
 import { autoMarksOf, effectiveMarksFor } from "../shared/panelMarks";
@@ -135,15 +136,14 @@ export function AlbumPanel(): JSX.Element {
     void loadAlbums();
   }, [loadAlbums, app.refreshKey]);
 
-  // 点击菜单外任意处关闭右键菜单（菜单内部点击由 stopPropagation 阻止冒泡）
-  useEffect(() => {
-    if (!menu) {
-      return;
-    }
-    const close = () => setMenu(null);
-    document.addEventListener("click", close);
-    return () => document.removeEventListener("click", close);
-  }, [menu]);
+  /**
+   * 点菜单外任意处关闭右键菜单：交给 `menu/useDismissableLayer`（**唯一实现**）。
+   *
+   * 与旧写法的差别（用户 2026-12-04 口径"右键窗口出现后左键或右键其他地方都要消除"）：
+   * 按下即收（不等抬起）；在别处按下**右键**同样收（旧写法只监听 `click`，右键在多数
+   * 环境下不派发 `click`，于是旧菜单会一直留在原地）；拖拽/滚轮手势不误收。
+   */
+  useDismissableLayer({ active: menu !== null, onDismiss: () => setMenu(null) });
 
   const create = async () => {
     if (!app.repoId || !name.trim()) {

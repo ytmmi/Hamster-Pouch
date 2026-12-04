@@ -56,6 +56,7 @@ import {
 /** 配色沿用节点/边色板（纯数据模块，画布与小地图共用同一份）。 */
 import { edgeColor, nodeColor } from "./blueprintNodeColors";
 import { nodeTypeLabel } from "./blueprintLabels";
+import { useDismissableLayer } from "../menu/useDismissableLayer";
 
 export interface BlueprintHelpProps {
   /** 浮层是否展开。 */
@@ -127,19 +128,9 @@ export function BlueprintHelpView({
     e.stopPropagation();
   }, []);
 
-  // Esc 收起；点浮层外收起（`document` click，与画布其它浮层同一模式）。
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("click", onClose);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("click", onClose);
-    };
-  }, [open, onClose]);
+  // 点浮层外收起：交给 `menu/useDismissableLayer`（**唯一实现**）。
+  // 浮层自己的节点由 `stop` 挡住冒泡，统一判据再兜一层（按下即收，不等抬起）。
+  useDismissableLayer({ active: open, onDismiss: onClose });
 
   return (
     <>

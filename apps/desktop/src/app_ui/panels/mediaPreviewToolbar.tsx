@@ -24,13 +24,14 @@
  *
  * 弹层复用 `ContextMenu`（portal 到 `document.body`）：面板内自行绝对定位会被 dockview
  * 动画期的 `transform` 俘获、再被 `.dv-groupview { overflow: hidden }` 裁掉——本项目已登记过
- * 这个缺陷（`docs/issues/0013`），所以这里不引入第二种做法。关闭判定与工具条下拉共用
- * `shouldCloseDropdown`（按钮外 / 弹层外才算"别处"）。
+ * 这个缺陷（`docs/issues/0013`），所以这里不引入第二种做法。收起判定与工具条下拉共同
+ * 走 `menu/useDismissableLayer`（判据在 `menu/dismissLayer.ts`，全应用唯一一份）。
  */
 
 import { useEffect, useRef, useState, type JSX } from "react";
 
 import { ContextMenu } from "../menu/ContextMenu";
+import { useDismissableLayer } from "../menu/useDismissableLayer";
 import type { Translate, TranslationKey } from "../i18n";
 import { ToolbarDropdown, type DropdownOption } from "./mediaPreviewDropdown";
 import {
@@ -40,7 +41,6 @@ import {
   MEDIA_SORT_KEYS,
   MEDIA_VIEW_MODES,
   SORT_DIRECTIONS,
-  shouldCloseDropdown,
   type ExtensionFacet,
   type MediaSortKey,
   type MediaPreviewMode,
@@ -83,33 +83,18 @@ export function ExtensionFilterDropdown({
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
   const [query, setQuery] = useState("");
 
-  useEffect(() => {
-    if (!anchor) return;
-    /**
-     * 关闭条件：**在按钮与弹层之外**按下（与 `ToolbarDropdown` 同一份判定）。
-     *
-     * 弹层由 `ContextMenu` portal 到 `document.body`，DOM 上**不在按钮里**，所以两条排除
-     * 缺一不可——只排除按钮的话，按在选项上的 `mousedown` 会先关掉弹层并卸载它，
-     * 选项的 `click` 根本不会发生（"能开、点了没反应"）。
-     */
-    const onDown = (e: MouseEvent) => {
-      const target = e.target;
-      const inButton = target instanceof Node && Boolean(btnRef.current?.contains(target));
-      const inPopup = target instanceof Element && Boolean(target.closest(".context-menu"));
-      if (!shouldCloseDropdown(inButton, inPopup)) return;
-      setAnchor(null);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setAnchor(null);
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [anchor]);
-
+  /**
+   * 收起条件交给 `menu/useDismissableLayer`（**唯一实现**，与 `ToolbarDropdown` 同一份判据）。
+   *
+   * 弹层由 `ContextMenu` portal 到 `document.body`，DOM 上**不在按钮里**，所以"点在弹层内
+   * 不收"必须按二级窗口根节点判——只排除按钮的话，按在选项上的 `mousedown` 会先关掉弹层
+   * 并卸载它，选项的 `click` 根本不会发生（缺陷 0015："能开、点了没反应"）。
+   */
+  useDismissableLayer({
+    active: anchor !== null,
+    triggerRef: btnRef,
+    onDismiss: () => setAnchor(null),
+  });
   // 关掉弹层即清空搜索词：下次打开从完整清单开始（残留的过滤词会让人以为后缀丢了）。
   useEffect(() => {
     if (!anchor) setQuery("");

@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState, type JSX } from "react";
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 
 import { ContextMenu } from "../menu/ContextMenu";
+import { useDismissableLayer } from "../menu/useDismissableLayer";
 import type { Translate } from "../i18n";
 import type { FileItem } from "../shared/types";
 import type { MediaFileActions } from "./mediaPreviewActions";
@@ -38,7 +39,7 @@ export interface MediaContextMenuState {
   close: () => void;
 }
 
-/** 右键菜单开关：点击外部或按 Esc 关闭（镜像 AlbumPanel / SourcePanel 模式）。 */
+/** 右键菜单开关：点外部（统一实现）或按 Esc 关闭。 */
 export function useMediaContextMenu(): MediaContextMenuState {
   const [target, setTarget] = useState<MediaContextMenuTarget | null>(null);
 
@@ -49,18 +50,15 @@ export function useMediaContextMenu(): MediaContextMenuState {
 
   const close = useCallback(() => setTarget(null), []);
 
-  useEffect(() => {
-    if (!target) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    document.addEventListener("click", close);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("click", close);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [target, close]);
+  /**
+   * 点外面收起：交给 `menu/useDismissableLayer`（**唯一实现**）。
+   *
+   * 旧写法只监听 `click`：在别处按下**右键**不会派发 `click`（Windows 上浏览器只在左键
+   * 松开、或"同一条目上重复右键"时派发），于是右键另一张缩略图时旧菜单不消失、
+   * 新菜单再叠上来。统一实现按 `mousedown` 判（用户 2026-12-04 口径："右键窗口出现后，
+   * 左键或右键其他地方都要消除"）。
+   */
+  useDismissableLayer({ active: target !== null, onDismiss: close });
 
   return { target, open, close };
 }

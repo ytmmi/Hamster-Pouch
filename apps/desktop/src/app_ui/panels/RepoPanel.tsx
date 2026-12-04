@@ -14,6 +14,7 @@ import * as api from "../shared/api";
 import { errorTextOf } from "../shared/api/response";
 import { useApp } from "../core/AppContext";
 import { ContextMenu } from "../menu/ContextMenu";
+import { useDismissableLayer } from "../menu/useDismissableLayer";
 import { repoNameLabel } from "./repoDisplay";
 import type { RepoListItem } from "../shared/types";
 
@@ -28,6 +29,14 @@ export function RepoPanel(): JSX.Element {
     null,
   );
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
+  /**
+   * 点菜单外任意处关闭右键菜单：交给 `menu/useDismissableLayer`（**唯一实现**）。
+   *
+   * 原先靠面板根的 `onClick` 兜，点在别处（其它面板 / 状态栏 / 窗口背景）时菜单不消失；
+   * 现在按下即收、别处右键同样收。**不传 `ownRef`**：菜单之外的一切落点（含本面板里的
+   * 另一行仓库）都算"点了别处"（用户 2026-12-04 口径）。
+   */
+  useDismissableLayer({ active: menu !== null, onDismiss: () => setMenu(null) });
 
   const load = useCallback(async () => {
     try {
@@ -115,7 +124,7 @@ export function RepoPanel(): JSX.Element {
   };
 
   return (
-    <div className="panel repo-panel" onClick={() => setMenu(null)}>
+    <div className="panel repo-panel">
       {/* 创建仓库（点击 → 子菜单） */}
       <button className="menu-item has-sub" onClick={() => setOpenCreate((v) => !v)}>
         {t("repo.create")} <span className="sub-arrow">{openCreate ? "▾" : "▸"}</span>

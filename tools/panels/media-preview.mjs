@@ -1308,28 +1308,20 @@ check(
     !/onDoubleClick=\{\(\) =>/.test(renderCellSrc),
 );
 check(
-  "两个下拉复用 portal 的 `ContextMenu`，且「点外部关闭」**同时排除按钮与弹出层**",  // 弹出层由 `ContextMenu` portal 到 `document.body`：它的 DOM **不在按钮里**，
+  "两个下拉复用 portal 的 `ContextMenu`，收起统一走 `menu/useDismissableLayer`（D257）",  // 弹出层由 `ContextMenu` portal 到 `document.body`：它的 DOM **不在按钮里**，
   // 只排除按钮的话，按在选项上的 mousedown 会先关掉下拉、卸载弹出层，
-  // 选项的 click 永远不会发生（"下拉能开、选什么都没反应"）。
+  // 选项的 click 永远不会发生（"下拉能开、选什么都没反应"，缺陷 0015）。
+  // 该排除集 2026-12-04 起收进唯一实现：判据在 `menu/dismissLayer.ts`，行为由
+  // `tools/panels/secondary-window.mjs` 逐条断言。
   /<ContextMenu x=\{anchor\.x\} y=\{anchor\.y\}>/.test(mediaDropdownSrc) &&
-    /btnRef\.current\?\.contains\(target\)/.test(mediaDropdownSrc) &&
-    /target\.closest\("\.context-menu"\)/.test(mediaDropdownSrc) &&
-    // 判定收在纯函数里（下面按行为断言），组件不得再手写一份 if。
-    /shouldCloseDropdown\(inButton, inPopup\)/.test(mediaDropdownSrc) &&
+    /import \{ useDismissableLayer \} from "\.\.\/menu\/useDismissableLayer";/.test(mediaDropdownSrc) &&
+    /useDismissableLayer\(\{[\s\S]{0,120}?triggerRef: btnRef[\s\S]{0,120}?onDismiss: \(\) => setAnchor\(null\)/.test(
+      mediaDropdownSrc,
+    ) &&
     // 类名两侧必须对得上：弹出层的容器类由 `ContextMenu` 定义。
     /className="context-menu"/.test(contextMenuForDropdownSrc) &&
-    // 顺序：先判"是不是外部"，再关；反过来等于没排除。
-    /if \(!shouldCloseDropdown\(inButton, inPopup\)\) return;[\s\S]{0,80}?setAnchor\(null\);/.test(
-      mediaDropdownSrc,
-    ),
-);
-check(
-  "「点外部关闭」的不变量：按在**弹出层内**不关闭（谁也不能化简回 `!inButton`）",
-  mediaView.shouldCloseDropdown(false, false) === true &&
-    mediaView.shouldCloseDropdown(true, false) === false &&
-    mediaView.shouldCloseDropdown(false, true) === false &&
-    mediaView.shouldCloseDropdown(true, true) === false,
-  `(按钮内,弹出层内)=(${mediaView.shouldCloseDropdown(true, false)},${mediaView.shouldCloseDropdown(false, true)})`,
+    // 各面板不得再自写一份"点外部"判定。
+    !/shouldCloseDropdown/.test(mediaDropdownSrc),
 );
 check(
   "media 面板拿到 dockview 面板 API（第 4 条触发源「面板激活」才可达）",

@@ -23,6 +23,7 @@ import {
 import { LANGUAGES, type Language } from "../i18n";
 import { useAllPanelDefs, panelTitle } from "../core/panelRegistry";
 import { ContextMenu } from "./ContextMenu";
+import { useDismissableLayer } from "../menu/useDismissableLayer";
 import { normalizeLayoutJson } from "../shared/panelLayout";
 import { PANEL_MIN_SIZE } from "@hamster-pouch/config";
 
@@ -135,16 +136,25 @@ export function MenuBar({
   const [repoBinding, setRepoBinding] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(null);
-        setSubmenu(null);
-      }
-    };
-    document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
-  }, []);
+  /**
+   * 二级窗口的收起交给 `menu/useDismissableLayer`（**唯一实现**）。
+   *
+   * 旧写法就地对 `document` 做 `rootRef.contains` 判定：受它管的只有菜单栏自己
+   * （`menu-pop` 挂在原位、没有 portal），于是**任何**在别处的按下都会连子菜单一起收掉
+   * ——包括点开另一个菜单按钮、以及点开/关掉别处右键菜单的那一次按下。口子就在这里。
+   *
+   * 现在按统一判据收（用户 2026-12-04 口径「指针下一步操作不在此窗口上，二级窗口就消除」）：
+   * 落在菜单栏里不收（点别的按钮是"换一个菜单"，由按钮自己切换）；落在**任何**二级窗口
+   * 里也不收（那是在操作另一个浮层）；其余按下——左键或右键、别的面板——一律收起。
+   */
+  useDismissableLayer({
+    active: open !== null,
+    ownRef: rootRef,
+    onDismiss: () => {
+      setOpen(null);
+      setSubmenu(null);
+    },
+  });
 
   // 读取应用级预设名（最新在前）+ 默认指针 + 当前仓库覆盖（RFC 0011）。
   const loadLayoutNames = useCallback(async () => {

@@ -3,17 +3,20 @@
  *
  * 从 `MediaPreviewPanel.tsx` 拆出来的（单文件 1200 行硬上限，`pnpm check:line-count`）。
  *
+ * 收起由 `menu/useDismissableLayer` 统一负责（用户 2026-12-04 口径「指针下一步操作不在此
+ * 窗口上，二级窗口就消除」），本文件不再自挂 `document` 监听。
+ *
  * 弹出层复用 `ContextMenu`（**portal 到 `document.body`**）：面板内自行绝对定位会被
  * dockview 动画期的 `transform` 俘获、再被 `.dv-groupview { overflow: hidden }` 裁掉
  * ——这是本项目已经踩过并登记过的缺陷（见 `ContextMenu.tsx` 头部注释与
  * `tools/check-panels.mjs` 的守护断言），所以这里不再引入第二种做法。
  */
 
-import { useEffect, useRef, useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 
 import { ContextMenu } from "../menu/ContextMenu";
+import { useDismissableLayer } from "../menu/useDismissableLayer";
 import type { Translate, TranslationKey } from "../i18n";
-import { shouldCloseDropdown } from "./mediaPreviewView";
 
 /**
  * 下拉里的一项。
@@ -51,38 +54,22 @@ export function ToolbarDropdown({
   const btnRef = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
 
-  useEffect(() => {
-    if (!anchor) return;
-    /**
-     * 关闭条件：**在按钮与弹出层之外**按下。
-     *
-     * 两条排除缺一不可（这是修过的缺陷，别再退回去）：
-     *
-     * 1. **按钮自身**：打开它的那一次 `click` 之前已经发过 `mousedown`，若那时监听器
-     *    已在（React 对离散事件会同步冲刷副作用），菜单会被自己关掉。
-     * 2. **弹出层**：它由 `ContextMenu` **portal 到 `document.body`**，DOM 上**不在按钮里**。
-     *    只排除按钮的话，按在选项上的 `mousedown` 会先把下拉关掉并卸载弹出层，
-     *    选项的 `click` 根本不会发生 —— 表现为"下拉能开、选了什么都没反应"。
-     *    用 `click` 代替 `mousedown` 也不可靠：`click` 在选项的 `onClick` **之后**才冒到
-     *    document，顺序同样是错的。
-     */
-    const onDown = (e: MouseEvent) => {
-      const target = e.target;
-      const inButton = target instanceof Node && Boolean(btnRef.current?.contains(target));
-      const inPopup = target instanceof Element && Boolean(target.closest(".context-menu"));
-      if (!shouldCloseDropdown(inButton, inPopup)) return;
-      setAnchor(null);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setAnchor(null);
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [anchor]);
+  /**
+   * 收起条件交给 `menu/useDismissableLayer`（**唯一实现**，判据在 `menu/dismissLayer.ts`）：
+   *
+   * - 点在**本下拉的弹出层**里不收——它是 `ContextMenu` portal 到 `document.body` 的，
+   *   DOM 上**不在按钮里**；只排除按钮的话，按在选项上的那次按下会先把下拉关掉并卸载弹出层，
+   *   选项的 `click` 根本不会发生（缺陷 0015："下拉能开、选了什么都没反应"）；
+   * - 点在**按钮**里也不在这里收——再点一次是"开合"，由按钮自己的 `onClick` 负责；
+   * - 其余任何地方按下（左键或右键、别的面板、别的二级窗口之外）都收起。
+   */
+  useDismissableLayer({
+    active: anchor !== null,
+    triggerRef: btnRef,
+    // Esc 也由它管——这里曾是"三行 Esc 监听"，重构时被删掉、真机走查才发现
+    // 「视图」下拉按 Esc 没反应；收进唯一实现后不会再各写一份。
+    onDismiss: () => setAnchor(null),
+  });
 
   return (
     <>

@@ -38,6 +38,7 @@ import type { BlueprintLayer } from "@hamster-pouch/config";
 
 import type { Translate } from "../i18n";
 import { ContextMenu } from "../menu/ContextMenu";
+import { useDismissableLayer } from "../menu/useDismissableLayer";
 import {
   DEFAULT_INTERFACE_PAGE_COLOR,
   INTERFACE_PAGE_COLORS,
@@ -172,13 +173,19 @@ export function InterfacePageBar({
     if (!menu && !hoveringRef.current && draggingRef.current === null) scheduleClose();
   }, [menu, scheduleClose]);
 
-  // 点击其它地方关菜单（ContextMenu 自己不监听外部点击）。
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
-    document.addEventListener("click", close);
-    return () => document.removeEventListener("click", close);
-  }, [menu]);
+  /**
+   * 点其它地方关菜单：交给 `menu/useDismissableLayer`（**唯一实现**）。
+   *
+   * 这里原先是就地挂的 `click` 监听。换成统一实现之后：按下即收（`click` 要等抬起，
+   * 期间界面没有任何反应）、在别处按下右键同样收起、并且与原菜单之间不是"点外即关"的
+   * 脆弱约定——菜单自己的节点由 `ContextMenu` 的 `stopPropagation` 与统一判据一起兜住。
+   */
+  // Esc 有**两级**语义（先关菜单、再收起标签条浮层），因此 Esc 由下面那段自己管。
+  useDismissableLayer({
+    active: menu !== null,
+    dismissOnEscape: false,
+    onDismiss: () => setMenu(null),
+  });
 
   // Esc：先关菜单；没有菜单时收起浮层（两级"退出"，符合浮层交互直觉）。
   useEffect(() => {
@@ -671,6 +678,7 @@ export function InterfacePageBar({
             </>
           ) : null}
           {/* 「删除界面」= 删蓝图的一层（D124-R5）。只剩一层时置灰而不是隐藏：
+              用户能看到
               用户能看到"有删除语义、但这次不行"，比菜单里莫名其妙少一项更好理解。 */}
           <div className="menu-sep" />
           <button

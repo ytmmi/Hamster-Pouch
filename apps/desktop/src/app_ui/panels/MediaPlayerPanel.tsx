@@ -62,6 +62,7 @@ import { resolveSourceUrl } from "../shared/mediaUrl";
 import { VolumeIcon } from "./shared/icons";
 import { formatClock, formatMs } from "./shared/time";
 import { clampVolume } from "./shared/volume";
+import { useDismissableLayer } from "../menu/useDismissableLayer";
 import { usePanelActivity } from "../shared/panelActivity";
 import { usePanelFocusOnActivate } from "../shared/panelFocus";
 import { usePanelSettingValue } from "../shared/settingValue";
@@ -431,30 +432,19 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     video.muted = volume === 0;
   }, [volume, videoUrl]);
 
-  // 音量浮层收起：点别处、按 Esc。判据是**整块容器**（按钮 + 浮层）——只排除按钮会
-  // 让"按住滑块拖动"的第一次 mousedown 就把浮层收掉（媒体预览下拉踩过的同款坑）。
-  useEffect(() => {
-    if (!volumeOpen) {
-      return;
-    }
-    const onPointerDown = (event: MouseEvent) => {
-      const box = volumeBoxRef.current;
-      if (box && !box.contains(event.target as Node)) {
-        setVolumeOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setVolumeOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [volumeOpen]);
+  /**
+   * 音量浮层收起：点别处交给 `menu/useDismissableLayer`（**唯一实现**），Esc 另挂。
+   *
+   * 判据是**整块容器**（按钮 + 浮层，`volumeBoxRef`）——只排除按钮会让"按住滑块拖动"的
+   * 第一次按下就把浮层收掉（媒体预览下拉踩过的同款坑）。旧写法自己挂了一对
+   * `document` 监听，是全市"点外部关闭"里唯一一处不认二级窗口的；换成统一实现后，
+   * 在另一个二级窗口里按下也不会误收（用户 2026-12-04 口径）。
+   */
+  useDismissableLayer({
+    active: volumeOpen,
+    ownRef: volumeBoxRef,
+    onDismiss: () => setVolumeOpen(false),
+  });
 
   /**
    * 音量写回（松手 / 键盘调整后）。与书阅读器 `useReaderSettings` 同款：

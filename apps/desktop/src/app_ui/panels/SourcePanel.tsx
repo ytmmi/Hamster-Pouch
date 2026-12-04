@@ -12,6 +12,7 @@ import { errorTextOf } from "../shared/api/response";
 import { useApp } from "../core/AppContext";
 import { getTask, setTask, useTask } from "../core/taskStore";
 import { ContextMenu } from "../menu/ContextMenu";
+import { useDismissableLayer } from "../menu/useDismissableLayer";
 import { SwitchToggle } from "../shared/SwitchToggle";
 import { usePanelMarks } from "../core/panelMarksStore";
 import { MarkMenuTree } from "./markMenu";
@@ -150,15 +151,13 @@ export function SourcePanel(): JSX.Element {
   const markTargetKey = (sourceId: string, relativePath: string | null): string =>
     relativePath === null ? `src:${sourceId}` : `dir:${sourceId}/${relativePath}`;
 
-  // 点击任意处关闭右键菜单
-  useEffect(() => {
-    if (!menu) {
-      return;
-    }
-    const close = () => setMenu(null);
-    document.addEventListener("click", close);
-    return () => document.removeEventListener("click", close);
-  }, [menu]);
+  /**
+   * 点任意处关闭右键菜单：交给 `menu/useDismissableLayer`（**唯一实现**）。
+   *
+   * 按下即收、在别处按下右键同样收、拖拽/滚轮手势不误收——与相册面板同一份判据，
+   * 两个面板不会再各漂各的（用户 2026-12-04 口径）。
+   */
+  useDismissableLayer({ active: menu !== null, onDismiss: () => setMenu(null) });
 
   // 扫描事件订阅已上移到应用层（core/AppUiApp → core/ScanOverlay）：
   // 进度浮窗与"完成即刷新"不再依赖本面板是否挂载。
