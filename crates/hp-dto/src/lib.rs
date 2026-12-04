@@ -778,3 +778,38 @@ pub struct FileBackfillCompletedPayload {
     /// 「读头失败若干行」不算错误，它是常态的一部分。
     pub error: Option<String>,
 }
+
+/// 启动期数据检查的结果（D256）：`data.check` 载荷。
+///
+/// **为什么要有这条事件**：检查发生在 `repo.open` 里，而 `repo.open` 的返回值
+/// （`RepoSummary`）是"这个仓库是谁"的应答，不是"我顺手修了什么"的报告。把归一 / 清理的
+/// 结果塞进 `RepoSummary` 会让每个调用方都得看一眼不关心的字段；用一条事件，
+/// 前端只在"真的改写过东西"时给一行状态栏文案（`changed == 0` 时连文案都不发，
+/// 免得每次开仓都弹一句"什么都没做"）。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DataCheckPayload {
+    pub repo_id: String,
+    /// 覆盖到的数据格式版本（`hp_scanner::DATA_FORMAT_VERSION`）。
+    pub format_version: i64,
+    /// 本轮是否真的跑了一遍格式归一（`false` = 版本戳已是最新，整段跳过）。
+    pub format_normalized: bool,
+    /// 改写的时间戳行数（旧口径 RFC 3339 → epoch 纳秒）。
+    pub mtimes: u64,
+    /// 丢弃的旧调色板缓存行数。
+    pub palettes: u64,
+    /// 从废弃 `files.subtype` 折算出的标记行数。
+    pub subtype_marks: u64,
+    /// 清空的废弃 `files.subtype` 列数。
+    pub subtype_cleared: u64,
+    /// 归域的 `thumb_status` 行数。
+    pub thumb_status: u64,
+    /// 首次发现磁盘上没有、只置缺失位的行数（与 D233 的第一步同形）。
+    pub missing_marked: u64,
+    /// 真删掉的索引行数（此前已确认缺失、这回仍然不在）。
+    pub removed: u64,
+    /// 因为源目录不存在而整源跳过的源数（移动硬盘没插 / 网络盘没连）。
+    pub sources_skipped: u64,
+    /// 整体失败的原因（库打不开）；空 = 两根线都跑到了。
+    pub error: Option<String>,
+}

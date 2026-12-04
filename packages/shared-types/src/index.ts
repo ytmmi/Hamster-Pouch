@@ -52,3 +52,4 @@ export type { FileBackfillCompletedPayload } from "./FileBackfillCompletedPayloa
 export type { FileBackfillProgressPayload } from "./FileBackfillProgressPayload";
 export type { FileCreatedPayload } from "./FileCreatedPayload";
 export type { FileChangedPayload } from "./FileChangedPayload";
+export type { DataCheckPayload } from "./DataCheckPayload";

@@ -1,5 +1,6 @@
 //! hp-scanner：媒体源扫描、变更检测、索引任务；媒体类型判定（扩展名优先 + 内容兜底）。
 
+pub mod data_check;
 mod derivatives;
 mod media_type;
 mod scan_compute;
@@ -8,6 +9,10 @@ mod scan_task;
 mod scanner;
 mod watcher;
 
+pub use data_check::{
+    DATA_FORMAT_VERSION, DataFormatReport, MissingSweepReport, StartupCheckReport,
+    normalize_data_format, run_startup_check, sweep_missing_index_rows,
+};
 pub use derivatives::{DerivativePurge, purge_excluded_derivatives};
 pub use media_type::{default_file_marks, detect_media_type};
 pub use scan_compute::{

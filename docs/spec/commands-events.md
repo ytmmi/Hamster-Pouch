@@ -80,7 +80,7 @@ interface HpError {
 | 命令 | 用途 | 请求 | 响应 | 迁移状态 | 备注 |
 | --- | --- | --- | --- | --- | --- |
 | `repo.create` | 创建仓库 | `{ name, dbPath? }` | `{ ok, data: { repoId } }` | **已包装** | **D76 批次 `repo/layout`（最后一批，2026-09）已迁移**。线上 `data` 是 `{id,name,schema_version}`；空名 → `validation`；路径非合法 UTF-8 也报 `validation`（原先 `.expect("路径非 UTF-8")` 会 panic，已改） |
-| `repo.open` | 打开仓库 | `{ repoId }` | `{ ok, data: { repoId, name, schemaVersion } }` | **已包装** | 线上 `data` 是 `{id,name,schema_version}`；仓库不存在 → `not_found` |
+| `repo.open` | 打开仓库 | `{ repoId }` | `{ ok, data: { repoId, name, schemaVersion } }` | **已包装** | 线上 `data` 是 `{id,name,schema_version}`；仓库不存在 → `not_found`。**D256**：打开成功后**同步执行一次启动期数据检查**（格式归一 + 完整性清理，结果见事件 `data.check`），失败只记日志、**不阻断开仓** |
 | `repo.close` | 关闭仓库 | `{ repoId }` | `{ ok, data: { ok: true } }` | **已包装** | 线上 `data` 是 `()`（序列化为 `null`） |
 | `repo.list` | 列出已注册仓库 | `{}` | `{ ok, data: { items } }` | **已包装** | 线上 `data` 是裸 `RepoListItem[]` |
 | `repo.backup` | 备份仓库库 | `{ repoId, destPath }` | `{ ok, data: { backupId } }` | **已包装** | 线上 `data` 是裸字符串；空目标路径 → `validation`；建目录/复制失败 → `io`；**前端封装本批一并补上**（此前只有代码没有封装） |
@@ -668,6 +668,7 @@ manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
 | `update.progress` | `{ received, total, phase }`（**RFC 0012 决策 10**：`phase` ∈ `downloading` / `verifying`；**≤ 4 次/秒**节流，收尾帧一律放行否则进度条会停在最后一个节流点。`total` 取 manifest 的 `size`，拿不到时为 0 = 未知） |
 | `file.backfill.progress` | `{ taskId, processed, total }`（**2026-11-11 新增**（0043 阶段 2）：`total` 是本轮开始时待回填的行数、**整轮不变**；`processed` 含失败行。250 ms 节流 + 首帧与收尾帧一律放行。`total === 0` 时后端**一帧都不发**——没有待补的行就不该闪浮窗。发射点 `apps/desktop/src-tauri/src/commands/file.rs`，前端监听 `core/taskStore.ts`） |
 | `file.backfill.completed` | `{ taskId, filled, failed, cancelled, error }`（**2026-11-11 新增**：`filled` 是**真的写进库**的行数（扫描抢先写入的不计），`failed` 是读头失败的行数——这些行保持 `NULL`，下次开仓再试；`error` 只在整轮中止（库打不开 / 线程 panic）时非空，**「失败若干行」不算错误**；**2026-11-15 追记（D223）**：父目录在、文件不在的行不再计入 `failed`，而是记 `missing_status = 1` 并退出待回填队列——否则每开一次仓库都要重试一批永远读不到的行） |
+| `data.check` | `{ repoId, formatVersion, formatNormalized, mtimes, palettes, subtypeMarks, subtypeCleared, thumbStatus, missingMarked, removed, sourcesSkipped, error }`（**2026-12-04 新增（D256）**：`repo.open` 之后的启动期数据检查结果。**只在真的改写过东西（或检查失败）时发**——一行没改就一条都不发，否则每次开仓都弹一句「什么都没做」。`formatNormalized` 为假 = 格式版本戳已是最新、整段跳过；`sourcesSkipped` 是被跳过的**离线源**数（移动硬盘没插 / 网络盘没连），它们一行都没被动过。发射点 `apps/desktop/src-tauri/src/commands/repo.rs` 的 `report_startup_check`；前端监听 `core/taskStore.ts`，只出状态栏一行文案、**不弹浮窗**——它不是用户发起的任务） |
 | `file.missing` | `{ repoId, fileId }`（**2026-11-10 已接线**：磁盘上文件消失且索引里 `missing_status = 0` 时发，并发完即把 `missing_status` 置 1；已标记过的不重复发） |
 | `file.restored` | `{ repoId, fileId }`（**2026-11-10 已接线**：索引里 `missing_status != 0`、磁盘上文件又出现时发，并把标记清回 0） |
 | `album.sync.progress` | `{ taskId, albumId, added, removed, pinned }` |

@@ -10,6 +10,10 @@ hp-repo = { path = "../hp-repo" }
 # 排除判定的纯函数（D187）
 hp-pathrule = { path = "../hp-pathrule" }
 hp-media = { path = "../hp-media" }
+# 启动检查要**读**已经写进库里的 JSON（`color_refs.color_json` 的 `version` 字段）：
+# 这是只读解析，不产出任何 JSON。原先是 dev-dependency（测试解析同一份形状），
+# D256 起生产代码也要用，故提到正常依赖。
+serde_json = "1"
 walkdir = "2"
 notify = "8"
 time = { version = "0.3", features = ["formatting"] }
@@ -19,5 +23,3 @@ image = "0.25"
 
 [dev-dependencies]
 tempfile = "3"
-# 测试要解析 `color_refs.color_json`（形状是跨端契约：`version` / `colors` / `locked`）。
-serde_json = "1"

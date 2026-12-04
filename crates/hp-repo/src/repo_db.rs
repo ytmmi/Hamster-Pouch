@@ -54,6 +54,13 @@ fn verify_checkpoint_key(source_id: &str) -> String {
     format!("{VERIFY_CHECKPOINT_KEY_PREFIX}{source_id}")
 }
 
+/// `repo_meta` 里「本库索引行的数据格式版本」的键名（D256）。
+///
+/// 与 `derivation_version` 的区别是**作用域**：派生版本按**源**记（源 A 重算过
+/// 不代表源 B 的磁盘产物出自当前参数），而数据格式是**整库**属性——一次归一
+/// 会把全库的行一起改写，没有"这个源是新格式、那个源是旧格式"这种中间态。
+const DATA_FORMAT_VERSION_KEY: &str = "data_format_version";
+
 /// 仓库库句柄。
 pub struct RepoDb {
     conn: hp_db::Db,
@@ -204,6 +211,21 @@ impl RepoDb {
     /// 记录某个源的派生数据参数版本（由扫描在**确认每一行都重算过**之后写入）。
     pub fn set_derivation_version(&mut self, source_id: &str, version: i64) -> HpResult<()> {
         self.set_meta(&derivation_version_key(source_id), &version.to_string())
+    }
+
+    /// 读本库索引行的**数据格式版本**；没有记录返回 `None`（老库、新库都一样）。
+    ///
+    /// 由启动检查（`hp_scanner::check::format`）在**归一之后**盖章。没有这一行就意味着
+    /// "不知道这些行是什么形状"，下一轮启动会从头收敛一次——代价是几秒，
+    /// 比"假定它是新格式"安全得多。
+    pub fn data_format_version(&self) -> HpResult<Option<i64>> {
+        let raw = self.meta(DATA_FORMAT_VERSION_KEY)?;
+        Ok(raw.and_then(|value| value.trim().parse::<i64>().ok()))
+    }
+
+    /// 记录本库索引行的数据格式版本（启动检查在归一完成后调用）。
+    pub fn set_data_format_version(&mut self, version: i64) -> HpResult<()> {
+        self.set_meta(DATA_FORMAT_VERSION_KEY, &version.to_string())
     }
 
     /// 读某个源**上一次成功完成全量校验**的时刻（epoch 毫秒）；没有记录返回 `None`。

@@ -16,6 +16,9 @@
  *
  * **2026-11-11 追加 `file.backfill.*`**（0043 阶段 2）：图片尺寸回填的进度与收尾。
  *
+ * **2026-12-04 追加 `data.check`**（D256）：启动期数据检查（格式归一 + 完整性清理）
+ * 的结果。只在"真的改写过东西"时发——每次开仓都弹一句"什么都没做"是噪声。
+ *
  * **2026-11-11 追加 `file.created`**（第 37 轮裁决 4）：它带 `{ repoId, sourceId, relativePath }`，
  * 没有 `fileId`——文件还没进索引，索引行由随后的自动增量扫描建立。
  */
@@ -26,6 +29,7 @@ export type {
   AlbumSyncProgressPayload,
   BlueprintChangedPayload,
   ColorExtractedPayload,
+  DataCheckPayload,
   FileBackfillCompletedPayload,
   FileBackfillProgressPayload,
   FileChangedPayload,

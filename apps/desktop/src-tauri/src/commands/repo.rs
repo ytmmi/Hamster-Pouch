@@ -326,6 +326,21 @@ pub(crate) fn repo_open(
             },
         )?;
 
+        // **启动期数据检查（D256）**：数据格式归一 + 数据完整性清理。
+        //
+        // 放在这里（而不是扫描里）是因为它要覆盖"用户根本没扫描过"的那段时间：
+        // 应用关着的时候文件被删掉、或从旧备份/旧版本恢复了一个库，开仓就是唯一
+        // 会跑到的地方。顺序也刻意——监听与兜底调度都**在它之后**起来，
+        // 否则删行与后台扫描可能在同一批行上打架。
+        //
+        // **失败不阻断开仓**：这是卫生工作，不是开仓的前置条件。
+        let check = hp_scanner::run_startup_check(
+            &repo_id,
+            Path::new(&row.repo_db_path),
+            Some(state.thumb_cache.as_ref()),
+        );
+        report_startup_check(&app, &repo_id, &check);
+
         // 实时监听（D9）：仓库一打开就把"已挂载源 → 文件变更事件"的线接上。
         crate::source_watch::service().sync(&app, Path::new(&row.repo_db_path), &repo_id);
         // 定期全量校验兜底（D9 的另一半）：实时监听漏掉的变化（进程没开的时段、
@@ -348,6 +363,60 @@ pub(crate) fn repo_open(
         })
     })();
     api_from_hp(outcome)
+}
+
+/// 把启动检查的结果写进诊断日志，并在**真的改写过东西**时给前端发一条 `data.check`。
+///
+/// 静默口径（与 `source_watch` 的 `file.*` 同一条理由）：`changed == 0` 且没有错误时
+/// **一条事件都不发**——每次开仓都弹一句"检查完成，什么都没做"只会变成噪声，
+/// 而噪声最后一定会被用户要求去掉。诊断日志里始终留一行，便于事后定位。
+fn report_startup_check(
+    app: &tauri::AppHandle,
+    repo_id: &str,
+    check: &hp_scanner::StartupCheckReport,
+) {
+    let errors = check.errors();
+    let changed = check.changed_rows();
+    diag_log(&format!(
+        "[data-check] repo={repo_id} format=v{} normalized={} 改行 {} (mtime {} / 调色板 {} / 标记 {} / 清列 {} / 缩略图状态 {}) 完整性: 置位 {} / 删除 {} / 跳过源 {} / 缓存 {} | 错误 {}",
+        check.format.version,
+        check.format.normalized,
+        changed,
+        check.format.mtimes,
+        check.format.palettes,
+        check.format.subtype_marks,
+        check.format.subtype_cleared,
+        check.format.thumb_status,
+        check.missing.marked,
+        check.missing.removed,
+        check.missing.sources_skipped,
+        check.missing.cache_files,
+        errors.len(),
+    ));
+    for e in &errors {
+        diag_log(&format!("[data-check] repo={repo_id} {e}"));
+    }
+    let fatal = check.error.clone();
+    if changed == 0 && fatal.is_none() && errors.is_empty() {
+        return;
+    }
+    app.emit_hp(
+        "data.check",
+        hp_dto::DataCheckPayload {
+            repo_id: repo_id.to_string(),
+            format_version: check.format.version,
+            format_normalized: check.format.normalized,
+            mtimes: check.format.mtimes,
+            palettes: check.format.palettes,
+            subtype_marks: check.format.subtype_marks,
+            subtype_cleared: check.format.subtype_cleared,
+            thumb_status: check.format.thumb_status,
+            missing_marked: check.missing.marked,
+            removed: check.missing.removed,
+            sources_skipped: check.missing.sources_skipped,
+            error: fatal,
+        },
+    );
 }
 
 /// repo.close：关闭当前打开的仓库。

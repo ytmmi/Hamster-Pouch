@@ -305,6 +305,13 @@ export const zhCN = {
   "backfill.completed": "图片尺寸已补齐：{filled} 张（失败 {failed}）",
   "backfill.cancelled": "已取消补齐图片尺寸（本次写入 {filled} 张）",
   "backfill.error": "补齐图片尺寸中止：{err}",
+
+  // 启动期数据检查（D256）：格式归一 + 完整性清理。只在真的改写过东西时出现。
+  "dataCheck.format": "数据格式已归一到 v{version}",
+  "dataCheck.converted": "转换 {count} 行",
+  "dataCheck.marked": "标记缺失 {count} 项",
+  "dataCheck.removed": "清理索引 {count} 项",
+  "dataCheck.failed": "数据检查失败：{err}",
   "scan.title": "正在扫描源",
   "scan.walking": "正在遍历文件夹…（已发现 {count} 个文件）",
   "scan.indexing": "正在索引 {processed}/{total}",

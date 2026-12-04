@@ -10,6 +10,7 @@ mod blueprint_repo;
 mod color_repo;
 mod cover_repo;
 mod file_repo;
+mod format_repo;
 mod ops_repo;
 mod purge_repo;
 mod rating_repo;

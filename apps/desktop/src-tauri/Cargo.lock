@@ -2340,6 +2340,7 @@ dependencies = [
  "hp-repo",
  "image",
  "notify",
+ "serde_json",
  "time",
  "walkdir",
 ]

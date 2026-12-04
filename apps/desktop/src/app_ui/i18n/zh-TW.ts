@@ -297,6 +297,13 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "backfill.completed": "圖片尺寸已補齊：{filled} 張（失敗 {failed}）",
   "backfill.cancelled": "已取消補齊圖片尺寸（本次寫入 {filled} 張）",
   "backfill.error": "補齊圖片尺寸中止：{err}",
+
+  // 啟動期資料檢查（D256）：格式歸一 + 完整性清理。只在真的改寫過東西時出現。
+  "dataCheck.format": "資料格式已歸一到 v{version}",
+  "dataCheck.converted": "轉換 {count} 列",
+  "dataCheck.marked": "標記缺失 {count} 項",
+  "dataCheck.removed": "清理索引 {count} 項",
+  "dataCheck.failed": "資料檢查失敗：{err}",
   "scan.title": "正在掃描源",
   "scan.walking": "正在走訪資料夾…（已發現 {count} 個檔案）",
   "scan.indexing": "正在索引 {processed}/{total}",

@@ -139,7 +139,10 @@ CREATE TABLE repo_meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
--- 键至少包含：name、schema_version、created_at
+-- 键至少包含：name、schema_version、created_at、data_format_version
+-- data_format_version（D256）：索引行的**数据格式版本**，由启动期检查在归一完成后写入；
+--   与 derivation_version:<source_id>（按源）不同，它是**整库**属性——一次归一改写全库的行，
+--   不存在"这个源是新格式、那个源是旧格式"。缺席 = 从没归一过，下次开仓会跑一遍。
 -- 注：**不含 `id`** —— 仓库 ID 的权威在全局库 `repos` 表，本表不再存一份（见 docs/issues 与 schema 对账 D-6）
 ```
 

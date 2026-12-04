@@ -300,6 +300,14 @@ export const en: Record<keyof DictZhCN, string> = {
   "backfill.completed": "Image sizes filled: {filled} (failed {failed})",
   "backfill.cancelled": "Image size backfill cancelled ({filled} written)",
   "backfill.error": "Image size backfill stopped: {err}",
+
+  // Startup data check (D256): format normalization + integrity sweep.
+  // Only surfaces when something was actually rewritten.
+  "dataCheck.format": "Data format normalized to v{version}",
+  "dataCheck.converted": "{count} rows converted",
+  "dataCheck.marked": "{count} entries marked missing",
+  "dataCheck.removed": "{count} stale index rows removed",
+  "dataCheck.failed": "Data check failed: {err}",
   "scan.title": "Scanning source",
   "scan.walking": "Walking folders… ({count} files found)",
   "scan.indexing": "Indexing {processed}/{total}",

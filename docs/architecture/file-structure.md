@@ -58,6 +58,8 @@ crates/hp-repo/src/   # 仓库库（每仓库一个 SQLite 文件）：表结构
   blueprint_repo.rs   # 蓝图（整文档 JSON，RFC 0007；写库前归一化 schema 版本 + 打开时一次性迁移回写）
   source_tree.rs      source_exclusion_repo.rs   annotation_repo.rs
   purge_repo.rs       # 卸载源的逐表清理清单（`DERIVED_TABLES`：**新增引用 files(id) 的表必须登记**）
+  format_repo.rs      # 索引行的**数据格式归一**（D256）：mtime 形状 / 旧调色板缓存 / 废弃 subtype / 缩略图状态；
+                      #   另有 `repo_meta.data_format_version` 的读写（策略在 hp-scanner 的 data_check，依赖方向不倒挂）
 crates/hp-repo/migrations/repo/  # 仓库库迁移 SQL（forward-only，0001_init … 0016_index_only.sql，当前版本 = 16）
 crates/hp-global/src/ # 全局配置库（D187 从 hp-store 拆出）：仓库注册表、应用设置、面板布局、插件注册表
   lib.rs              # 模块声明 + 公开项（`hp_global::GlobalDb` 等直接可见；D188 起没有中间门面）
@@ -949,7 +951,8 @@ HamsterPouch/
     hp-global/                # 全局配置库：仓库注册表、设置、面板布局、插件注册表（D187）
     hp-pathrule/              # 纯路径规则：前缀排除判定与可见性过滤（无 IO / 无 SQLite，D187）
     hp-dict/                  # tag 词库（TagDictDb / TagLibDb / TagLibSet），D188 起独立成 crate
-    hp-scanner/               # 媒体源扫描、变更检测、索引任务
+    hp-scanner/               # 媒体源扫描、变更检测、索引任务、**启动期数据检查**（data_check/，D256：
+                              #   format.rs 格式归一 + missing.rs 完整性清理，入口 run_startup_check）
     hp-hash/                  # 内容哈希、感知哈希、哈希算法版本记录
     hp-album/                 # 相册领域：固定型成员、跟随源同步规则（`sync.rs`）、
                               #   同步相册的源目录镜像树（`mirror.rs`，D128）、

@@ -20,6 +20,7 @@ import { createStore } from "./createStore";
 
 import type { Translate, TranslationKey } from "../i18n";
 import type {
+  DataCheckPayload,
   FileBackfillCompletedPayload,
   FileChangedPayload,
   FileCreatedPayload,
@@ -271,6 +272,35 @@ export function startTaskEvents(): () => void {
     listenHp<FileChangedPayload>("file.changed", () => scheduleFileRefresh()),
     listenHp<FileMissingPayload>("file.missing", () => scheduleFileRefresh()),
     listenHp<FileRestoredPayload>("file.restored", () => scheduleFileRefresh()),
+
+    // ── 启动期数据检查（D256）──
+    // 格式归一 / 完整性清理发生在 `repo.open` 里，**不弹浮窗**（它不是用户发起的任务）。
+    // 后端在"一行都没改"时根本不发这条事件，所以这里不需要再判一次"要不要打扰"；
+    // 真正发出来就说明库里确实有东西被修正（或清理失败），值得占一行状态栏。
+    listenHp<DataCheckPayload>("data.check", (e) => {
+      const p = e.payload;
+      const a = actions;
+      if (!a) return;
+      if (p.error) {
+        a.status(a.t("dataCheck.failed", { err: p.error }), "error");
+        return;
+      }
+      const lines: string[] = [];
+      if (p.formatNormalized) lines.push(a.t("dataCheck.format", { version: p.formatVersion }));
+      if (p.mtimes + p.palettes + p.subtypeMarks + p.subtypeCleared + p.thumbStatus > 0) {
+        lines.push(
+          a.t("dataCheck.converted", {
+            count: p.mtimes + p.palettes + p.subtypeMarks + p.subtypeCleared + p.thumbStatus,
+          }),
+        );
+      }
+      if (p.missingMarked > 0) lines.push(a.t("dataCheck.marked", { count: p.missingMarked }));
+      if (p.removed > 0) lines.push(a.t("dataCheck.removed", { count: p.removed }));
+      if (lines.length === 0) return;
+      a.status(lines.join(" · "), "ok");
+      // 索引行变了（删行 / 折算标记）→ 面板要重新取数一次。
+      if (p.removed > 0 || p.subtypeMarks > 0) a.refresh();
+    }),
   ];
 
   return () => {
