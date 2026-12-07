@@ -15,6 +15,8 @@ import { ContextMenu } from "../menu/ContextMenu";
 import { useDismissableLayer } from "../menu/useDismissableLayer";
 import { SwitchToggle } from "../shared/SwitchToggle";
 import { usePanelMarks } from "../core/panelMarksStore";
+import { useClickScan, useSourceHealth } from "../core/useSourceHealth";
+import { needsRelocateHint } from "../core/sourceHealthStore";
 import { MarkMenuTree } from "./markMenu";
 import { marksOf } from "../shared/panelMarks";
 import type { SourceExclusionItem, SourceTreeNode } from "../shared/types";
@@ -161,6 +163,11 @@ export function SourcePanel(): JSX.Element {
 
   // 扫描事件订阅已上移到应用层（core/AppUiApp → core/ScanOverlay）：
   // 进度浮窗与"完成即刷新"不再依赖本面板是否挂载。
+
+  // **路径健康**（D258）：源路径被删除时，点它要自动扫一次（把陈旧索引置位）；
+  // 健康的源点了什么也不发生。判据在后端（父目录还在不在），前端只读缓存。
+  useSourceHealth();
+  const scanOnClick = useClickScan();
 
   /**
    * 添加媒体源：选取文件夹 → 以文件夹名为默认名称挂载。
@@ -332,6 +339,46 @@ export function SourcePanel(): JSX.Element {
   /** 该源当前是否有被排除的子文件夹（源根右键「取消排除」的显示条件）。 */
   const hasExclusions = (sourceId: string): boolean =>
     exclusions.some((e) => e.source_id === sourceId);
+
+  /**
+   * 重新定位源路径（D258）：源根目录被删除 / 移走后，把它指向新的目录。
+   *
+   * **为什么不删数据**：库里的行很可能只是"搬走了"（文件还在磁盘上，只是换了位置）。
+   * 改完路径后，下一轮扫描靠**移动识别**（内容哈希一致 + 旧路径已消失）把行接回原 id，
+   * 标签 / 评分 / 相册成员因此不丢——这正是"重新定位"存在的意义。
+   */
+  const relocate = async (sourceId: string, name: string) => {
+    if (!app.repoId) return;
+    let picked: string | null;
+    try {
+      picked = await api.pickFolder(t("source.relocatePickTitle"));
+    } catch (e) {
+      app.status(t("source.pickFailed", { err: errorTextOf(app.t, e) }), "error");
+      return;
+    }
+    if (!picked) return;
+    const confirmed = await app.askConfirm({
+      title: t("source.relocateConfirmTitle", { name }),
+      message: t("source.relocateConfirmBody"),
+      warning: t("source.relocateConfirmWarn"),
+      confirmLabel: t("source.relocate"),
+      cancelLabel: t("common.cancel"),
+    });
+    if (!confirmed) return;
+    try {
+      const res = await api.sourceRelocate({
+        repoId: app.repoId,
+        sourceId,
+        localPath: picked,
+      });
+      app.status(t("source.relocated", { name, count: res.fileCount }), "ok");
+      // 路径变了：目录树与健康状态都要重新取。
+      await load();
+      app.refresh();
+    } catch (e) {
+      app.status(t("source.relocateFailed", { err: errorTextOf(app.t, e) }), "error");
+    }
+  };
 
   /**
    * 排除子文件夹（D149，**软排除**）：把它连同全部后代从目录树与媒体库视图里藏起来，
@@ -563,6 +610,12 @@ export function SourcePanel(): JSX.Element {
                         marks: marksOf(marks, "sources", node.key),
                       },
                     });
+                    // **路径可疑时才自动扫描**（D258）：源根目录被删除（父目录还在）
+                    // ⇒ 这一扫会把陈旧索引置位、让界面不再显示点不开的空格子。
+                    // 健康源点了什么也不发生——增删改由实时监听与定期兜底负责。
+                    if (isSource && node.source_id) {
+                      scanOnClick([node.source_id]);
+                    }
                   }
             }
             onContextMenu={(e) => {
@@ -764,6 +817,24 @@ export function SourcePanel(): JSX.Element {
                   >
                     {t("common.rename")}
                   </button>
+                  {/* 重新定位：只在路径已失效时出现（健康源没有这个需求） */}
+                  {needsRelocateHint(menu.sourceId) && (
+                    <>
+                      <div className="menu-sep" />
+                      <button
+                        className="menu-item"
+                        onClick={() => {
+                          const node = nodes.find((n) => n.source_id === menu.sourceId);
+                          setMenu(null);
+                          if (node) {
+                            void relocate(menu.sourceId, node.name);
+                          }
+                        }}
+                      >
+                        {t("source.relocate")}
+                      </button>
+                    </>
+                  )}
                   {/* 只有该源确有被排除的子文件夹时才出现（用户口径：没有就不显示） */}
                   {hasExclusions(menu.sourceId) && (
                     <>

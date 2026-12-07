@@ -13,9 +13,14 @@ import type {
   SourceExcludeArgs,
   SourceExclusionList,
   SourceExclusionsArgs,
+  SourceHealthArgs,
+  SourceHealthItem,
+  SourceHealthResult,
   SourceItem,
   SourceListArgs,
   SourceMountArgs,
+  SourceRelocateArgs,
+  SourceRelocateResult,
   SourceRenameArgs,
   SourceScanArgs,
   SourceTreeNode,
@@ -107,6 +112,32 @@ export function sourceScan(args: SourceScanArgs): Promise<string> {
     repoId: args.repoId,
     sourceId: args.sourceId,
     full: args.full,
+  });
+}
+
+/**
+ * 列出各媒体源的**路径三态**（D258）：`available` / `deleted` / `offline`。
+ *
+ * 只读：它只回答"这个源现在怎么样"，不改任何一行。界面据此决定
+ * 「点源时要不要自动扫描」与「要不要提示重新定位」。
+ */
+export function sourceHealth(args: SourceHealthArgs): Promise<SourceHealthResult> {
+  return invokeApi<SourceHealthResult>("source_health", {
+    repoId: args.repoId,
+  });
+}
+
+/**
+ * 把媒体源指向**新的本地路径**（源目录被删除 / 移走后用）。
+ *
+ * **它不删任何一行**：索引行原样留着，下一轮扫描靠移动识别接回原 id，
+ * 标签 / 评分 / 相册成员因此不丢。
+ */
+export function sourceRelocate(args: SourceRelocateArgs): Promise<SourceRelocateResult> {
+  return invokeApi<SourceRelocateResult>("source_relocate", {
+    repoId: args.repoId,
+    sourceId: args.sourceId,
+    localPath: args.localPath,
   });
 }
 

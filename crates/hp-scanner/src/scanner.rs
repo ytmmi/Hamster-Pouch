@@ -27,6 +27,7 @@ use crate::media_type::{default_file_marks, detect_media_type};
 use crate::scan_compute;
 use crate::scan_pool;
 use crate::scan_task::{Computed, DERIVATION_VERSION, Prepared, compute, pixel_cost};
+use crate::source_path::{SourceRootState, classify_source_root};
 
 /// 遍历阶段的进度上报间隔：**固定间隔**刷新，不做逐文件上报——海量小文件下
 /// 逐文件发事件会把事件通道打满、拖累扫描本身（用户口径 2026-10-06：
@@ -96,6 +97,13 @@ pub struct ScanOutcome {
     pub skipped: u64,
     /// 是否被用户取消（取消不再视为错误，返回已完成的部分统计）。
     pub cancelled: bool,
+    /// 源根目录**已被删除**（父目录还在）：本轮没有遍历任何文件，只把该源的索引行
+    /// 全部置为缺失。
+    ///
+    /// **为什么单独一个字段**：源离线（盘没插）与路径被删在扫描器里是两种完全不同的
+    /// 结局——前者是"扫不了"（报错，用户等盘回来），后者是"扫过了，确实没有"（置位，
+    /// 用户可以重新定位）。前端据此决定要不要提示「重新定位源路径」。
+    pub root_missing: bool,
 }
 
 /// 扫描选项。
@@ -229,11 +237,35 @@ impl Scanner {
     ) -> HpResult<ScanOutcome> {
         self.reset();
         let root = Path::new(&source.local_path);
-        if !root.exists() {
-            return Err(HpError::NotFound(format!(
-                "媒体源路径不存在: {}",
-                source.local_path
-            )));
+        // **根目录三态**（D258）：「路径被删除」与「源离线」必须分开。
+        // 旧实现是二态——不在就报错返回，于是**永远到不了下面的缺失检测**，
+        // 那 256 行陈旧索引永远停在 `missing_status = 0`，界面照常显示空格子。
+        match classify_source_root(&source.local_path) {
+            SourceRootState::Available => {}
+            SourceRootState::Offline => {
+                // 源离线（移动盘没插、网没连）：扫不了，如实报错，等盘回来。
+                return Err(HpError::NotFound(format!(
+                    "媒体源路径不可用（源离线）: {}",
+                    source.local_path
+                )));
+            }
+            SourceRootState::Deleted => {
+                // 路径被删除：整源的行都指向"已经不存在的路径"，**全部置缺失位**。
+                //
+                // **只置位、不删行**：根目录没了，文件很可能只是搬走了（开发数据的
+                // 「音乐」源有 228 行的文件仍在磁盘上，只是换了位置）。用户可以
+                // 「重新定位源路径」，下一轮扫描靠移动识别把行接回原 id，
+                // 标签 / 评分 / 相册成员因此不丢。
+                let outcome = ScanOutcome {
+                    root_missing: true,
+                    missing: crate::data_check::mark_source_rows_root_deleted(
+                        db,
+                        source.id.as_str(),
+                    )?,
+                    ..ScanOutcome::default()
+                };
+                return Ok(outcome);
+            }
         }
 
         // 1. 遍历收集文件路径
@@ -623,6 +655,17 @@ impl Scanner {
             if loc.missing_status == 0 {
                 db.update_file_status(&loc.id, VerifyStatus::Missing, 1)?;
                 outcome.missing += 1;
+            } else if loc.missing_status == crate::data_check::MISSING_STATUS_ROOT_DELETED {
+                // **2 档 → 1 档**：这一轮是**完整遍历**（整个源都走过了），因此现在
+                // 才有资格下结论——"这个文件确实不在了"。
+                //
+                // 但**这一轮仍然不删**：一次遍历只能证明"现在不在"，不能证明
+                // "它不是搬走了"。下一轮遍历仍然不在，才真删（D233 的两步法）。
+                //
+                // 为什么不让它直接进 vanished：那会让**重新定位之后**的第一轮扫描
+                // 就把行删掉——移动识别在同一轮里才刚把文件接回原 id，顺序反了就会
+                // 先删后接，接回来的是一张空行。
+                db.update_file_status(&loc.id, VerifyStatus::Missing, 1)?;
             } else {
                 vanished.push((loc.id, loc.content_hash));
             }

@@ -10,7 +10,10 @@ use std::time::{Duration, Instant};
 
 use hp_core::{HpError, HpResult, Source};
 use hp_repo::{RepoDb, build_source_tree, retain_visible_paths};
-use hp_scanner::{ScanOptions, ScanOutcome, ScanPhase, ScanProgress, purge_excluded_derivatives};
+use hp_scanner::{
+    ScanOptions, ScanOutcome, ScanPhase, ScanProgress, SourceRootState, classify_source_root,
+    purge_excluded_derivatives,
+};
 use serde::Serialize;
 use tauri::State;
 
@@ -313,6 +316,100 @@ pub(crate) struct TaskStatus {
     paused: Option<bool>,
 }
 
+/// source.health：列出各媒体源的**路径三态**（D258）。
+///
+/// 三态来自 `hp_scanner::classify_source_root`（判据只有一条：**父目录还在不在**）：
+/// `available`（在线）/ `deleted`（路径被删除）/ `offline`（盘没插、网没连）。
+///
+/// **为什么只读不写**：它只回答"这个源现在怎么样"，不改任何一行。用户看到
+/// 「路径已失效」之后要不要重新定位，由界面上的「重新定位源路径」显式决定。
+///
+/// **相册的范围也在这里给**（`suspect_album_source_ids`）：点相册时要知道"这个相册
+/// 的成员来自哪些源、其中哪些路径可疑"。成员可能跨源，把这个映射放在同一条命令里，
+/// 界面点相册时就**不必再查一次库**——一次 IPC 拿到全部事实。
+#[tauri::command]
+pub(crate) fn source_health(
+    repo_id: String,
+    state: State<AppState>,
+) -> ApiResponse<SourceHealthResult> {
+    let outcome = with_repo(&state, &repo_id, |db| {
+        let sources = db.list_mounted_sources(&repo_id)?;
+        let mut items = Vec::with_capacity(sources.len());
+        let mut invalid_sources = Vec::new();
+        for source in sources {
+            let root_state = classify_source_root(&source.local_path);
+            let file_count = db.count_files_by_source(source.id.as_str())? as u64;
+            let path_invalid = root_state == SourceRootState::Deleted;
+            if path_invalid {
+                invalid_sources.push(source.id.as_str().to_string());
+            }
+            items.push(SourceHealthItem {
+                source_id: source.id.as_str().to_string(),
+                root_state: root_state.as_str().to_string(),
+                file_count,
+                path_invalid,
+            });
+        }
+        // 相册 → 它的成员来自哪些源。**只保留路径可疑的源**：界面点相册时只对
+        // 可疑的那些发起扫描（用户口径：跨源相册不惊动健康大源）。
+        let mut suspect_album_source_ids: std::collections::BTreeMap<String, Vec<String>> =
+            std::collections::BTreeMap::new();
+        for album in db.list_albums(&repo_id)? {
+            let mut suspects = Vec::new();
+            for source_id in db.list_album_member_source_ids(album.id.as_str())? {
+                if invalid_sources.iter().any(|id| id == &source_id) {
+                    suspects.push(source_id);
+                }
+            }
+            if !suspects.is_empty() {
+                suspect_album_source_ids.insert(album.id.as_str().to_string(), suspects);
+            }
+        }
+        Ok(SourceHealthResult {
+            items,
+            suspect_album_source_ids,
+        })
+    });
+    api_from_hp(outcome)
+}
+
+/// source.relocate：把媒体源指向**新的本地路径**（源目录被删除 / 移走后用）。
+///
+/// **它不删任何一行**：库里的索引行原样留着，下一轮扫描靠**移动识别**
+/// （内容哈希一致 + 旧路径已消失）把行接回原 id，标签 / 评分 / 相册成员因此不丢。
+///
+/// 路径必须是一个**存在的目录**——指向不存在的目录等于把"路径失效"换个地方再犯一次。
+#[tauri::command]
+pub(crate) fn source_relocate(
+    repo_id: String,
+    source_id: String,
+    local_path: String,
+    state: State<AppState>,
+) -> ApiResponse<SourceRelocateResult> {
+    let outcome = with_repo_mut(&state, &repo_id, |db| {
+        if local_path.trim().is_empty() {
+            return Err(HpError::InvalidArgument("媒体源路径不能为空".into()));
+        }
+        let source = db
+            .get_source(&source_id)?
+            .ok_or_else(|| HpError::NotFound(format!("媒体源不存在: {source_id}")))?;
+        if !Path::new(local_path.trim()).is_dir() {
+            return Err(HpError::InvalidArgument(format!(
+                "新的源路径不是一个目录: {}",
+                local_path.trim()
+            )));
+        }
+        db.relocate_source(&source_id, local_path.trim())?;
+        let file_count = db.count_files_by_source(&source_id)? as u64;
+        Ok(SourceRelocateResult {
+            source_id: source.id.as_str().to_string(),
+            local_path: local_path.trim().to_string(),
+            file_count,
+        })
+    });
+    api_from_hp(outcome)
+}
+
 /// source.rename：重命名媒体源别名。
 #[tauri::command]
 pub(crate) fn source_rename(
@@ -590,6 +687,7 @@ pub(crate) fn start_source_scan(
                     removed: outcome.removed,
                     skipped: outcome.skipped,
                     cancelled: outcome.cancelled,
+                    root_missing: outcome.root_missing,
                 },
             ),
             Ok(Err(e)) => app_handle.emit_hp(
@@ -789,6 +887,9 @@ pub(crate) fn task_resume(task_id: String, state: State<AppState>) -> ApiRespons
 pub(crate) use hp_dto::ScanCompletedPayload as ScanCompletedEvent;
 pub(crate) use hp_dto::ScanErrorPayload as ScanErrorEvent;
 pub(crate) use hp_dto::ScanProgressPayload as ScanProgressEvent;
+pub(crate) use hp_dto::SourceHealthItem;
+pub(crate) use hp_dto::SourceHealthResult;
+pub(crate) use hp_dto::SourceRelocateResult;
 use hp_dto::SourceUnmountCompletedPayload as UnmountCompletedEvent;
 use hp_dto::SourceUnmountErrorPayload as UnmountErrorEvent;
 use hp_dto::SourceUnmountProgressPayload as UnmountProgressEvent;

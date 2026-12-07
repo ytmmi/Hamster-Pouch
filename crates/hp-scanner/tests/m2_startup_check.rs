@@ -78,22 +78,35 @@ fn put_file_with_mtime(db: &mut RepoDb, source: &Source, rel: &str, mtime: &str)
     db.upsert_file(&row).expect("写索引行");
 }
 
+/// 源**离线**（移动硬盘拔掉 / 网络盘没连）：库里每一行都"不存在"，
+/// 但这不是"文件被删了"。整源跳过，一行都不许动。
+///
+/// **判据是「父目录还在不在」（D258）**：源挂在 `<tmp>/gone/photos`，
+/// 而 `<tmp>/gone` 整个被删 ⇒ **父目录也不在** ⇒ 离线。
+/// （源目录被删但父目录还在 = "路径被删除"，那是另一条路，见
+/// `m2_source_root_state.rs` 的 `deleted_source_root_marks_rows_missing_but_keeps_them`。）
 #[test]
 fn offline_source_is_skipped_entirely() {
     let tmp = tempfile::tempdir().expect("临时目录");
-    let (repo_path, source_dir, source) = setup(&tmp);
+    let source_dir = tmp.path().join("gone").join("photos");
+    std::fs::create_dir_all(&source_dir).expect("建源目录");
+    let repo_path = tmp.path().join("repo.sqlite3");
+    let mut db = RepoDb::create(&repo_path, "启动检查测试").expect("建库");
+    let source = db
+        .mount_source("repo-1", source_dir.to_str().unwrap(), None, None)
+        .expect("挂载源");
     {
         let mut db = RepoDb::open(&repo_path).expect("开库");
         put_file(&mut db, &source, "gone.png", &"a".repeat(64), 0);
         put_file(&mut db, &source, "gone2.png", &"b".repeat(64), 1);
     }
-    // 源目录整个消失（移动硬盘拔掉 / 网络盘没连）：库里每一行都"不存在"，
-    // 但这不是"文件被删了"。整源跳过，一行都不许动。
-    std::fs::remove_dir_all(&source_dir).expect("移除源目录");
+    // 父目录整个消失 ⇒ 源离线。
+    std::fs::remove_dir_all(tmp.path().join("gone")).expect("移除父目录");
 
     let report = sweep_missing_index_rows("repo-1", &repo_path, None).expect("完整性检查");
     assert_eq!(report.sources_checked, 0, "离线源不计入已检查");
     assert_eq!(report.sources_skipped, 1);
+    assert_eq!(report.sources_deleted, 0, "离线不是路径被删");
     assert_eq!((report.marked, report.removed), (0, 0));
 
     let db = RepoDb::open(&repo_path).expect("再开库");

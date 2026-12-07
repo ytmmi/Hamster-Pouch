@@ -65,6 +65,25 @@ export interface SourceScanArgs {
   full?: boolean;
 }
 
+export type {
+  SourceHealthItem,
+  SourceHealthResult,
+  SourceRelocateResult,
+} from "@hamster-pouch/shared-types";
+
+/** source_health 的命令参数（只读，不带 sourceId = 全仓库）。 */
+export interface SourceHealthArgs {
+  repoId: string;
+}
+
+/** source_relocate 的命令参数：把源指向新的本地路径。 */
+export interface SourceRelocateArgs {
+  repoId: string;
+  sourceId: string;
+  /** 新的本地路径（必须是一个存在的目录）。 */
+  localPath: string;
+}
+
 /** 一条子目录排除记录（source_exclusions / source_exclude 返回元素） */
 export interface SourceExclusionItem {
   source_id: string;

@@ -36,6 +36,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfacePageBar } from "./InterfacePageBar";
 import { useInterfacePages } from "./useInterfacePages";
 import { TaskOverlay } from "./TaskOverlay";
+import { SourceHealthHost } from "./SourceHealthHost";
 import { blueprintEngine, type BlueprintDispatchInput } from "./blueprintEngine";
 import { useBlueprintExecutor } from "./blueprintExecutor";
 import { addDefaultPanels } from "./defaultWorkspaceLayout";
@@ -404,6 +405,9 @@ export function AppUiApp(): JSX.Element {
         {/* 调色板**不再**由「选中图像」触发提取（用户口径 2026-09）：它是**全面分析文件**
             的副产品——源扫描 / 源全量重扫 / 「重新分析该文件」在 `hp_scanner` 里顺带写入
             （`Scanner::write_palette`）。因此这里没有选中监视器，色彩参考面板只读缓存。 */}
+        {/* 路径健康状态（D258）：在 Provider 内取一次全仓库的源路径状态。
+            放在这里是**必须**的——hook 依赖 useApp()，Provider 外面调会抛。 */}
+        <SourceHealthHost />
         {/* 长任务进度浮窗 + 危险操作确认弹窗：界面居中，盖在布局/面板之上 */}
         <TaskOverlay />
         <ConfirmDialog />

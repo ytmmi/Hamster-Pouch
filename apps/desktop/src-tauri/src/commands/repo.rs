@@ -378,7 +378,7 @@ fn report_startup_check(
     let errors = check.errors();
     let changed = check.changed_rows();
     diag_log(&format!(
-        "[data-check] repo={repo_id} format=v{} normalized={} 改行 {} (mtime {} / 调色板 {} / 标记 {} / 清列 {} / 缩略图状态 {}) 完整性: 置位 {} / 删除 {} / 跳过源 {} / 缓存 {} | 错误 {}",
+        "[data-check] repo={repo_id} format=v{} normalized={} 改行 {} (mtime {} / 调色板 {} / 标记 {} / 清列 {} / 缩略图状态 {}) 完整性: 置位 {} / 删除 {} / 跳过源 {} / 路径失效源 {} / 缓存 {} | 错误 {}",
         check.format.version,
         check.format.normalized,
         changed,
@@ -390,6 +390,7 @@ fn report_startup_check(
         check.missing.marked,
         check.missing.removed,
         check.missing.sources_skipped,
+        check.missing.sources_deleted,
         check.missing.cache_files,
         errors.len(),
     ));
@@ -414,6 +415,7 @@ fn report_startup_check(
             missing_marked: check.missing.marked,
             removed: check.missing.removed,
             sources_skipped: check.missing.sources_skipped,
+            sources_deleted: check.missing.sources_deleted,
             error: fatal,
         },
     );

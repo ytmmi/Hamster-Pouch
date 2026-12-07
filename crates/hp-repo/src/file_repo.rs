@@ -667,6 +667,12 @@ impl RepoDb {
     }
 
     /// 更新文件路径（移动/重命名且内容哈希一致时，保留 id 与解释数据，RFC 0001）。
+    ///
+    /// **同时把 `missing_status` 归零、`verify_status` 写回 `ok`**：本方法只在
+    /// "文件确实还在、只是换了位置"时被调用（扫描的移动识别），因此这一行此刻
+    /// **是可见的**。不归零的话，重新定位后的文件仍带着旧路径留下的缺失标记，
+    /// 会被 `file.query` / 相册成员 / 目录树的 `missing_status = 0` 过滤挡住——
+    /// 用户看到的是"文件回来了却还是点不开"。
     pub fn update_file_path(
         &mut self,
         file_id: &str,
@@ -675,7 +681,7 @@ impl RepoDb {
     ) -> HpResult<()> {
         self.conn()
             .execute(
-                "UPDATE files SET source_id = ?2, relative_path = ?3 WHERE id = ?1",
+                "UPDATE files SET source_id = ?2, relative_path = ?3,                         missing_status = 0, verify_status = 'ok' WHERE id = ?1",
                 params![file_id, source_id, relative_path],
             )
             .map_err(|e| store_err("更新文件路径", e))?;

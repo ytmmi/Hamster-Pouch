@@ -774,6 +774,27 @@ impl RepoDb {
         Ok(rows)
     }
 
+    /// 列出某相册的成员**来自哪些媒体源**（相册点击时的可疑源判定用）。
+    ///
+    /// 按源 id **去重**：同一相册里同一源可能有成百上千个成员，但扫描只需对该源做一次。
+    pub fn list_album_member_source_ids(&self, album_id: &str) -> HpResult<Vec<String>> {
+        require_nonempty(album_id, "相册 ID")?;
+        let mut stmt = self
+            .conn()
+            .prepare(
+                "SELECT DISTINCT f.source_id FROM album_member m
+                 JOIN files f ON f.id = m.file_id
+                 WHERE m.album_id = ?1",
+            )
+            .map_err(|e| store_err("查询相册成员来源", e))?;
+        let rows = stmt
+            .query_map(params![album_id], |row| row.get::<_, String>(0))
+            .map_err(|e| store_err("读取相册成员来源", e))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| store_err("解析相册成员来源", e))?;
+        Ok(rows)
+    }
+
     /// 某媒体源的文件总数。
     pub fn count_files_by_source(&self, source_id: &str) -> HpResult<i64> {
         self.conn()

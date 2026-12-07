@@ -55,6 +55,8 @@ pub(crate) async fn file_reanalyze(
                         removed: outcome.removed,
                         skipped: outcome.skipped,
                         cancelled: outcome.cancelled,
+                        // 单文件分析不会遇到「源根目录被删除」（它只动一个文件），恒为 false。
+                        root_missing: outcome.root_missing,
                     },
                 ),
                 Ok(Err((source_id, error))) => app_handle.emit_hp(

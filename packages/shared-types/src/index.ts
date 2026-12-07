@@ -5,6 +5,9 @@
 export type { RepoSummary } from "./RepoSummary";
 export type { RepoListItem } from "./RepoListItem";
 export type { SourceItem } from "./SourceItem";
+export type { SourceHealthItem } from "./SourceHealthItem";
+export type { SourceHealthResult } from "./SourceHealthResult";
+export type { SourceRelocateResult } from "./SourceRelocateResult";
 export type { AlbumFileItem } from "./AlbumFileItem";
 export type { FileMetadataResult } from "./FileMetadataResult";
 export type { PluginItem } from "./PluginItem";

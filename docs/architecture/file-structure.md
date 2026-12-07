@@ -60,6 +60,9 @@ crates/hp-repo/src/   # 仓库库（每仓库一个 SQLite 文件）：表结构
   purge_repo.rs       # 卸载源的逐表清理清单（`DERIVED_TABLES`：**新增引用 files(id) 的表必须登记**）
   format_repo.rs      # 索引行的**数据格式归一**（D256）：mtime 形状 / 旧调色板缓存 / 废弃 subtype / 缩略图状态；
                       #   另有 `repo_meta.data_format_version` 的读写（策略在 hp-scanner 的 data_check，依赖方向不倒挂）
+crates/hp-scanner/src/source_path.rs  # 媒体源**根目录的三态判定**（D258）：在线 / 路径被删除 / 源离线。
+                       #   判据只有一条：**父目录还在不在**（`classify_source_root`）——启动检查、
+                       #   扫描、界面点击三处共用这一份，缺一处就会让「路径被删」与「盘没插」重新混淆
 crates/hp-repo/migrations/repo/  # 仓库库迁移 SQL（forward-only，0001_init … 0016_index_only.sql，当前版本 = 16）
 crates/hp-global/src/ # 全局配置库（D187 从 hp-store 拆出）：仓库注册表、应用设置、面板布局、插件注册表
   lib.rs              # 模块声明 + 公开项（`hp_global::GlobalDb` 等直接可见；D188 起没有中间门面）

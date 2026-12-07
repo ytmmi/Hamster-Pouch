@@ -11,4 +11,9 @@ removed: number, skipped: number,
 /**
  * 是否被用户取消（取消不是错误，统计为已完成部分）。
  */
-cancelled: boolean, };
+cancelled: boolean, 
+/**
+ * 源根目录**已被删除**（父目录还在）：本轮没遍历任何文件，只把该源的索引行
+ * 全部置为缺失。前端据此提示「重新定位源路径」。
+ */
+rootMissing: boolean, };

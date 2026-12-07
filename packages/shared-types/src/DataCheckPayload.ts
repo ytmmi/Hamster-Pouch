@@ -51,6 +51,10 @@ removed: number,
  */
 sourcesSkipped: number, 
 /**
+ * 根目录**被删除**（父目录还在）的源数：这些源的索引行被置为缺失，但**不删**。
+ */
+sourcesDeleted: number, 
+/**
  * 整体失败的原因（库打不开）；空 = 两根线都跑到了。
  */
 error: string | null, };

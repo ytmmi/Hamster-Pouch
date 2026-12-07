@@ -40,6 +40,52 @@ pub struct SourceItem {
     pub mounted_at: String,
 }
 
+/// source.health 返回：**源路径的三态**（D258）。
+///
+/// 取值：`available`（在线）/ `deleted`（路径被删除，父目录还在）/ `offline`（盘没插）。
+///
+/// **为什么要有这条命令**：前端需要判断"这个源现在该不该扫描"。判据必须在**后端**——
+/// 「父目录还在不在」这条规则要读磁盘，而前端拿不到磁盘。它同时决定界面上是否出现
+/// 「重新定位源路径」入口。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceHealthItem {
+    pub source_id: String,
+    /// `available` / `deleted` / `offline`（见 `hp_scanner::SourceRootState`）。
+    pub root_state: String,
+    /// 该源的索引行数（用于界面如实说明"会波及多少条旧索引"）。
+    #[ts(type = "number")]
+    pub file_count: u64,
+    /// 该源是否已被判定为"路径无效"（前端据此显示提示标记）。
+    pub path_invalid: bool,
+}
+
+/// source.health 返回：**各源的路径三态** + **相册的可疑源映射**（D258）。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceHealthResult {
+    /// 逐源的状态。
+    pub items: Vec<SourceHealthItem>,
+    /// 相册 id → 该相册成员中**路径可疑**的源 id 列表。
+    ///
+    /// **为什么带这一项**：点相册时要知道"该扫哪些源"。相册成员可跨源，把这个映射
+    /// 放在同一条命令里，界面点相册时就不必再查一次库——一次 IPC 拿到全部事实。
+    /// 只有可疑的源才出现在这里：健康源点了不该惊动（D258 的用户口径）。
+    pub suspect_album_source_ids: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+/// source.relocate 返回：重新定位的结果。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceRelocateResult {
+    pub source_id: String,
+    /// 新的本地路径。
+    pub local_path: String,
+    /// 该源当前的索引行数（**一行都没删**——行还在，等下一轮扫描接回）。
+    #[ts(type = "number")]
+    pub file_count: u64,
+}
+
 /// album.members / file.query 返回元素。
 #[derive(Serialize, TS)]
 pub struct AlbumFileItem {
@@ -566,6 +612,9 @@ pub struct ScanCompletedPayload {
     pub skipped: u64,
     /// 是否被用户取消（取消不是错误，统计为已完成部分）。
     pub cancelled: bool,
+    /// 源根目录**已被删除**（父目录还在）：本轮没遍历任何文件，只把该源的索引行
+    /// 全部置为缺失。前端据此提示「重新定位源路径」。
+    pub root_missing: bool,
 }
 
 /// `scan.error` 载荷。
@@ -810,6 +859,8 @@ pub struct DataCheckPayload {
     pub removed: u64,
     /// 因为源目录不存在而整源跳过的源数（移动硬盘没插 / 网络盘没连）。
     pub sources_skipped: u64,
+    /// 根目录**被删除**（父目录还在）的源数：这些源的索引行被置为缺失，但**不删**。
+    pub sources_deleted: u64,
     /// 整体失败的原因（库打不开）；空 = 两根线都跑到了。
     pub error: Option<String>,
 }

@@ -7,11 +7,12 @@ mod scan_compute;
 mod scan_pool;
 mod scan_task;
 mod scanner;
+pub mod source_path;
 mod watcher;
 
 pub use data_check::{
-    DATA_FORMAT_VERSION, DataFormatReport, MissingSweepReport, StartupCheckReport,
-    normalize_data_format, run_startup_check, sweep_missing_index_rows,
+    DATA_FORMAT_VERSION, DataFormatReport, MISSING_STATUS_ROOT_DELETED, MissingSweepReport,
+    StartupCheckReport, normalize_data_format, run_startup_check, sweep_missing_index_rows,
 };
 pub use derivatives::{DerivativePurge, purge_excluded_derivatives};
 pub use media_type::{default_file_marks, detect_media_type};
@@ -21,6 +22,7 @@ pub use scan_compute::{
 pub use scan_pool::{PIXEL_BUDGET_MP, map_bounded, pixel_cost, worker_count};
 pub use scan_task::DERIVATION_VERSION;
 pub use scanner::{ScanOptions, ScanOutcome, ScanPhase, ScanProgress, Scanner, file_stat};
+pub use source_path::{SourceRootState, classify_source_root};
 pub use watcher::{
     KnownFile, SourceWatcher, WatchDecision, decide, is_relevant_event, relative_key,
 };

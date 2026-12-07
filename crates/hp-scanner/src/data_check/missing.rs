@@ -34,13 +34,31 @@ use hp_core::{HpResult, VerifyStatus};
 use hp_media::ThumbnailCache;
 use hp_repo::RepoDb;
 
+use crate::source_path::{SourceRootState, classify_source_root};
+
+/// `missing_status` = **源根目录被删除**时的取值（D258）。
+///
+/// **为什么它要与 1（文件确实没了）区分开**：`1` 的含义是"上一轮**完整遍历**
+/// 确认过这个文件不在了"；而根目录被删除时，我们**只 stat 了一下**，根本没遍历过——
+/// 文件很可能只是**搬走了**（在源根目录内的子目录之间，或整个根目录换了位置）。
+///
+/// 两者若混为一谈，后果是**真删用户数据**：开发数据的「音乐」源重新定位后，
+/// 启动检查会在扫描的移动识别之前把那 256 行连同 256 条相册成员与 1 条评分一起删掉——
+/// 移动识别根本没机会把它们接回原 id。
+///
+/// 因此：**只有一次完整遍历（源扫描）才能把这一档升级成"确实没了"并删除**。
+/// 启动检查（只 stat、不遍历）只置位、不删。
+pub const MISSING_STATUS_ROOT_DELETED: i64 = 2;
+
 /// 一次启动完整性检查的结果（只用于日志与前端状态栏文案）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MissingSweepReport {
     /// stat 过的源数（目录不在的源不计）。
     pub sources_checked: u64,
-    /// 因为源目录不存在而**整源跳过**的源数。
+    /// 因为源目录不存在而**整源跳过**的源数（源离线：盘没插、网没连）。
     pub sources_skipped: u64,
+    /// 根目录**被删除**（父目录还在）的源数：这些源的行被置为缺失，但**不删**。
+    pub sources_deleted: u64,
     /// 首次发现磁盘上没有、只置位的行数（与扫描的第一步同形）。
     pub marked: u64,
     /// 真删掉的行数（此前已确认缺失、这回仍然不在）。
@@ -83,7 +101,10 @@ pub fn sweep_missing_index_rows(
             continue;
         }
         let root = Path::new(&source.local_path);
-        if source.local_path.trim().is_empty() || !root.is_dir() {
+        // **根目录三态**（D258）：「路径被删除」与「源离线」必须分开——前者要清陈旧
+        // 索引，后者要等盘回来。判据只有一条：**父目录还在不在**。
+        let state = classify_source_root(&source.local_path);
+        if state == SourceRootState::Offline {
             // 源离线不是"文件没了"——整源跳过，一行都不标。
             report.sources_skipped += 1;
             continue;
@@ -98,6 +119,33 @@ pub fn sweep_missing_index_rows(
                 continue;
             }
         };
+        if state == SourceRootState::Deleted {
+            // 路径被删除：整源的行都指向"已经不存在的路径"，全部置缺失位。
+            //
+            // **只置位、不删行**：根目录没了，文件很可能只是搬走了（开发数据的「音乐」源
+            // 有 228 行的文件仍在磁盘上，只是换了位置）。用户可以「重新定位源路径」，
+            // 下一轮扫描靠移动识别把行接回原 id，标签 / 评分 / 相册成员因此不丢。
+            report.sources_deleted += 1;
+            for loc in locations {
+                if loc.missing_status != 0 {
+                    continue;
+                }
+                // 置 **2** 而不是 1：这一档的语义是"根目录没了、文件可能只是搬走了"，
+                // 只有完整遍历（扫描）才能确认它真的没了。见 MISSING_STATUS_ROOT_DELETED。
+                if let Err(e) = db.update_file_status(
+                    &loc.id,
+                    VerifyStatus::Missing,
+                    MISSING_STATUS_ROOT_DELETED,
+                ) {
+                    report
+                        .errors
+                        .push(format!("源 {} 置缺失失败: {e}", source.id.as_str()));
+                } else {
+                    report.marked += 1;
+                }
+            }
+            continue;
+        }
         for loc in locations {
             if root.join(&loc.relative_path).exists() {
                 continue;
@@ -111,6 +159,13 @@ pub fn sweep_missing_index_rows(
                 } else {
                     report.marked += 1;
                 }
+                continue;
+            }
+            // **只有 1 档**（"上一轮完整遍历确认过文件没了"）才真删。
+            // 2 档（根目录被删除）必须留着——文件可能只是搬走了，
+            // 要等扫描的移动识别去认领它。启动检查（只 stat、不遍历）
+            // 分不清"文件没了"与"文件搬了"，因此**没有资格**删这一档。
+            if loc.missing_status != 1 {
                 continue;
             }
             if let Some(hash) = loc.content_hash.clone() {
@@ -132,5 +187,24 @@ pub fn sweep_missing_index_rows(
         }
     }
     Ok(report)
+}
+
+/// 把某源**全部**索引行置为「根目录已删除」（只置位、不删行）。
+///
+/// 与本模块的启动检查是**同一份口径**：置 `missing_status = 2` +
+/// `verify_status = missing`，标签 / 评分 / 相册成员 / 批注一律保留。
+///
+/// 扫描器在源根目录被删除时也调它（`scanner.rs`）——同一个问题只该有一个答案，
+/// 两处各写一份必然漂移。
+pub fn mark_source_rows_root_deleted(db: &mut RepoDb, source_id: &str) -> HpResult<u64> {
+    let mut marked = 0u64;
+    for loc in db.list_file_locations_by_source(source_id)? {
+        if loc.missing_status != 0 {
+            continue;
+        }
+        db.update_file_status(&loc.id, VerifyStatus::Missing, MISSING_STATUS_ROOT_DELETED)?;
+        marked += 1;
+    }
+    Ok(marked)
 }
 // SENTINEL-N

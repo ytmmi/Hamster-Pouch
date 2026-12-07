@@ -18,6 +18,7 @@ import { useApp } from "../core/AppContext";
 import { ContextMenu } from "../menu/ContextMenu";
 import { useDismissableLayer } from "../menu/useDismissableLayer";
 import { usePanelMarks } from "../core/panelMarksStore";
+import { suspectSourcesOfAlbum, useClickScan } from "../core/useSourceHealth";
 import { MarkMenuTree, syncAlbumAutoMark } from "./markMenu";
 import { autoMarksOf, effectiveMarksFor } from "../shared/panelMarks";
 import type { AlbumItem } from "../shared/types";
@@ -77,6 +78,9 @@ export function AlbumPanel(): JSX.Element {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
   const albumTree = useMemo(() => buildAlbumTree(albums), [albums]);
+  // **路径可疑时才自动扫描**（D258）：点相册时只扫该相册成员里**路径已失效**的源
+  // （跨源相册不惊动健康大源）；健康相册点了什么也不发生。
+  const scanOnClick = useClickScan();
   /** 右键菜单当前指向的相册（用于决定是否显示「取消同步」）。 */
   const menuAlbum = useMemo(
     () => albums.find((a) => a.id === menu?.albumId),
@@ -548,6 +552,9 @@ export function AlbumPanel(): JSX.Element {
                 marks: effectiveMarksFor(marks, "albums", node.id),
               },
             });
+            // 路径可疑的源才扫（D258）：这一扫把陈旧索引置位，让相册里那排
+            // 点不开的空格子消失；健康源不惊动。
+            scanOnClick(suspectSourcesOfAlbum(node.id));
           }}
           onContextMenu={(e) => {
             e.preventDefault();

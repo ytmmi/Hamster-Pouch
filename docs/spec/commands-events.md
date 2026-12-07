@@ -131,6 +131,8 @@ RFC 0011：布局是**应用级预设**（`layout_presets`，一份布局 = 一�
 | `source.exclusions` | 列出被排除的子目录 | `{ repoId, sourceId? }` | `{ ok, data: { items } }` | **已包装** | 省略 `sourceId` = 整个仓库（面板据此决定「取消排除」是否出现） |
 | `source.exclude` | **排除**一个子目录（含全部后代，软排除） | `{ repoId, sourceId, relativePath }` | `{ ok, data: { items } }` | **已包装** | `items` = 该源排除后的最新清单。源不存在 → `not_found`；空路径 / 含 `.` `..` 段 → `validation`；重复排除幂等（不刷新 `excluded_at`） |
 | `source.unexclude` | 取消排除（逐个勾选恢复） | `{ repoId, sourceId, relativePaths }` | `{ ok, data: { removed, items } }` | **已包装** | `removed` = 实际删掉的排除行数；`items` = 该源剩余清单；空数组 → `removed: 0`（不是错误） |
+| `source.health` | 列出各源的**路径三态** + 相册的可疑源映射（**只读**） | `{ repoId }` | `{ ok, data: { items, suspectAlbumSourceIds } }` | **已包装** | **D258 新增**。`items` = 逐源的 `{ sourceId, rootState, fileCount, pathInvalid }`，`rootState` ∈ `available`（在线）/ `deleted`（路径被删除）/ `offline`（盘没插）。判据只有一条：**父目录还在不在**（`hp_scanner::classify_source_root`）。`suspectAlbumSourceIds` = 相册 id → 该相册成员中**路径可疑**的源 id。源不存在 / 仓库未打开 → `not_found` |
+| `source.relocate` | 把源指向**新的本地路径**（源目录被删除 / 移走后） | `{ repoId, sourceId, localPath }` | `{ ok, data: { sourceId, localPath, fileCount } }` | **已包装** | **D258 新增**。**不删任何一行**：索引行原样留着，下一轮扫描靠**移动识别**（内容哈希一致 + 旧路径已消失）接回原 id，标签 / 评分 / 相册成员因此不丢。路径不是现存目录 → `validation`；源不存在 → `not_found` |
 
 > **本批的 D76 落地细节**：`source.*` 七条 + `task.*` 四条（见 3.7）一并包装；
 > `source.exclusions` / `source.exclude` / `source.unexclude` 是 2026-11 追加的三条（D149），
@@ -144,6 +146,54 @@ RFC 0011：布局是**应用级预设**（`layout_presets`，一份布局 = 一�
 
 `source.unmount.preview` → `{ fileCount, albums[{ albumId, name, members }], memberCount, tagCount,
 ratingCount, colorCount, aiUndoCount, syncAlbumCount, childSourceCount }`。
+
+### 3.2.1 源路径的三态（D258）
+
+**为什么要有三态**：源根目录不在，此前一律被当作「源离线」整源跳过。于是「文件夹被删掉」与
+「移动硬盘没插」成了同一件事——前者是**该清的陈旧索引**，后者是**该等的离线盘**。
+混在一起的后果是：路径已被删除的源，它的旧索引永远停在 `missing_status = 0`，
+界面照常显示一排点不开的空格子，而点源、点相册**都不会触发任何清理**。
+
+**判据只有一条：父目录还在不在**（`hp_scanner::classify_source_root`，单一实现）：
+
+| 根目录 | 父目录 | 状态 | 含义 | 动作 |
+| --- | --- | --- | --- | --- |
+| 在 | — | `available` | 在线 | 正常遍历与校验 |
+| 不在 | **在** | `deleted` | **路径被删除**（文件夹被删掉或被移走） | 整源索引行**置缺失位**（不删行）；点该源/相册时自动发起一次「扫描-基础」 |
+| 不在 | 不在 | `offline` | **源离线**（盘没插、网没连） | **整源跳过**，一行都不动 |
+
+**为什么「路径被删」只置位、不删行**：根目录没了，库里的行**很可能只是搬走了**
+（文件还在磁盘上，只是换了位置）。置位后行仍在库里、标签 / 评分 / 相册成员也仍在；
+用户用 `source.relocate` 把源指向新位置后，下一轮扫描靠**移动识别**
+（内容哈希一致 + 旧路径已消失）把行接回**原 id**，用户数据因此完整回来。
+真删留到「重新定位之后、源根目录重新可用时」的那一轮扫描（D233 的两步法不变）。
+
+**`missing_status` 分两档（这是 D258 的关键取舍）**：
+
+| 档 | 含义 | 谁写的 | 谁能删它 |
+| --- | --- | --- | --- |
+| `1` | **文件确实没了**——上一轮**完整遍历**确认过它不在磁盘上 | 源扫描 | 下一轮完整遍历仍不在 → **真删** |
+| `2` | **源根目录被删除**——只 stat 了一下，**根本没遍历过**，文件可能只是搬走了 | 启动检查 / 扫描的「根目录被删」分支 | **只有一次完整遍历**才能把它升级成 `1`；升级后的**下一轮**才真删 |
+
+**为什么必须分两档**：混为一谈的后果是**真删用户数据**——开发数据的「音乐」源重新定位后，
+启动检查会在扫描的移动识别之前把那 256 行连同 256 条相册成员与 1 条评分一起删掉，
+移动识别根本没机会把它们接回原 id。启动检查**只 stat、不遍历**，因此**没有资格**下
+「文件确实没了」的结论；它能下的结论只有「源根目录没了」。
+
+**三处消费方，同一条口径**：
+
+| 位置 | 行为 |
+| --- | --- |
+| 启动期完整性检查（`data_check::missing`） | `deleted` → 整源置缺失位；`offline` → 整源跳过 |
+| 源扫描（`Scanner::scan_source_inner`） | `deleted` → 置缺失位并如实回报 `rootMissing`（**不报错**）；`offline` → 报 `not_found`（「源离线」） |
+| 界面点击（`source.health` + `core/sourceHealthStore.ts`） | 只有 `deleted` 的源在点击时自动发起「扫描-基础」；`offline` 与 `available` 都不扫 |
+
+**为什么点健康源不扫描**：增删改的检测是**实时监听 + 定期全量校验兜底**（D9）的职责；
+点一下就起长任务会让界面很吵。点源只切换视图。
+
+**为什么点相册的范围是「该相册有成员、且路径可疑的源」**：相册成员可跨源，
+把健康大源一起扫了既慢又没必要。`source.health` 的 `suspectAlbumSourceIds` 就是这个映射，
+界面点相册时**不必再查一次库**。
 
 **完全卸载语义（用户已确认的口径）**：`source.unmount` 是后台任务，带进度浮窗，
 在**一个事务**里删除该源在本仓库的**全部数据**，最后删除源记录：
@@ -658,7 +708,7 @@ manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
 | 事件 | 载荷 |
 | --- | --- |
 | `scan.progress` | `{ taskId, sourceId, processed, total, phase, pausable }`（**2026-09 追加 `pausable`**：整源扫描为 `true`；**单文件 `file.reanalyze` 复用同一条事件**但为 `false`（没有暂停点）→ 浮窗据此不渲染暂停按钮。单文件分析的进度帧是 `total = 0` = 总数未知 → 不定进度条） |
-| `scan.completed` | `{ taskId, sourceId, indexed, changed, missing, removed, skipped, cancelled }`（**2026-11-17 补全（D233）**：本节此前只列了前四项，实现里 `skipped` / `cancelled` 早就发出去了。`removed` 是**新增**：本轮清理掉的行数——上一轮扫描已把某行标成缺失、这一轮它仍然不在磁盘上 → 真删（详见 D233 与缺陷 0049）。浮窗文案随之显示「索引 n / 变更 n / 缺失 n / 清理 n」） |
+| `scan.completed` | `{ taskId, sourceId, indexed, changed, missing, removed, skipped, cancelled, rootMissing }`（**2026-11-17 补全（D233）**：本节此前只列了前四项，实现里 `skipped` / `cancelled` 早就发出去了。`removed` 是**新增**：本轮清理掉的行数——上一轮扫描已把某行标成缺失、这一轮它仍然不在磁盘上 → 真删（详见 D233 与缺陷 0049）。浮窗文案随之显示「索引 n / 变更 n / 缺失 n / 清理 n」）。**`rootMissing` 是 D258 新增**：源根目录**被删除**（父目录还在）时为 `true`——本轮没遍历任何文件，只把该源的索引行全部置为缺失，界面据此提示「重新定位源路径」。源**离线**（父目录也不在）不走这条路：那是 `scan.error`（「源离线」） |
 | `scan.error` | `{ taskId, sourceId, error }` |
 | `source.unmount.progress` | `{ taskId, sourceId, phase, processed, total }`（**2026-09 补入**：正文 §3.2 与代码早就有它，本节此前**漏列**；`phase` ∈ `counting`/`syncRules`/`children`/`derived`/`files`/`source`，`total == 0` 表示该阶段总数未知（界面按不定进度显示）。发射点 `apps/desktop/src-tauri/src/commands/source.rs:347`，DTO `source.rs:90`；前端监听 `apps/desktop/src/app_ui/core/taskStore.ts`） |
 | `source.unmount.completed` | `{ taskId, sourceId, cancelled, members, files, tags, ratings, colors, syncAlbums, childSources }`（**2026-09 补入**，同上：本节此前漏列。`cancelled` 为真时整个事务回滚、什么都没删；发射点 `apps/desktop/src-tauri/src/commands/source.rs:284`，DTO `source.rs:101`） |

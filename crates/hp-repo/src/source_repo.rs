@@ -160,6 +160,29 @@ impl RepoDb {
         Ok(rows)
     }
 
+    /// 重新定位媒体源的本地路径（源目录被删除 / 移走后指向新位置）。
+    ///
+    /// **为什么需要它**：源根目录没了，库里的行多半只是"路径失效"，而不是"文件没了"
+    /// （文件可能整体搬到了别处）。把路径改回新位置后，下一轮扫描靠**移动识别**
+    /// （内容哈希一致 + 旧路径已消失）把行接回原 id，标签 / 评分 / 相册成员因此保住。
+    ///
+    /// 本层**不校验目录是否存在**——那是命令层的判据（路径不对就别写库）。
+    pub fn relocate_source(&mut self, source_id: &str, local_path: &str) -> HpResult<()> {
+        require_nonempty(source_id, "媒体源 ID")?;
+        require_nonempty(local_path, "媒体源路径")?;
+        let n = self
+            .conn()
+            .execute(
+                "UPDATE sources SET local_path = ?2 WHERE id = ?1",
+                params![source_id, local_path],
+            )
+            .map_err(|e| store_err("重新定位媒体源路径", e))?;
+        if n == 0 {
+            return Err(HpError::NotFound(format!("媒体源不存在: {source_id}")));
+        }
+        Ok(())
+    }
+
     /// 按 ID 查询媒体源；不存在返回 `None`。
     pub fn get_source(&self, source_id: &str) -> HpResult<Option<Source>> {
         self.conn()

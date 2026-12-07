@@ -212,6 +212,8 @@ fn main() {
             commands::source::source_list,
             commands::source::source_tree,
             commands::source::source_scan,
+            commands::source::source_health,
+            commands::source::source_relocate,
             commands::source::source_exclusions,
             commands::source::source_exclude,
             commands::source::source_unexclude,

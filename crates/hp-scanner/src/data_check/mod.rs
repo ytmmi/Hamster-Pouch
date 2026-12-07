@@ -36,4 +36,7 @@ pub mod missing;
 
 pub use check::{StartupCheckReport, run_startup_check};
 pub use format::{DATA_FORMAT_VERSION, DataFormatReport, normalize_data_format};
-pub use missing::{MissingSweepReport, sweep_missing_index_rows};
+pub use missing::{
+    MISSING_STATUS_ROOT_DELETED, MissingSweepReport, mark_source_rows_root_deleted,
+    sweep_missing_index_rows,
+};
