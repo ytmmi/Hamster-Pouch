@@ -239,6 +239,71 @@ ALTER TABLE files ADD COLUMN index_only INTEGER NOT NULL DEFAULT 0;
 - **保留 `width` / `height`**：宽高是索引字段而非衍生产物；清成 NULL 会被 0043 的回填任务当成
   "待回填"重新挑去解码，正是要避免的开销。
 
+### 4.2.4 程序实体 `programs` / `program_runs`（迁移 repo/0017，D262）
+
+```sql
+-- 仓库库迁移 repo/0017（D262，库版本 16 → 17）：程序实体扩展表 + 运行明细。
+CREATE TABLE programs (
+  file_id           TEXT PRIMARY KEY,   -- = files.id（程序根目录的代表行）
+  exe_relative_path TEXT,               -- 主 exe，**相对程序根**；可空 = 未设置（不猜）
+  alt_launches_json TEXT,               -- 备用启动项 JSON 数组；主 exe 恒为第一项
+  version           TEXT,
+  version_source    TEXT,               -- 'manual' | 'dirname' | NULL
+  display_name      TEXT,               -- 可空 = 用目录名
+  description       TEXT,
+  cover_file_name   TEXT,               -- 裸文件名（同 file_covers 口径）
+  icon_status       INTEGER NOT NULL DEFAULT 0,  -- 0 未生成 / 1 已生成 / -1 失败
+  launch_count      INTEGER NOT NULL DEFAULT 0,
+  total_run_seconds INTEGER NOT NULL DEFAULT 0,
+  last_launched_at  TEXT,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE
+);
+
+CREATE TABLE program_runs (
+  id         TEXT PRIMARY KEY,
+  file_id    TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  ended_at   TEXT,                      -- 空 = 会话**未结算**（应用被强杀 / 进程还在跑）
+  seconds    INTEGER,                    -- 空 = 未结算，**不得**算成 0 秒
+  estimated  INTEGER NOT NULL DEFAULT 0, -- 1 = 估算值（按该程序最长实测会话估）
+  FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_program_runs_file ON program_runs(file_id, started_at);
+```
+
+口径（2026-12-08 / 第 143 轮裁决 D262，规划见 `docs/roadmap/program-panels-plan.md` §5）：
+
+- **建模是「`files` 代表行 + `programs` 扩展表」**：程序根目录在 `files` 里有一条
+  `media_type = 'program'` 的行；程序专属字段在上面这张表。这样 `file.query` /
+  `album_member` / `file_tags` / `file_marks` / 蓝图类目 / 相册属性**全部照旧可用**
+  （它们都按 `files.id` 关联），而 `files` 不被程序字段污染。
+- **`files.media_type = 'program'` 不需要改 `files` 表**：该列是裸 `TEXT`、无 CHECK 约束
+  （`0001_init.sql` 如此，`pdf` 那次就没要迁移）。
+- **程序行的 `files` 列口径**：`content_hash` 恒 `NULL`（**绝不**对目录算内容哈希——
+  单个游戏目录可达 GB 级，规划 §3.2 ⑦）；`thumb_status` 恒 `0`（图标走
+  `program.icon` 与 `path_for_program_icon`，按 `file_id` 而非内容哈希寻址）；
+  `width` / `height` / `perceptual_hash` / `media_info_json` 恒 `NULL`；
+  `size` / `mtime` 是**目录自身**的（非递归），只当"变没变"的弱信号。
+- **`programs` 行是可选的是特性不是缺陷**：`files` 行在、`programs` 行不在 =
+  "已登记为程序但还没配置主 exe / 版本 / 简介"，降级显示而非报错。
+- **`exe_relative_path` 存相对路径而不是绝对路径**：源被重新定位 / 整个源整夹搬走后
+  仍然有效（与 `file_covers` 只存裸文件名同一条理由）。**安全边界**：`program.launch`
+  只启动这一列里的值，前端不能传入任意路径（规划 §13.1 ②）。
+- **`version_source` 的唯一用途是"用户没改过时跟随目录名"**：`'manual'` 之后目录名
+  不再覆盖 `version`——与扫描补默认标记同口径，**用户的判定权不被自动逻辑打回**。
+- **未结算会话的估值（裁决 6）**：应用被强杀后，下次启动时发现 `ended_at IS NULL` 的行
+  → 按该程序"已记录到的最长已结算会话"估一个值写 `seconds` 并置 `estimated = 1`；
+  一条已结算会话都没有时回落为 0。估值**恒不超过**最长实测会话，界面上以 `≈` 前缀区分。
+  为什么不结算到下次启动时刻：那会把"关机后隔三天再打开"变成一条 72 小时的会话。
+- **两张表都登记在 `purge_repo::DERIVED_TABLES` 与 `SourceDataCounts`**（成对）：漏了不会
+  报错，只会让卸载进度条总数偏小、并留下指向已删文件的孤儿行。
+- **程序目录不递归索引**：`hp-scanner` 的 `WalkDir` 在进入目录之前用
+  `is_excluded_path(dir_rel, program_root_prefixes(source_id))` 判，命中即
+  `skip_current_dir()`。判据**只能是"已登记的程序根"**——"扫到 exe 就剪枝"会在实测样本上
+  把用户登记的那层与它的父目录一起剪掉（规划 §10.3）。
+
 ### 4.3 文件索引 `files`
 
 ```sql
@@ -728,7 +793,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_blueprints_default
 ## 5. 迁移策略
 
 - 三库**共用同一个版本追踪机制**：`PRAGMA user_version`。执行器在 `crates/hp-db/src/migrate.rs`（读版本 → 每版一事务执行 → 同事务写回 `user_version`），对外只经 `hp_db::Db::apply_migrations` 调用：`crates/hp-repo/src/repo_db.rs`、`crates/hp-global/src/global_db.rs`、`crates/hp-dict/src/dict_db.rs`、`crates/hp-dict/src/tag_lib_db.rs` 各调一次（D185 起开库流程下沉到 `hp-db`，迁移清单仍留在各句柄里）。
-  - **当前仓库库版本 = 16**（`0016` 为 `files.index_only` 被排除子树的「仅索引」标记（D164）；`0015` 为 `files.width` / `files.height` 图片显示宽高（可空、可回填，缺陷 0043）；`0014` 为 `source_exclusion` 媒体源子目录排除表（软排除，与卸载同形但可还原，D149）；`0013` 为 `albums.sort_order` 同级排序位 + `idx_albums_repo_order`（拖拽排序，D132）；`0012` 为相册同步镜像身份列 + `album_sync_exclusion`（同步相册镜像树、只增不删、位置与源一致，D129）；`0011` 为 `reader_annotations` 阅读批注表（书签 / 笔记 / 高亮，D113）；`0010` 为 `file_marks` 一对多标记表 + 存量搬迁；`0009` 为 `file_covers` 表；`0008` 为 `files.subtype` 列（**已废弃**）；`0007` 为 `album_member(file_id)` 索引；读 `repo_db.rs`）。
+  - **当前仓库库版本 = 17**（`0017` 为 `programs` / `program_runs` 程序实体扩展表与运行明细（D262，2026-12-08）；`0016` 为 `files.index_only` 被排除子树的「仅索引」标记（D164）；`0015` 为 `files.width` / `files.height` 图片显示宽高（可空、可回填，缺陷 0043）；`0014` 为 `source_exclusion` 媒体源子目录排除表（软排除，与卸载同形但可还原，D149）；`0013` 为 `albums.sort_order` 同级排序位 + `idx_albums_repo_order`（拖拽排序，D132）；`0012` 为相册同步镜像身份列 + `album_sync_exclusion`（同步相册镜像树、只增不删、位置与源一致，D129）；`0011` 为 `reader_annotations` 阅读批注表（书签 / 笔记 / 高亮，D113）；`0010` 为 `file_marks` 一对多标记表 + 存量搬迁；`0009` 为 `file_covers` 表；`0008` 为 `files.subtype` 列（**已废弃**）；`0007` 为 `album_member(file_id)` 索引；读 `repo_db.rs`）。
   - **当前全局配置库版本 = 5**（`global/0001_init` … `global/0005_layout_presets`，见 `crates/hp-global/src/global_db.rs:16`-`21` 的五个 `include_str!`；0005 建 `layout_presets` / `layout_bindings` 并折算 `panel_layouts`）；全局库内**没有**镜像表（没有 `global_meta`）。
   - **当前词库版本 = 1**（`dict_db.rs:19`）；`dict_meta`（`dict/0001:6-9`）是数据元信息 K/V，**不是** schema 版本。
 - **`repo_meta.schema_version` 是**镜像键**，每次打开仓库库都按权威值回写**（2026-09 修复缺陷 0006）：`repo_db.rs` 的 `sync_schema_version_meta` 在 `open_inner` 的汇总点（`apply_migrations` 与蓝图文档迁移之后）执行，**新建与打开两条路径共用这一处**，因此升级过的库不再与 `user_version` 分叉。回写**不能**下沉到迁移执行器（`crates/hp-db/src/migrate.rs`）：那个执行器由四个库共用，且只有仓库库**有** `repo_meta`。**版本判断一律以 `PRAGMA user_version` 为准**，不要读镜像键（该键仍无读取方）。

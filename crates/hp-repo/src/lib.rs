@@ -12,6 +12,7 @@ mod cover_repo;
 mod file_repo;
 mod format_repo;
 mod ops_repo;
+mod program_repo;
 mod purge_repo;
 mod rating_repo;
 mod repo_db;
@@ -29,6 +30,7 @@ pub use file_repo::{
 };
 pub use hp_pathrule::{is_excluded_path, retain_visible_paths};
 pub use ops_repo::OpsHistoryRow;
+pub use program_repo::{NewProgram, ProgramPatch, ProgramRow, ProgramRunRow, ProgramRunSummary};
 pub use purge_repo::{PurgePhase, PurgeResult, SourceDataCounts};
 pub use repo_db::RepoDb;
 pub use source_exclusion_repo::SourceExclusion;

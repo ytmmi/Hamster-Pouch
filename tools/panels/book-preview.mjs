@@ -859,15 +859,18 @@ check(
 check(
   "Rust：`pdf` 与文本类**入库口径相同**（照算内容哈希、不产出索引期派生数据）",
   // 合成一个 arm 写两遍一模一样的代码，只会在下次改动时漏掉其中一个。
-  /MediaType::Text \| MediaType::Pdf => \{/.test(
+  // **`MediaType::Program` 允许并进这两支**（D262）：它同样是"不产出索引期派生数据"的一档，
+  // 差别只在**连内容哈希都不算**（目录哈希要把 GB 级读一遍）。因此下面三条正则都写成
+  // 「Text | Pdf」+ 可选的「| Program」：新增一档时不必再动这三处，但**少了 Text|Pdf 会红**。
+  /MediaType::Text \| MediaType::Pdf(?: \| MediaType::Program)? => \{/.test(
     readFileSync(join(ROOT, "crates/hp-scanner/src/scan_task.rs"), "utf8"),
   ) &&
     // 缩略图：PDF 的封面走 `book.meta` 的磁盘缓存，索引期**不**产出缩略图。
-    /MediaType::Text \| MediaType::Pdf => false/.test(FILE_BRIDGE_SRC) &&
+    /MediaType::Text \| MediaType::Pdf(?: \| MediaType::Program)? => false/.test(FILE_BRIDGE_SRC) &&
     // 缩略图格式表：文本与 PDF 都没有缩略图（`hp-media`）。
     // **音频不在这一支**（2026-10-17 / D115）：它有自己的波形图格式
     // （`ThumbFormat::WaveformPng`，见下一条断言），因此这里的取值域只含文本与 PDF。
-    /MediaType::Text \| MediaType::Pdf => None/.test(
+    /MediaType::Text \| MediaType::Pdf(?: \| MediaType::Program)? => None/.test(
       readFileSync(join(ROOT, "crates/hp-media/src/cache.rs"), "utf8"),
     ),
 );

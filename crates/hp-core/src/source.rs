@@ -32,22 +32,20 @@ impl fmt::Display for SourceId {
     }
 }
 
-/// 文件媒体类型。`files` 表存 `image`/`video`/`audio`/`text`/`pdf`。
+/// 文件媒体类型。`files` 表存 `image`/`video`/`audio`/`text`/`pdf`/`program`。
 ///
 /// `multimedia` 是相册属性概念（M3），不属于文件媒体类型。
 ///
-/// **四类的入库口径各不相同**（这是本节最重要的一件事）：
+/// **六类的入库口径各不相同**（这是本节最重要的一件事）：
 /// - 音频（`Audio`）是 D11 的**占位行**：无内容哈希、无缩略图、无派生数据；
 /// - 文本（`Text`，2026-10）是**完整索引行**（内容哈希照算，用于移动识别与去重），
 ///   只是不产出感知哈希 / 缩略图 / 调色板；
 /// - PDF（`Pdf`，2026-10-11）与文本**同一档**：照算内容哈希、不产出索引期派生数据。
 ///   它的封面与正文都是**栅格化**出来的，成本高（实测 20–122 ms/页），因此走
-///   `book.meta` / `book.content` 的**按内容哈希磁盘缓存**，不进索引（见 `hp-pdf`）。
-///
-/// **PDF 为什么不是 `Text`**：`pdf` 是二进制容器（`%PDF-` magic bytes），
-/// 编码判定与"按字符分页"那一整套对它完全不适用；把它并进 `Text` 会让
-/// "文本类"这个类目对 PDF 变成一句谎话，且查看器 / 元数据的文本分支处处要排除它。
-/// 它是**自己的类目**（与 `image` / `video` / `audio` / `text` 平级）。
+///   `book.meta` / `book.content` 的**按内容哈希磁盘缓存**，不进索引（见 `hp-pdf`）；
+/// - 程序（`Program`，2026-12-08 / D262）是**文件夹级**条目：`relative_path` 指向
+///   **目录**，`content_hash` 恒 `NULL`、不产出任何派生数据，专属字段在 `programs`
+///   表里（见该变体的文档）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaType {
     Image,
@@ -66,6 +64,22 @@ pub enum MediaType {
     /// PDF 只有一种格式，再分一层没有语义。封面（第一页）与逐页正文由 `hp-pdf`
     /// 栅格化，走 `book.meta` / `book.content` 的磁盘缓存。
     Pdf,
+    /// **程序**（绿色版程序文件夹，2026-12-08 / D262）——本轮唯一的**文件夹级**条目。
+    ///
+    /// 与其余五档的**根本区别**：它们的 `relative_path` 指向**文件**，这一档指向**目录**。
+    /// 后果是一条必须由代码与门禁共同守住的硬约束（规划 §10.2）：
+    /// **凡按 `relative_path` 拼绝对路径去读内容 / 操作磁盘的入口，都必须先判
+    /// `media_type != Program`**——否则会把一个 GB 级目录交给解码器、回收站或复制器。
+    /// 已加判的六条命令见 `commands/{file,fsops}.rs`（`reject_program_rows`）。
+    ///
+    /// 它**不走**扫描器的扩展名判定（目录没有扩展名），只由 `program.register` 写入；
+    /// 因此 `ext_to_media_type` 里刻意**没有**它的分支。`content_hash` 恒 `NULL`
+    /// （目录哈希要把 GB 级读一遍，见规划 §3.2 ⑦），缩略图状态恒 `NotGenerated`，
+    /// 图标走 `program.icon` 的独立缓存路径（`path_for_program_icon`）。
+    ///
+    /// 它**不是**类目类型的新取值：`CLASS_MEDIA_TYPES` 仍 9 项
+    /// （程序类目用 `unlimited`，细分交给 `game` / `tool` 标记，见 D262 裁决 7）。
+    Program,
 }
 
 impl MediaType {
@@ -77,6 +91,7 @@ impl MediaType {
             MediaType::Audio => "audio",
             MediaType::Text => "text",
             MediaType::Pdf => "pdf",
+            MediaType::Program => "program",
         }
     }
 
@@ -88,6 +103,7 @@ impl MediaType {
             "audio" => Some(MediaType::Audio),
             "text" => Some(MediaType::Text),
             "pdf" => Some(MediaType::Pdf),
+            "program" => Some(MediaType::Program),
             _ => None,
         }
     }
@@ -105,6 +121,18 @@ impl MediaType {
     /// 面板、扫描器、相册三处各写一遍必然漂移。
     pub fn is_book(&self) -> bool {
         matches!(self, MediaType::Text | MediaType::Pdf)
+    }
+
+    /// 该类型是否是**程序**（`relative_path` 指向**目录**的那一档）。
+    ///
+    /// 判据只有一处，因为"这一行能不能按文件去操作"必须只有一个答案：
+    /// 六条会碰磁盘的命令（`file.trash` / `file.rename` / `fsops.copy` / `fsops.move` /
+    /// `file.reanalyze` / `file.backfill`）全部经它拒绝程序行（D262 / 规划 §13.1 ①）。
+    ///
+    /// 与 [`MediaType::is_book`] 并列而不是各命令内联 `== MediaType::Program`：
+    /// 将来若出现第二种"文件夹级"条目（例如压缩包挂载点），改这一处即可。
+    pub fn is_program(&self) -> bool {
+        *self == MediaType::Program
     }
 }
 

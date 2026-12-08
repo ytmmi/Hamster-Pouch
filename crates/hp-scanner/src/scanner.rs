@@ -276,16 +276,48 @@ impl Scanner {
         // 因此补上**首帧**（首个文件，一次性）与**收尾帧**（真实总数，一次性），
         // 中间一律走固定间隔——既不漏掉短遍历，也不逐文件上报拖累性能。
         let mut outcome = ScanOutcome::default();
+        // **已登记的程序根**（D262 / 规划 §10.3）：程序目录内部**一个文件都不索引**。
+        //
+        // 为什么要剪枝而不是"索引了再隐藏"：Unity 游戏的 `*_Data\` 里有大量
+        // `.png` / `.dds` / `.ogg`，不剪的话 `F:\YX` 一个源就会被撑到几万行垃圾
+        // （实测单个游戏目录可达 GB 级）。`source_exclusion`（迁移 0014）**不能借用**：
+        // 它的语义是"仍然索引、只是隐藏"（`files.index_only`），这里要的是**根本不建行**。
+        //
+        // **判据只能是"已登记"**（见 `RepoDb::program_root_prefixes` 的注释）：
+        // "扫到含 exe 的目录就剪枝"会把用户没登记的东西一起剪掉。
+        // 判据每轮扫描现取，因此**取消登记即恢复递归**，不需要额外的收敛任务。
+        let program_prefixes = db.program_root_prefixes(source.id.as_str())?;
         // `WalkDir` 不报总数，因此只能从空 `Vec` 起步（倍增策略下 5 万文件约 16 次扩容，
         // 每次搬整个数组；实测遍历本身 2 万文件只花 0.01 s，扩容不是瓶颈，不做猜测性预分配）。
         let mut entries: Vec<WalkedFile> = Vec::new();
         let mut last_walk_report = Instant::now();
-        for entry in WalkDir::new(root).follow_links(false).into_iter() {
+        // `filter_entry` 的等价写法：**在进入目录之前**判，命中就 `skip_current_dir()`。
+        // 逐个 `walker.next()` 而不是 `for`，因为要在循环体里对 walker 本身下手。
+        let mut walker = WalkDir::new(root).follow_links(false).into_iter();
+        while let Some(entry) = walker.next() {
             if !self.wait_if_paused(extra_cancel)? {
                 outcome.cancelled = true;
                 return Ok(outcome);
             }
             match entry {
+                Ok(e) if e.file_type().is_dir() => {
+                    // 根目录自身（`depth == 0`）永远下探；根目录不可能被登记成程序。
+                    if e.depth() == 0 {
+                        continue;
+                    }
+                    let dir_rel = e
+                        .path()
+                        .strip_prefix(root)
+                        .map(|p| p.to_string_lossy().replace('\\', "/"))
+                        .unwrap_or_default();
+                    if is_excluded_path(&dir_rel, &program_prefixes) {
+                        // 已登记的程序根**自身也跳过**（不是"保留一条目录行"）：
+                        // 程序行的身份归 `program.register` 所有，扫描器不该碰它。
+                        // 缺失检测不会因此误判——那边的判据是"磁盘上还在不在"，
+                        // 目录在就 `continue`，与"这一轮遍历到过"无关。
+                        walker.skip_current_dir();
+                    }
+                }
                 Ok(e) if e.file_type().is_file() => {
                     // **在遍历时就取元数据**（P2-1）：Windows 上这一步是克隆目录枚举
                     // 已带回来的 `WIN32_FIND_DATA`，不发系统调用；放到准备阶段再

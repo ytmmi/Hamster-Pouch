@@ -36,7 +36,7 @@ impl ThumbFormat {
         }
     }
 
-    /// 某媒体类型在该缓存目录里的**缩略图**格式；文本与 PDF 不生成缩略图，返回 `None`。
+    /// 某媒体类型在该缓存目录里的**缩略图**格式；文本 / PDF / 程序不生成缩略图，返回 `None`。
     ///
     /// **音频返回 [`ThumbFormat::WaveformPng`]**（2026-10-17 / D115）：音频从 D11 占位行
     /// 升级为完整索引后，网格单元里显示的就是这张**波形图**——它占据图片缩略图同一个
@@ -52,13 +52,16 @@ impl ThumbFormat {
     ///   `path_for_book_cover`（`ext = "jpg"`）——它同样是"书的封面"，
     ///   不该另立一个缓存路径。
     ///
-    /// 因此这里对两者恒为 `None`，别把两件事混起来。
+    /// 程序（`program`，D262）走**第三条路**：它没有内容哈希（目录哈希不可接受），
+    /// 因此本函数对它恒为 `None`，图标落在
+    /// [`ThumbnailCache::path_for_program_icon`]（按 `file_id` 命名）。
+    /// 别把它接到这里来——那会让 `thumb.get` 拿一个空哈希去拼路径。
     pub fn for_media_type(media_type: MediaType) -> Option<Self> {
         match media_type {
             MediaType::Image => Some(ThumbFormat::Webp),
             MediaType::Video => Some(ThumbFormat::Jpeg),
             MediaType::Audio => Some(ThumbFormat::WaveformPng),
-            MediaType::Text | MediaType::Pdf => None,
+            MediaType::Text | MediaType::Pdf | MediaType::Program => None,
         }
     }
 }
@@ -251,6 +254,37 @@ impl ThumbnailCache {
                 removed += 1;
             }
         }
+        let _ = std::fs::remove_dir(&dir);
+        removed
+    }
+
+    /// **程序图标**的缓存路径（`<key[0..2]>/<key>.program-icon.webp`；2026-12-08 / D262）。
+    ///
+    /// 与上面所有 `path_for_*` 的**根本区别**：`key` 是 `files.id`（UUID），**不是内容哈希**。
+    /// 程序行没有内容哈希——算它意味着把整个目录读一遍（规划 §3.2 ⑦ 实测单个游戏可达
+    /// GB 级）。UUID 在重扫时会被复用（`scanner.rs` 的 id 复用），因此"同一个程序重扫后
+    /// 图标仍命中"这条性质成立。
+    ///
+    /// 名字里带 `.program-icon.` 这一段是有意的：`purge_hash` 按 `<hash>.` 前缀扫分片目录，
+    /// 而程序图标**不以任何内容哈希开头**，所以两者天然互不误删（卸载源时按
+    /// `programs.file_id` 逐个清理，见 `purge_program_icons`）。
+    pub fn path_for_program_icon(&self, program_key: &str) -> PathBuf {
+        self.shard_dir(program_key)
+            .join(format!("{program_key}.program-icon.webp"))
+    }
+
+    /// 删除某**程序**（按 `file_id`）的图标缓存，返回删掉的文件数。
+    ///
+    /// `purge_hash` 只看内容哈希前缀，管不到这一条——两者是**两条独立的键**，
+    /// 这也是本函数存在的唯一理由（卸载源时两张表都要清）。
+    pub fn purge_program_icon(&self, program_key: &str) -> u64 {
+        if program_key.is_empty() {
+            return 0;
+        }
+        let dir = self.shard_dir(program_key);
+        let path = self.path_for_program_icon(program_key);
+        let removed = u64::from(std::fs::remove_file(&path).is_ok());
+        // 分片目录里若无别的产物则顺手删掉（失败忽略，与 `purge_hash` 同口径）。
         let _ = std::fs::remove_dir(&dir);
         removed
     }

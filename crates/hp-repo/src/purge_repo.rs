@@ -15,6 +15,10 @@
 //! | `file_auto_tags` | `file_id` → files | 删除（同上） |
 //! | `ratings` | `file_id` → files | 删除 |
 //! | `color_refs` | `file_id` → files | 删除 |
+//! | `file_covers` | `file_id` → files（迁移 0009） | 删除 |
+//! | `reader_annotations` | `file_id` → files（迁移 0011） | 删除 |
+//! | `programs` | `file_id` → files（迁移 0017） | 删除 |
+//! | `program_runs` | `file_id` → files（迁移 0017） | 删除 |
 //! | `ai_tag_undo` | `file_id`（无 FK） | 删除（其可撤销的 tag 已不存在） |
 //! | `album_sync_rule` | `source_id` → sources | 删除；对应跟随相册 **kind 改为 fixed**（否则相册会指向已删除的源） |
 //! | `album_sync_state` | `source_id` → sources | 删除 |
@@ -57,6 +61,10 @@ pub struct SourceDataCounts {
     pub marks: u64,
     /// 阅读批注数（书签 / 笔记 / 高亮，迁移 0011；D113）。
     pub annotations: u64,
+    /// 程序扩展行数（迁移 0017，D262）。
+    pub programs: u64,
+    /// 程序运行明细行数（迁移 0017，D262）。
+    pub program_runs: u64,
     /// AI 覆盖撤销记录条数。
     pub ai_undo: u64,
     /// 同步相册成员排除条数（迁移 0012，D128）。
@@ -81,6 +89,8 @@ impl SourceDataCounts {
             + self.covers
             + self.marks
             + self.annotations
+            + self.programs
+            + self.program_runs
             + self.ai_undo
             + self.sync_exclusions
     }
@@ -132,6 +142,10 @@ pub enum PurgePhase {
 ///
 /// 上述派生表都按 `file_id` 关联，因此可以直接走下面统一的
 /// `DELETE FROM {table} WHERE file_id IN (SELECT id FROM files WHERE source_id = ?1)`。
+///
+/// **2026-12-08（D262）补登两张程序表**：`program_runs` 必须在 `programs` **之前**
+/// （它只引用 `files`，先删谁都不会坏外键；但按"明细 → 主表"的顺序读起来才与其它表一致）。
+/// 漏了它们的后果与上面两张一样：卸载源之后留下指向已删文件的孤儿行。
 pub(crate) const DERIVED_TABLES: &[&str] = &[
     "album_member",
     "file_tags",
@@ -141,6 +155,8 @@ pub(crate) const DERIVED_TABLES: &[&str] = &[
     "color_refs",
     "file_covers",
     "reader_annotations",
+    "program_runs",
+    "programs",
     "ai_tag_undo",
     "album_sync_exclusion",
 ];
@@ -172,6 +188,8 @@ impl RepoDb {
             covers: count("file_covers")?,
             marks: count("file_marks")?,
             annotations: count("reader_annotations")?,
+            programs: count("programs")?,
+            program_runs: count("program_runs")?,
             ai_undo: count("ai_tag_undo")?,
             sync_exclusions: count("album_sync_exclusion")?,
             sync_albums: scalar("SELECT COUNT(*) FROM album_sync_rule WHERE source_id = ?1")?,
@@ -288,6 +306,9 @@ impl RepoDb {
                 // 标记与阅读批注：本次一并补登（见 `DERIVED_TABLES` 的说明）。
                 "file_marks" => removed.marks = n,
                 "reader_annotations" => removed.annotations = n,
+                // 程序扩展行与运行明细（D262）。
+                "programs" => removed.programs = n,
+                "program_runs" => removed.program_runs = n,
                 "ai_tag_undo" => removed.ai_undo = n,
                 "album_sync_exclusion" => removed.sync_exclusions = n,
                 _ => {}

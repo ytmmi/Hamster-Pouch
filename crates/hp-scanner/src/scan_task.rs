@@ -346,6 +346,14 @@ pub fn compute(prepared: &Prepared, options: &ScanOptions) -> Computed {
                 ..Computed::default()
             }
         }
+        // 程序（2026-12-08 / D262）：**一个字节都不读**，恒返回空产物。
+        //
+        // 这条分支在正常扫描里根本走不到——`scanner.rs` 的 `filter_entry` 已经把已登记的
+        // 程序根整棵子树剪掉，程序行只由 `program.register` 建。留着它是**防御性的**：
+        // 万一某条路径（未来的 watcher / 手工重扫 / 插件直调）把程序行送进来，
+        // 这里必须给出"无哈希、无缩略图、无派生数据"的空产物，而不是去 hash 一个目录
+        // （`hash_file` 对目录会失败并把它标成 `unreadable`，那会让程序行显示成"损坏"）。
+        MediaType::Program => Computed::default(),
     }
 }
 

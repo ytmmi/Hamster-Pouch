@@ -188,9 +188,27 @@ check(
   if (drift) {
     // 反引号在模板字符串里会打架，这里用字符常量拼正则（可读性用注释补）。
     const TICK = String.fromCharCode(96);
+    // ⚠️ 这里的数字类必须写成 "\\d"（JS 字符串里两个字符 → 正则里 `\d`）。
+    // 曾经写成 "\\\\d"（正则里是 `\\d`，匹配一段字面反斜杠），于是这条正则**永远
+    // 匹配不到**、每次都走下面的 SKIP，而整份门禁仍报全绿——一次典型的"门禁失效
+    // 形态是永远绿而不是永远红"。SKIP 分支不再能掩盖它：下面有解析器自检。
     const driftRE = new RegExp(
-      ["个文件：", TICK, "repo/", TICK, " (\\\\d+)、", TICK, "global/", TICK, " (\\\\d+)、", TICK, "dict/", TICK, " (\\\\d+)、", TICK, "dict_lib/", TICK, " (\\\\d+)"].join(""),
+      ["个文件：", TICK, "repo/", TICK, " (\\d+)、", TICK, "global/", TICK, " (\\d+)、", TICK, "dict/", TICK, " (\\d+)、", TICK, "dict_lib/", TICK, " (\\d+)"].join(""),
     );
+    // 解析器自检（同本文件「断言 1」的口径）：先用人写的样例句往返一次，
+    // 正则写坏、捕获组写丢时**当场变红**，而不是让下面的 SKIP 把它咽下去。
+    {
+      const sample =
+        "**23** 个文件：" + TICK + "repo/" + TICK + " 16、" + TICK + "global/" + TICK + " 5、" +
+        TICK + "dict/" + TICK + " 1、" + TICK + "dict_lib/" + TICK + " 1";
+      const probe = driftRE.exec(sample);
+      const got = probe ? probe.slice(1, 5).map(Number) : [];
+      check(
+        "schema-drift 迁移数声明的解析器可用（样例句能取到 16/5/1/1）",
+        got.length === 4 && got.join("/") === "16/5/1/1",
+        got.length ? `实际 ${got.join("/")}` : "正则没抓到任何数字",
+      );
+    }
     const m = driftRE.exec(drift);
     if (m) {
       const declared = m.slice(1, 5).map(Number);

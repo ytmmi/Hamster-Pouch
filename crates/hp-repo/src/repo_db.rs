@@ -31,6 +31,8 @@ const REPO_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/repo/0015_image_dimensions.sql"),
     // 被排除子树的「仅索引」标记（排除时清衍生产物）：2026-11-12。
     include_str!("../migrations/repo/0016_index_only.sql"),
+    // 程序实体扩展表 + 运行明细（`programs` / `program_runs`）：D262，2026-12-08。
+    include_str!("../migrations/repo/0017_programs.sql"),
 ];
 
 /// `repo_meta` 里「某源派生参数版本」的键名前缀。

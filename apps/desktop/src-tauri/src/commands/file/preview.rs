@@ -87,7 +87,11 @@ fn generate_thumbnail(cache: hp_media::ThumbnailCache, job: ThumbJob) -> bool {
         //   `txt` 由前端用文件名渲染文字封面；
         // - PDF：封面是**第一页栅格化**出来的（`hp_pdf`），同样走 `book.meta` 的磁盘缓存。
         // 两者在这里恒为"没有缩略图"。
-        MediaType::Text | MediaType::Pdf => false,
+        //
+        // 程序（`program`，D262）同理恒为 `false`：它连内容哈希都没有，
+        // 图标走 `program.icon`（`path_for_program_icon`，按 `file_id` 寻址）。
+        // **不要**在这里给它接图标生成——本函数的入参是内容哈希，程序行拿不到。
+        MediaType::Text | MediaType::Pdf | MediaType::Program => false,
     }
 }
 
