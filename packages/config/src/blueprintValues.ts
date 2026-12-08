@@ -236,6 +236,18 @@ export const MANGA_MARK = "manga";
 export const PROGRAM_MARK = "program";
 
 /**
+ * 游戏标记 id（`程序` 之下的细分，2026-12-08 / D262 裁决 5 连带项）。
+ *
+ * **只是标记的子项，不是新的 MediaType、也不是新的类目类型**（与 `music` 之于 `audio`
+ * 同一条口径）。一个程序可以**同时**带 `program` 与 `game`——正是既有"标记可交叉"的口径
+ * （D102 的 `manga` 例子）。
+ */
+export const GAME_MARK = "game";
+
+/** 工具标记 id（与 {@link GAME_MARK} 同一层，同为 `程序` 之下的细分）。 */
+export const TOOL_MARK = "tool";
+
+/**
  * **标记清单**（`mark` 节点的 `mark` 字段引用它，2026-10-10 / D102）——**可注册**。
  *
  * 标记与类目**正交、可交叉**：用户口径的模型是「`漫画.zip` 的类目是压缩包，
@@ -256,6 +268,10 @@ export const PROGRAM_MARK = "program";
  * 其内的图像就是这本漫画的页）。因此清单要覆盖"媒体 / 文档 / 程序"三层常见语义，
  * 而不只是电子书与漫画两项。
  *
+ * **2026-12-08（D262）由 10 项扩为 12 项**：`程序` 之下加「游戏」「工具」两个细分
+ * （裁决 5 的连带项）。它们**只能追加在尾部**——顺序不变式见
+ * [`BLUEPRINT_MARK_TREE`] 的文档与 `tools/panels/book-preview.mjs` 的 TS↔Rust 逐项断言。
+ *
  * 清单的**顺序即树顺序**（见 [`BLUEPRINT_MARK_TREE`]），也是蓝图属性面板下拉的顺序：
  * 蓝图按稳定 id 分派行为，顺序漂移会让同一份文档在不同版本里读到不同的默认候选。
  */
@@ -270,6 +286,11 @@ export const BLUEPRINT_BUILTIN_MARKS = [
   BOOK_MARK,
   MANGA_MARK,
   PROGRAM_MARK,
+  // 2026-12-08（D262）：`程序` 之下的两个细分。
+  // **只能追加在尾部**——`program` 是扁平清单的末项，树里它的 children 先序遍历
+  // 恰好续在它后面。插到别处会让"树先序 == 扁平清单"立刻不等（门禁会抓到）。
+  GAME_MARK,
+  TOOL_MARK,
 ] as const;
 
 /**
@@ -277,14 +298,14 @@ export const BLUEPRINT_BUILTIN_MARKS = [
  *
  * 关键前提：**蓝图节点模型是扁平的**（v3 / D137 起结构树为
  * `面板 ⊃ 类目 ⊃ {子类, 对象} ⊃ 标记`，每个标记一个节点，
- * 标记之间**没有**父标记关系）。这里的树只回答"右键菜单里这 10 项该怎么折叠显示"，
+ * 标记之间**没有**父标记关系）。这里的树只回答"右键菜单里这 12 项该怎么折叠显示"，
  * 以及文档怎么描述它们的分组语义；**不要**据此推出"标记可以挂标记"——那会引入
  * 第 13 种层级、破坏既有校验与端口表。
  *
  * 分组（用户 2026-11-01 裁决原话："第一级是媒体、文档、程序"）：
  * - 媒体 ⊃ {图像, 视频, 音频 ⊃ {音乐}}
  * - 文档 ⊃ {文本, 图书, 漫画}
- * - 程序
+ * - 程序 ⊃ {游戏, 工具}（2026-12-08 / D262）
  *
  * 树的**先序遍历**结果必须与 [`BLUEPRINT_BUILTIN_MARKS`] **逐项相等**（C 线门禁断言）；
  * 两者是"同一份清单的两种视图"，任一处单独增删都会让菜单与蓝图下拉分家。
@@ -302,7 +323,14 @@ export const BLUEPRINT_MARK_TREE: readonly BlueprintMarkTreeNode[] = [
     id: DOCUMENT_MARK,
     children: [{ id: TEXT_MARK }, { id: BOOK_MARK }, { id: MANGA_MARK }],
   },
-  { id: PROGRAM_MARK },
+  // 2026-12-08（D262）：`程序` 不再是叶子——它下面有「游戏」「工具」两个**细分**。
+  // 这个 children 数组的唯一作用就是让右键菜单能折叠成
+  // `程序 ⊃ {游戏, 工具}` 的一组；**节点模型与存储仍是扁平的 12 个 id**，
+  // 不要据此推出"标记可以挂标记"（那会引入第 13 种层级、破坏既有校验与端口表）。
+  //
+  // 先序遍历这里的 children 恰好产出 `program, game, tool`，与
+  // `BLUEPRINT_BUILTIN_MARKS` 的尾部三项**逐项相等**——这是那条门禁断言的全部内容。
+  { id: PROGRAM_MARK, children: [{ id: GAME_MARK }, { id: TOOL_MARK }] },
 ];
 
 /** 系统标记树的一个节点（`id` 即标记 id；`children` 只影响菜单/文档的分组显示）。 */

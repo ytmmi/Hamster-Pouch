@@ -137,6 +137,9 @@ export const zhCN = {
   "album.media.image": "图像",
   "album.media.video": "视频",
   "album.media.audio": "音频",
+  // 2026-12-08（D262）：两档新属性。「文档」是补既有遗漏（书此前进不了任何相册）。
+  "album.media.document": "文档",
+  "album.media.program": "程序",
   "album.inherit": "继承",
   "album.rename": "重命名相册",
   "album.delete": "删除相册",
@@ -935,6 +938,9 @@ export const zhCN = {
   "blueprint.mark.book": "书籍",
   "blueprint.mark.manga": "漫画",
   "blueprint.mark.program": "程序",
+  // 2026-12-08（D262）：`程序` 之下的两个细分标记。
+  "blueprint.mark.game": "游戏",
+  "blueprint.mark.tool": "工具",
   // **类目**节点的专用显示名（D135）：相册面板下只有「相册」，源面板下只有「源」。
   // v3 起标记挂在对象之下，本条不再与「标记父级」有关；键名沿用 D134 的
   // `blueprint.object.*`（改键名要牵动三语，收益为零），实际判定在 `blueprintLabels`

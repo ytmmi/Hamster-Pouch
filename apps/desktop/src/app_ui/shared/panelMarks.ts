@@ -109,7 +109,11 @@ export function normalizeCustomMarkName(raw: string): string {
 /**
  * 相册媒体属性 → 派生标记 id（用户裁决：属性 → **同名标记，各打一个**）。
  *
- * `multimedia`（媒体属性的"全部"）对应 `media` 标记本身；其余三者同名。
+ * `multimedia`（媒体属性的"全部"）对应 `media` 标记本身；其余同名。
+ * **`document` / `program` 两档有各自的同名标记**（2026-12-08 / D262）——
+ * 漏了它们会落到 `default` 分支派生出**"媒体"标记**：它照样落库、可取消、
+ * 出现在菜单里，只是语义完全错配（设了「程序」属性却给打上"媒体"）。
+ *
  * 未知取值一律回落 `media`：媒体属性是后端枚举，脏值意味着"属性读不出来"，
  * 给一个覆盖全部媒体的标记比给空更接近真实语义。
  */
@@ -121,6 +125,11 @@ export function derivedMarkOfMediaType(mediaType: string | null | undefined): st
       return "video";
     case "audio":
       return "audio";
+    // 2026-12-08（D262）：两档新属性的同名派生。
+    case "document":
+      return "document";
+    case "program":
+      return "program";
     default:
       return "media";
   }

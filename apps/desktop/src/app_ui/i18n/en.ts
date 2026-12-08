@@ -133,6 +133,9 @@ export const en: Record<keyof DictZhCN, string> = {
   "album.media.image": "Image",
   "album.media.video": "Video",
   "album.media.audio": "Audio",
+  // 2026-12-08（D262）：两档新属性。
+  "album.media.document": "Document",
+  "album.media.program": "Program",
   "album.inherit": "Inherit",
   "album.rename": "Rename album",
   "album.delete": "Delete album",
@@ -916,6 +919,9 @@ export const en: Record<keyof DictZhCN, string> = {
   "blueprint.mark.book": "Book",
   "blueprint.mark.manga": "Manga",
   "blueprint.mark.program": "Program",
+  // 2026-12-08（D262）：`程序` 之下的两个细分标记。
+  "blueprint.mark.game": "Game",
+  "blueprint.mark.tool": "Tool",
   // Display name of a **category** node (D135): only "Album" under the albums panel,
   // only "Source" under the sources panel. Since v3 marks hang under objects, this is no
   // longer about a "mark parent"; the key names keep D134's `blueprint.object.*` form

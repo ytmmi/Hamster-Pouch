@@ -102,13 +102,26 @@ export function sameMediaType(a: string, b: string): boolean {
 }
 
 /**
- * 媒体属性包含关系：`multimedia` 与 `unlimited` 都是所有具体类型的超集
- * （对齐 `AlbumMediaType::contains`：两者对可收集合是同一件事，差别只在缺省语义与自动标记）。
+ * 媒体属性包含关系：`unlimited` 是所有具体类型的超集；`multimedia` **只**是
+ * image / video / audio 的超集（**不含** `document` / `program`）。
+ *
+ * 对齐 `AlbumMediaType::contains`（D262 起两者对可收集合**不再相等**）：
+ * - `unlimited` = 字面意义上什么都能放（含文档、含程序）；
+ * - `multimedia` = 仅图像 / 视频 / 音频（用户口径："媒体的定义就是图像视频音频"）。
  *
  * `containsMedia(outer, inner)` 为真表示 `outer` 覆盖 `inner`。
+ *
+ * ⚠️ 这是前端为**拖拽命中提示**写的**第二份**判据（默认参数是 `multimedia`）。
+ * 不改它就会出现"拖进去显示绿色可放、松手后被移出"——因为后端 `contains` 说不收。
  */
 export function containsMedia(outer: string, inner: string): boolean {
-  return outer === inner || outer === "multimedia" || outer === "unlimited";
+  if (outer === inner) return true;
+  if (outer === "unlimited") return true;
+  // `multimedia` 只覆盖三个媒体档（D262 起不再覆盖 document / program）。
+  if (outer === "multimedia") {
+    return inner === "image" || inner === "video" || inner === "audio";
+  }
+  return false;
 }
 
 /** `candidateId` 是否为 `albumId` 的后代（沿 parent 链上溯；用于禁止互相包含）。 */

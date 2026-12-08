@@ -81,7 +81,7 @@ fn paging_covers_every_member_exactly_once() {
     let mut pages = 0;
     loop {
         let (rows, next) = db
-            .query_album_members_page(&album_id, true, true, true, cursor.as_ref(), 40)
+            .query_album_members_page(&album_id, true, true, true, true, true, cursor.as_ref(), 40)
             .expect("分页查询失败");
         assert!(rows.len() <= 40, "单页不得超过请求的 limit");
         seen.extend(rows.iter().map(|r| r.id.as_str().to_string()));
@@ -122,7 +122,7 @@ fn paging_is_stable_when_added_at_is_identical() {
     let mut cursor: Option<AlbumMemberCursor> = None;
     loop {
         let (rows, next) = db
-            .query_album_members_page(&album_id, true, true, true, cursor.as_ref(), 7)
+            .query_album_members_page(&album_id, true, true, true, true, true, cursor.as_ref(), 7)
             .expect("分页查询失败");
         seen.extend(rows.iter().map(|r| r.id.as_str().to_string()));
         match next {
@@ -166,18 +166,18 @@ fn media_type_filter_is_applied_in_sql() {
     }
 
     let (all, _) = db
-        .query_album_members_page(album.id.as_str(), true, true, true, None, 50)
+        .query_album_members_page(album.id.as_str(), true, true, true, true, true, None, 50)
         .expect("查询失败");
     assert_eq!(all.len(), 3, "multimedia 应当三种都返回");
 
     let (images, _) = db
-        .query_album_members_page(album.id.as_str(), true, false, false, None, 50)
+        .query_album_members_page(album.id.as_str(), true, false, false, true, true, None, 50)
         .expect("查询失败");
     assert_eq!(images.len(), 1, "只要图片时应当只返回 1 条");
     assert_eq!(images[0].media_type, MediaType::Image);
 
     let (videos, _) = db
-        .query_album_members_page(album.id.as_str(), false, true, false, None, 50)
+        .query_album_members_page(album.id.as_str(), false, true, false, true, true, None, 50)
         .expect("查询失败");
     assert_eq!(videos.len(), 1);
     assert_eq!(videos[0].media_type, MediaType::Video);
@@ -201,14 +201,14 @@ fn offline_source_members_are_excluded() {
         .expect("加成员失败");
 
     let (before, _) = db
-        .query_album_members_page(album.id.as_str(), true, true, true, None, 50)
+        .query_album_members_page(album.id.as_str(), true, true, true, true, true, None, 50)
         .expect("查询失败");
     assert_eq!(before.len(), 1, "在线源的文件应当可见");
 
     // 卸载（标记离线）后不再可见。
     db.unmount_source(s.id.as_str()).expect("标记离线失败");
     let (after, _) = db
-        .query_album_members_page(album.id.as_str(), true, true, true, None, 50)
+        .query_album_members_page(album.id.as_str(), true, true, true, true, true, None, 50)
         .expect("查询失败");
     assert!(after.is_empty(), "离线源的文件不得展示");
 
@@ -256,7 +256,7 @@ fn subtree_members_include_child_albums_and_dedupe() {
 
     // 子树聚合：父相册看到 3 个（a / b / shared），子相册只看到它自己的 2 个。
     let (parent_rows, _) = db
-        .query_album_members_page(parent.id.as_str(), true, true, true, None, 50)
+        .query_album_members_page(parent.id.as_str(), true, true, true, true, true, None, 50)
         .expect("查询失败");
     let mut parent_ids: Vec<String> = parent_rows
         .iter()
@@ -281,7 +281,7 @@ fn subtree_members_include_child_albums_and_dedupe() {
     );
 
     let (child_rows, _) = db
-        .query_album_members_page(child.id.as_str(), true, true, true, None, 50)
+        .query_album_members_page(child.id.as_str(), true, true, true, true, true, None, 50)
         .expect("查询失败");
     assert_eq!(child_rows.len(), 2, "子相册不反向包含父相册的成员");
     assert_eq!(
@@ -328,7 +328,7 @@ fn moving_album_under_parent_updates_parent_membership() {
         "成为子相册之后，目标相册的计数必须立刻包含它的成员"
     );
     let (rows, _) = db
-        .query_album_members_page(target.id.as_str(), true, true, true, None, 50)
+        .query_album_members_page(target.id.as_str(), true, true, true, true, true, None, 50)
         .expect("查询失败");
     assert_eq!(rows.len(), 1);
 
@@ -365,7 +365,17 @@ fn member_page_carries_owner_album_id() {
         .expect("加成员失败");
 
     let (rows, _) = db
-        .query_album_members_page_with_owner(parent.id.as_str(), true, true, true, None, 50, true)
+        .query_album_members_page_with_owner(
+            parent.id.as_str(),
+            true,
+            true,
+            true,
+            true,
+            true,
+            None,
+            50,
+            true,
+        )
         .expect("查询失败");
     let mut owners: Vec<(String, String)> = rows
         .into_iter()
@@ -383,7 +393,17 @@ fn member_page_carries_owner_album_id() {
 
     // `nested = false` 只取相册**自身**的成员。
     let (own_rows, _) = db
-        .query_album_members_page_with_owner(parent.id.as_str(), true, true, true, None, 50, false)
+        .query_album_members_page_with_owner(
+            parent.id.as_str(),
+            true,
+            true,
+            true,
+            true,
+            true,
+            None,
+            50,
+            false,
+        )
         .expect("查询失败");
     assert_eq!(own_rows.len(), 1, "只看本层时子相册的成员不得出现");
     assert_eq!(own_rows[0].0.relative_path, "age fx/a.jpg");
@@ -427,12 +447,12 @@ fn limit_is_clamped_to_the_maximum() {
     let (album_id, _) = seed_album(&mut db, 30);
 
     let (rows, _) = db
-        .query_album_members_page(&album_id, true, true, true, None, i64::MAX)
+        .query_album_members_page(&album_id, true, true, true, true, true, None, i64::MAX)
         .expect("查询失败");
     assert_eq!(rows.len(), 30, "夹紧后仍应返回全部（30 < 上限）");
 
     let (rows_small, _) = db
-        .query_album_members_page(&album_id, true, true, true, None, 0)
+        .query_album_members_page(&album_id, true, true, true, true, true, None, 0)
         .expect("查询失败");
     assert_eq!(rows_small.len(), 1, "limit=0 应夹到 1，而不是返回空或全部");
 
@@ -449,7 +469,7 @@ fn empty_album_yields_empty_page() {
         .expect("创建相册失败");
 
     let (rows, next) = db
-        .query_album_members_page(album.id.as_str(), true, true, true, None, 50)
+        .query_album_members_page(album.id.as_str(), true, true, true, true, true, None, 50)
         .expect("查询失败");
     assert!(rows.is_empty());
     assert!(next.is_none());
@@ -463,7 +483,7 @@ fn missing_album_is_not_found() {
     let path = temp_path("album_page_missing");
     let db = RepoDb::create(&path, "仓库").expect("创建仓库失败");
     let err = db
-        .query_album_members_page("does-not-exist", true, true, true, None, 50)
+        .query_album_members_page("does-not-exist", true, true, true, true, true, None, 50)
         .expect_err("不存在的相册应当报错");
     assert!(
         matches!(err, hp_core::HpError::NotFound(_)),

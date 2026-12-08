@@ -564,18 +564,33 @@ impl RepoDb {
     /// （与 D78 的 `file.query` 游标同一个理由）。
     ///
     /// 媒体类型过滤用**布尔标志**而不是动态 `IN (?,?,?)`：占位符个数固定，
-    /// SQL 是静态串，既好读也不会因为拼串出错（三种类型至多一次全命中）。
+    /// SQL 是静态串，既好读也不会因为拼串出错（五档类型至多一次全命中）。
+    ///
+    /// **2026-12-08（D262）：三档 → 五档。** 相册属性新增 `document`（文本类 + PDF）
+    /// 与 `program` 两档，因此这里多两个形参。布尔个数与
+    /// `AlbumMediaType::member_flags()` 的返回元组逐一对应——**两处必须同口径**，
+    /// 否则就是"有成员但看不见"（属性放行、分页列不出）。
     pub fn query_album_members_page(
         &self,
         album_id: &str,
         want_image: bool,
         want_video: bool,
         want_audio: bool,
+        want_document: bool,
+        want_program: bool,
         cursor: Option<&AlbumMemberCursor>,
         limit: i64,
     ) -> HpResult<(Vec<FileIndexRow>, Option<AlbumMemberCursor>)> {
         let (rows, next) = self.query_album_members_page_with_owner(
-            album_id, want_image, want_video, want_audio, cursor, limit, true,
+            album_id,
+            want_image,
+            want_video,
+            want_audio,
+            want_document,
+            want_program,
+            cursor,
+            limit,
+            true,
         )?;
         Ok((rows.into_iter().map(|(file, _)| file).collect(), next))
     }
@@ -594,6 +609,8 @@ impl RepoDb {
         want_image: bool,
         want_video: bool,
         want_audio: bool,
+        want_document: bool,
+        want_program: bool,
         cursor: Option<&AlbumMemberCursor>,
         limit: i64,
         nested: bool,
@@ -607,6 +624,12 @@ impl RepoDb {
         let has_cursor = i64::from(!cur.is_empty());
 
         // 静态 SQL：列清单用 `FILE_COLUMNS_F`，末尾额外带回 `m.added_at` 供游标使用。
+        //
+        // **五组媒体判据必须与 `AlbumMediaType::contains` 逐项同口径**（D262）：
+        // `document` = `media_type IN ('text','pdf')`（= `MediaType::is_book()`），
+        // `program` = `media_type = 'program'`。写成 `'text','pdf'` 字面量而不是再拼
+        // 什么动态条件：`media_type` 是裸 TEXT，五位取值的唯一真值在 `hp-core`，
+        // 这里只做"SQL 侧的同口径翻译"，两边由 `hp-core` 的单测钉住。
         let sql = format!(
             "{subtree}
              SELECT {FILE_COLUMNS_F}, m.added_at, m.album_id
@@ -618,13 +641,15 @@ impl RepoDb {
                AND f.missing_status = 0
                AND (   (?3 = 1 AND f.media_type = 'image')
                     OR (?4 = 1 AND f.media_type = 'video')
-                    OR (?5 = 1 AND f.media_type = 'audio'))
-               AND (?6 = 0
-                    OR m.added_at > ?7
-                    OR (m.added_at = ?7 AND m.file_id > ?8))
+                    OR (?5 = 1 AND f.media_type = 'audio')
+                    OR (?6 = 1 AND f.media_type IN ('text', 'pdf'))
+                    OR (?7 = 1 AND f.media_type = 'program'))
+               AND (?8 = 0
+                    OR m.added_at > ?9
+                    OR (m.added_at = ?9 AND m.file_id > ?10))
                AND {excluded}
              ORDER BY m.added_at, m.file_id
-             LIMIT ?9",
+             LIMIT ?11",
             // D246：`nested = false` 时只取相册**自身**的成员（相册根那一层要与子相册的
             // 文件分开——它们是平行的两拨，不是嵌套的）。
             subtree = if nested {
@@ -647,6 +672,8 @@ impl RepoDb {
                     i64::from(want_image),
                     i64::from(want_video),
                     i64::from(want_audio),
+                    i64::from(want_document),
+                    i64::from(want_program),
                     has_cursor,
                     cur.added_at,
                     cur.file_id,

@@ -394,16 +394,14 @@ pub(crate) fn album_members(
             None | Some("") => None,
             Some(raw) => Some(hp_repo::AlbumMemberCursor::decode(raw)?),
         };
-        // 有效媒体属性（含嵌套继承）→ 展开成三个布尔标志，交给 SQL 过滤。
+        // 有效媒体属性（含嵌套继承）→ 展开成**五个**布尔标志，交给 SQL 过滤。
+        //
+        // 展开**只有一处实现**（`AlbumMediaType::member_flags`）：这个函数与
+        // `AlbumMediaType::contains` 同源，两处各写一遍 `match` 正是"列表与计数不一致"
+        // 的来源（D113 记过的同形态缺陷）。属性加档时两边一起变，不会漏。
         let media_type = AlbumService::effective_media_type(db, &album_id)?;
-        let (want_image, want_video, want_audio) = match media_type {
-            // `unlimited` 与 `multimedia` 在成员查询上同义：SQL 只认三个文件媒体字面量
-            // （见 `query_album_members_page`），两者都放行全部三种。
-            AlbumMediaType::Multimedia | AlbumMediaType::Unlimited => (true, true, true),
-            AlbumMediaType::Image => (true, false, false),
-            AlbumMediaType::Video => (false, true, false),
-            AlbumMediaType::Audio => (false, false, true),
-        };
+        let (want_image, want_video, want_audio, want_document, want_program) =
+            media_type.member_flags();
         // D246：带**归属相册 id** 取数，界面据此把"相册自己的文件"与"来自子相册的文件"
         // 分开（两者平行，不是嵌套）。分页键与上一版完全相同。
         let (rows, next) = db.query_album_members_page_with_owner(
@@ -411,6 +409,8 @@ pub(crate) fn album_members(
             want_image,
             want_video,
             want_audio,
+            want_document,
+            want_program,
             parsed_cursor.as_ref(),
             limit.unwrap_or(500),
             true,

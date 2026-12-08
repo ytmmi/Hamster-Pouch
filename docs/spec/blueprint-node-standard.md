@@ -110,7 +110,7 @@
 | `control` | Panel | **面板** | 面板实例 | `panel_id` | `title_key`、`name` | `layout_block`、`group`、`overlay` | `class` |
 | `class` | Category | **类目** | 面板内条目分类（按类型） | `control`、`media_type` | `name` | `control` | `subclass`、`object` |
 | `subclass` | Subclass | **子类** | 类目之下的细分（如文本 → epub/txt/md） | `subclass`、`format` | `name` | `class`（**必须**） | `object` |
-| `mark` | Mark | **标记** | **对象之下**的细分（标记是对**单个对象**的细分，v3 / D137；内置 **10 项**：media / image / video / audio / music / document / text / book / manga / program） | `object`、`mark` | `name` | `object`（**必须**） | — |
+| `mark` | Mark | **标记** | **对象之下**的细分（标记是对**单个对象**的细分，v3 / D137；内置 **12 项**：media / image / video / audio / music / document / text / book / manga / program / game / tool） | `object`、`mark` | `name` | `object`（**必须**） | — |
 | `object` | Object | 对象 | 条目实例（挂在**两条轴之一**下） | `scope` | `class` / `subclass`（二选一）、`name` | `class`、`subclass` | `mark` |
 | `event` | Event | 操作（事件） | 规则起点 | `trigger` | `target`、`name` | 无结构边 | — |
 | `condition` | Condition | 条件 | 规则中间 | `expr` | `name` | 无结构边 | — |
@@ -125,7 +125,7 @@
 - `control`（面板）的 `panel_id` 引用**面板注册表**（`docs/spec/panel-standard.md`）；该面板的 `has_class` 决定其下**能否**挂 `class`（类目）节点——Rust `find_panel_class_violations`（`crates/hp-core/src/blueprint_validate/classes.rs`）**只拦 `control → class`** 这一条边，别的不管（2026-11-01 / D134 按实现修正）。
 - **v3 起标记不再直挂面板**（D137，**撤销** D134/D136 的"标记直挂面板、不受 `has_class` 约束"口径）：标记的结构父是**对象**，而对象的结构父是**类目或子类**。于是 `has_class = false` 的面板下**既**建不了类目、**也**到不了标记——"面板开关只管类目"这件事现在表现为"整条 `面板 ⊃ 类目 ⊃ 对象 ⊃ 标记` 链从类目处断开"。**D135 起**相册 / 源面板的 `has_class` 已是 `true`（它们各自有条目分类层）。
 
-#### 2.0.1 三轴模型：类目 / 子类 / 标记（2026-10-10 / D102；标记取值域 2026-11-01 / D134 扩为 10 项）
+#### 2.0.1 三轴模型：类目 / 子类 / 标记（2026-10-10 / D102；标记取值域 2026-11-01 / D134 扩为 10 项、2026-12-08 / D262 扩为 12 项）
 
 用户口径（原话）：
 
@@ -133,7 +133,7 @@
 > 类目为压缩包，可以标记为 manga（漫画），当漫画标记的文件被打开时，会按照漫画标记的蓝图
 > 设定打开，如漫画阅读器面板。"
 
-**标记的取值域由 2 项扩为 10 项**（2026-11-01 / D134）：`media`（媒体）/ `image`（图像）/
+**标记的取值域由 2 项扩为 10 项**（2026-11-01 / D134），**2026-12-08 / D262 再扩为 12 项**（`程序` 之下加「游戏」「工具」）：`media`（媒体）/ `image`（图像）/
 `video`（视频）/ `audio`（音频）/ `music`（音乐）/ `document`（文档）/ `text`（文本）/
 `book`（图书）/ `manga`（漫画）/ `program`（程序）。**顺序即清单顺序**，也是蓝图属性面板
 下拉与面板右键标记树的顺序。树形（`媒体 ⊃ {图像, 视频, 音频 ⊃ {音乐}}`、
@@ -149,7 +149,7 @@ id，标记之间不建立父子引用（D102 已定"可多值、互不嵌套"�
 | --- | --- | --- | --- |
 | **类目** | `class` | `media_type`：`image` / `video` / `audio` / `text` / `pdf` / `album` / `source`（**7 项**，随面板分域，见 §2.0.2） | 「文本」类目 |
 | **子类** | `subclass` | `format`：**按类目分域**（`text` → `epub` / `txt` / `md`） | 「txt」子类 |
-| **标记** | `mark` | `mark`：**可注册清单**（内置 **10 项**，见上） | 「漫画」标记 |
+| **标记** | `mark` | `mark`：**可注册清单**（内置 **12 项**，见上） | 「漫画」标记 |
 
 三者的结构位置不同，这是本模型的关键（**结构位置 2026-11-02 / D137 已改，见下**）：
 
@@ -364,7 +364,7 @@ id，标记之间不建立父子引用（D102 已定"可多值、互不嵌套"�
 | `control` | `class` | key 引用 | 必须指向 `control`（类目直挂面板）。**v3 / D137 起 `mark` 不再用这个字段**——残留的 `mark.control` 按未接通软告警处理 | — |
 | `media_type` | `class` | enum | `unlimited` / `image` / `video` / `audio` / `text` / `pdf` / `album` / `source` / `empty`（**9 项全量**；已接通面板时还须落在**该面板分域**内，见 §2.0.2） | —（必需） |
 | `format` | `subclass` | enum | **按所属类目的 `media_type` 分域**（`text` → `epub` / `txt` / `md`） | —（缺失按未接通软告警） |
-| `mark` | `mark` | enum | **可注册标记清单** id（内置 **10 项**：`media` / `image` / `video` / `audio` / `music` / `document` / `text` / `book` / `manga` / `program`）；未注册按未接通软告警 | —（必需） |
+| `mark` | `mark` | enum | **可注册标记清单** id（内置 **12 项**：`media` / `image` / `video` / `audio` / `music` / `document` / `text` / `book` / `manga` / `program` / `game` / `tool`）；未注册按未接通软告警 | —（必需） |
 | `object` | `mark` | key 引用 | 必须指向 `object`（**所属对象**，v3 / D137 新增）；缺失或指向已删除节点 = 未接通软告警。**旧文档残留的 `class`（D136 口径）同样只报软告警**，由 v2 → v3 迁移清除 | —（必需） |
 | `class` | `object` | key 引用 | 必须指向 `class`（两条轴之一，与 `subclass` **互斥**） | — |
 | `subclass` | `subclass` / `object` | key 引用 | 在 `subclass` 节点上指**所属类目**；在 `object` 节点上指**所属子类**（同名不同义） | — |
@@ -655,7 +655,7 @@ has_tag == <tag_name>
   - `control.panel_id` ↔ 面板注册表 `blueprint_node` 双向一致（`docs/spec/panel-standard.md` 第 5.2 节）。
   - `has_class = false` 的面板下 `control → class` 被拒（硬错误）；**`control → mark` 在 v3 下同样非法**，但理由不同——`mark` 的结构父是 `object`，`control.children` 只有 `class`，因此这条边被 `containmentAllows` 直接拒绝（**取代** D134 的"标记挂任何面板都合法"口径，见第 0 节）。
 - **标记的上报与匹配（D138，2026-11-02；D139 修订自动标记口径）**：`pnpm check:panels` 新增 **6 条**（362 → **368**）——相册行必须上报 `mediaType:"album"` + `fileId: node.id`，`marks` 必须走 `effectiveMarksFor(marks,"albums",node.id)` 且**反面断言 `marks: []` 恒空形态不得再出现**；源面板行必须上报 `click` + `mediaType:"source"` + `fileId: node.key`，`marks` 必须走 `marksOf(marks,"sources",node.key)`。**D139 追加 7 条**（368 → **375**）：`autoMarksForMediaType` 对 `unlimited` / 空返回空、其余返回同名标记；自动标记落库且**可取消**、取消后属性再变不加回、重新勾上即转为用户标记；属性变更时自动标记跟着同步（换属性替换 / `unlimited` 摘掉 / 用户标记不动 / 幂等）；同步接在**显式** `album.media_type` 上（`syncAlbumAutoMark`）而不是沿父链继承；`unlimited` 参与拖拽包含判定；相册属性菜单有「无限制」项且新建相册默认 `unlimited`；标记菜单只留「＋ 新建自定义标记」并把已建自定义标记排在其下（旧标题与空态删除）。`pnpm check:blueprint-engine` 新增 **7 条**（55 → **62**），用真实引擎跑合成图的"同一次点击只换一个变量"对照：标记命中+对象命中 ⇒ 命中；`marks=[]` ⇒ 不命中；不相干标记 ⇒ 不命中；**同一标记换成 `mediaType:"image"` 上报 ⇒ 不命中（标记不改变对象所属类目）**；自动标记可作条件；源面板三件套 ⇒ 命中；源无标记/换 key ⇒ 不命中（两个条件都不可省）。
-- **标记清单（D134，2026-11-01）**：系统标记 **10 项**的清单在 TS（`packages/config/src/blueprintValues.ts` 的 `BLUEPRINT_BUILTIN_MARKS`）与 Rust（`crates/hp-core/src/blueprint_types.rs` 的 `BUILTIN_MARKS`）**两处**，`pnpm check:panels` 逐项比对**含顺序**（数量对不上会被 `[&str; N]` 当场发现，但顺序对不上只会让两边下拉顺序悄悄错开、谁都不报错）；同一条断言还钉住 `blueprint.mark.<id>` × 10 × 三语（zh-CN / zh-TW / en）逐键存在——缺一个就是某种语言下菜单出现空白项。
+- **标记清单（D134，2026-11-01）**：系统标记 **12 项**的清单在 TS（`packages/config/src/blueprintValues.ts` 的 `BLUEPRINT_BUILTIN_MARKS`）与 Rust（`crates/hp-core/src/blueprint_types.rs` 的 `BUILTIN_MARKS`）**两处**，`pnpm check:panels` 逐项比对**含顺序**（数量对不上会被 `[&str; N]` 当场发现，但顺序对不上只会让两边下拉顺序悄悄错开、谁都不报错）；同一条断言还钉住 `blueprint.mark.<id>` × 12 × 三语（zh-CN / zh-TW / en）逐键存在——缺一个就是某种语言下菜单出现空白项。
 - **类目「类型」取值域与分域（D135 起 7 项、D136 扩为 **9** 项，2026-11-01）**：`BLUEPRINT_MEDIA_TYPES`（**9 项**）↔ Rust `CLASS_MEDIA_TYPES`（`[&str; 9]`）**逐项相等且顺序一致**（数量对不上会被 `[&str; N]` 当场发现，**顺序**对不上只会让两边下拉顺序悄悄错开、谁都不报错）；TS `classMediaTypesForPanel` ↔ Rust `class_media_types_for_panel` **逐面板逐项相等**（`media` / `bookpreview` / `albums` / `sources` + 未注册）——这是**新增的跨语言镜像点**，两侧各写一份必然漂移。`pnpm check:panels` 另钉住 `defaultClassFieldsForPanel` 的四个面板缺省值、`PANEL_CLASS_MEDIA_TYPES` 键集 ↔ `has_class = true` 面板集相等、以及 `docs/spec/panel-standard.md` 第 5.1 节 has_class 表里四个面板的 `**true**` 字样。
 - **端口推导一致性（两条门禁，防"连线被静默丢弃"）**：
   - `portIdFor 只返回 PORT_DEFS 声明过的端口`：遍历全部已注册类型 × 2 侧 × 5 边类型。画布渲染连线时按 `portMap.get(`${key}::${side}::${portIdFor(type, side, kind)}`)` 找端口坐标，而 DOM 标记用 `PORT_DEFS` 里的 id —— 返回一个未声明的 id 会让查表落空、连线被 `return null` 丢掉。**真实回归**：输入侧曾被边类型名覆盖（`action.in.fires` 返回 `"fires"`，而操作节点的输入口实际是 `"in"`），导致「操作 → 状态」在画布上永远没有线；同一处错误还让"拖线到操作输入口"永远判不等（`in !== contains`），即用户反馈的"操作节点接不到触发节点"。

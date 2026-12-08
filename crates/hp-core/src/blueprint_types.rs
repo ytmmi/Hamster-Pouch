@@ -293,6 +293,16 @@ pub const TEXT_MARK: &str = "text";
 /// **程序标记**的取值名（可执行 / 脚本 / 工程目录这类"非媒体、非文档"的条目）。
 pub const PROGRAM_MARK: &str = "program";
 
+/// **游戏标记**的取值名（`程序` 之下的细分，2026-12-08 / D262 裁决 5 连带项）。
+///
+/// **只是标记的子项，不是新的 `MediaType`、也不是新的类目类型**（与 `music` 之于
+/// `audio` 同一条口径）。一个程序可以**同时**带 `program` 与 `game`——正是既有
+/// "标记可交叉"的口径（D102 的 `manga` 例子）。
+pub const GAME_MARK: &str = "game";
+
+/// **工具标记**的取值名（与 [`GAME_MARK`] 同一层，同为 `程序` 之下的细分）。
+pub const TOOL_MARK: &str = "tool";
+
 /// **宿主内置标记清单**（`mark` 节点的 `mark` 字段引用它，D102 / D134）——**可注册**。
 ///
 /// 标记与类目**正交、可交叉**（用户口径：`漫画.zip` 的类目是压缩包、可标记为
@@ -305,10 +315,17 @@ pub const PROGRAM_MARK: &str = "program";
 /// 其内的图像就是这本漫画的页）。因此清单覆盖"媒体 / 文档 / 程序"三层常见语义，
 /// 不只是电子书与漫画两项。
 ///
+/// **2026-12-08（D262）由 10 项扩为 12 项**：`程序` 之下加「游戏」「工具」两个细分
+/// （裁决 5 的连带项）。**只能追加在尾部**——`program` 是扁平清单的末项，树里它的
+/// children 先序遍历恰好续在它后面（TS 侧 `BLUEPRINT_MARK_TREE`）。插到别处会让
+/// "树先序 == 扁平清单"立刻不等，`tools/panels/book-preview.mjs` 的 TS↔Rust 逐项
+/// 断言会抓到（这个门禁**会**红，不会静默放过）。
+///
 /// 注意：树形分组（`媒体 ⊃ {图像, 视频, 音频 ⊃ {音乐}}`、`文档 ⊃ {文本, 图书, 漫画}`、
-/// `程序`）只是 **UI 呈现**用的嵌套关系（TS 侧有 `BLUEPRINT_MARK_TREE` 同源）。节点模型
-/// 与这里是**扁平**的 10 个 id，**不要**据此推出"标记可以挂标记"。
-pub const BUILTIN_MARKS: [&str; 10] = [
+/// `程序 ⊃ {游戏, 工具}`）只是 **UI 呈现**用的嵌套关系（TS 侧有
+/// `BLUEPRINT_MARK_TREE` 同源）。节点模型与这里是**扁平**的 12 个 id，
+/// **不要**据此推出"标记可以挂标记"。
+pub const BUILTIN_MARKS: [&str; 12] = [
     MEDIA_MARK,
     IMAGE_MARK,
     VIDEO_MARK,
@@ -319,6 +336,8 @@ pub const BUILTIN_MARKS: [&str; 10] = [
     BOOK_MARK,
     MANGA_MARK,
     PROGRAM_MARK,
+    GAME_MARK,
+    TOOL_MARK,
 ];
 
 /// 类目的 `media_type` 是否在取值域内。

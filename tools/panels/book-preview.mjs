@@ -172,17 +172,22 @@ check(
     config.mediaTypeHasSubclass("empty") === false &&
     config.mediaTypeHasSubclass("image") === false,
 );
-// 系统标记清单 = **10 项**（D134，2026-11-01）。顺序就是这一份，且是**唯一**顺序：
+// 系统标记清单 = **12 项**（D134 于 2026-11-01 定为 10 项；D262 于 2026-12-08 加
+// `game` / `tool` 两项）。顺序就是这一份，且是**唯一**顺序：
 // 蓝图下拉、面板右键标记树（相册 / 源）都按它排列——三处若各写一份清单，迟早出现
 // "菜单里有、蓝图下拉里没有"这种静默漂移。
 //
-// 树形（`媒体 ⊃ {图像, 视频, 音频 ⊃ {音乐}}`、`文档 ⊃ {文本, 图书, 漫画}`、`程序`）只是
-// **UI 呈现**用的嵌套关系，节点模型与存储都是**扁平**的 10 个 id（D134 ②）。
+// 树形（`媒体 ⊃ {图像, 视频, 音频 ⊃ {音乐}}`、`文档 ⊃ {文本, 图书, 漫画}`、
+// `程序 ⊃ {游戏, 工具}`）只是 **UI 呈现**用的嵌套关系，节点模型与存储都是**扁平**的
+// 12 个 id（D134 ②）。`game` / `tool` **只能追加在尾部**：`program` 是扁平清单的末项，
+// 树里它的 children 先序遍历恰好续在它后面——插到别处会让"树先序 == 扁平清单"立刻不等
+// （下面那条 `BLUEPRINT_MARK_TREE` 先序遍历断言会抓到）。
 const SYSTEM_MARK_IDS = [
   "media", "image", "video", "audio", "music", "document", "text", "book", "manga", "program",
+  "game", "tool",
 ];
 check(
-  "标记清单**可注册**：内置 10 项（媒体/图像/视频/音频/音乐/文档/文本/图书/漫画/程序），登记项可加入、可注销、不覆盖内置",
+  "标记清单**可注册**：内置 12 项（媒体/图像/视频/音频/音乐/文档/文本/图书/漫画/程序/游戏/工具），登记项可加入、可注销、不覆盖内置",
   eqList([...config.BLUEPRINT_BUILTIN_MARKS], SYSTEM_MARK_IDS) &&
     config.isMarkRegistered("book") &&
     config.isMarkRegistered("program") &&
@@ -240,9 +245,9 @@ check(
 );
 
 // 三语字典必须**逐键**齐备：`blueprint.mark.<id>` 是蓝图属性面板与标记树共用的显示名。
-// 键集一致性由 TS 类型强制（`const` 字典同形），这里钉住**键真的存在**且**10 个都在**。
+// 键集一致性由 TS 类型强制（`const` 字典同形），这里钉住**键真的存在**且**12 个都在**。
 check(
-  "系统标记的显示名三语齐备（`blueprint.mark.<id>` × 10 × zh-CN / zh-TW / en）",
+  "系统标记的显示名三语齐备（`blueprint.mark.<id>` × 12 × zh-CN / zh-TW / en）",
   (() => {
     const dict = (file) =>
       readFileSync(join(ROOT, `apps/desktop/src/app_ui/i18n/${file}`), "utf8");
@@ -815,23 +820,37 @@ check(
     ),
 );
 check(
-  "Rust：相册属性一律不含「书」（文本类 + PDF；`Multimedia` 是三种媒体，不是「索引里的一切」）",
-  // 否则跟随源相册会把文本 / PDF 文件**写成成员**，而 `query_album_members_page` 只认三个
-  // 媒体字面量、永远列不出它们——表现为"有成员但看不见"。
+  "Rust：`multimedia` 属性不含「书」也不含程序（「文档」才是书的落点，「程序」是程序的落点）",
+  // **2026-12-08（D262）改口径**：此前这条断言的是"相册属性**一律**不含书"——那是
+  // D95 时代的口径（书在任何相册属性下都收不进去，被当成"设计"）。裁决 5 把
+  // `document` / `program` 加进取值域之后，正确的不变式变成三条：
+  //   ① `multimedia` 只收 image / video / audio（用户原话："媒体的定义就是图像视频音频"）；
+  //   ② `unlimited` 是**字面意义上什么都能放**；
+  //   ③ 「文档」的收集合**复用** `is_book()`，不另写一份 `Text | Pdf`。
   //
-  // 判据用 `MediaType::is_book()`（**唯一**定义在 `source.rs`）而不是逐个列
-  // `Text | Pdf`：相册的排除集就是"图书预览的收录集"，两处必须是同一件事——
-  // 下次再新增"书"类型时，只要它进了 `is_book()`，相册这一侧自动跟上。
-  /if file_type\.is_book\(\) \{\s*\n\s*return false;/.test(
-    readFileSync(join(ROOT, "crates/hp-core/src/album.rs"), "utf8"),
-  ) &&
-    // 正向锚点：`is_book` 必须真的把 text 与 pdf 都算进去。
-    (() => {
-      const source = readFileSync(join(ROOT, "crates/hp-core/src/source.rs"), "utf8");
-      return /pub fn is_book\(&self\) -> bool \{\s*\n\s*matches!\(self, MediaType::Text \| MediaType::Pdf\)/.test(
+  // 三条都必须与 `query_album_members_page` 的五个 SQL 布尔同口径，否则跟随源相册会把
+  // 文本 / PDF / 程序**写成成员**而分页列不出它们——表现为"有成员但看不见"。
+  (() => {
+    const albumSrc = readFileSync(join(ROOT, "crates/hp-core/src/album.rs"), "utf8");
+    const source = readFileSync(join(ROOT, "crates/hp-core/src/source.rs"), "utf8");
+    return (
+      // ① `multimedia` 的收集合里显式排除了书与程序（不再是 `return false` 的早退）。
+      /AlbumMediaType::Multimedia => !file_type\.is_book\(\) && !file_type\.is_program\(\)/.test(
+        albumSrc,
+      ) &&
+      // ② `unlimited` 恒真。
+      /AlbumMediaType::Unlimited => true/.test(albumSrc) &&
+      // ③ 「文档」档复用 `is_book()`；「程序」档复用 `is_program()`。
+      /AlbumMediaType::Document => file_type\.is_book\(\)/.test(albumSrc) &&
+      /AlbumMediaType::Program => file_type\.is_program\(\)/.test(albumSrc) &&
+      // 正向锚点：`is_book` 必须真的把 text 与 pdf 都算进去。
+      /pub fn is_book\(&self\) -> bool \{\s*\n\s*matches!\(self, MediaType::Text \| MediaType::Pdf\)/.test(
         source,
-      );
-    })(),
+      ) &&
+      // 反向锚点：程序**不是**书（否则「文档」档会把程序收进去）。
+      /pub fn is_program\(&self\) -> bool \{\s*\n\s*\*self == MediaType::Program/.test(source)
+    );
+  })(),
 );
 
 // ==================== PDF 支持（断言）====================
@@ -845,8 +864,8 @@ check(
   /MediaType::Pdf => "pdf"/.test(coreSourceSrc) &&
     /"pdf" => Some\(MediaType::Pdf\)/.test(coreSourceSrc) &&
     /matches!\(self, MediaType::Text \| MediaType::Pdf\)/.test(coreSourceSrc) &&
-    // 相册与图书预览必须共用同一条判据（两处各写一遍必然漂移）。
-    /if file_type\.is_book\(\)/.test(coreAlbumSrc),
+    // 相册的「文档」档与图书预览必须共用同一条判据（两处各写一遍必然漂移）。
+    /file_type\.is_book\(\)/.test(coreAlbumSrc),
 );
 check(
   "Rust：PDF **走内容兜底**（`%PDF-` magic bytes），与文本类**刻意相反**",

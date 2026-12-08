@@ -1,65 +1,43 @@
-feat(mcp): 内置 MCP 服务（模型上下文协议）+ 新增第六个设置大类 mcp（D119）
+feat(album): 相册属性加 document / program 两档 + 标记加 game / tool（10 → 12，阶段 3）
 
-一、新增能力
-应用内起一个本机 MCP 服务，让外部 AI 客户端按标准协议读取 / 改写仓库数据。
-- 形态：Streamable HTTP 单端点 /mcp（POST 收发 JSON-RPC 2.0、GET 开 SSE 通道、
-  DELETE 结束会话）+ 免鉴权 /health 探活。
-- 工具 26 个（16 只读 + 10 写）；每个工具都是对既有 #[tauri::command] 函数的
-  直接调用，因此 MCP 与界面是同一套语义与错误串（不重写业务逻辑、不复制 DTO）。
-- 安全边界：默认关闭、只绑 127.0.0.1、除 /health 与 OPTIONS 外都要
-  Authorization: Bearer <token>（token 落 data/system/mcp.token）；写操作另受
-  mcp.allowWrite 二次开关约束。
-- 启停只有设置项一个真相：mcp.enabled 单一决定，setting.set 写入 mcp.* 后自动
-  apply（幂等，配置没变不重启）；命令只有 mcp.status / mcp.reload 两条。
+先做掉最易漂移的两块，因为它们的改动走同一条代码路径。
 
-二、实现取舍
-- 不引入 axum / hyper：根 workspace 连 tokio 都没有，桥接层的 tokio 只是 tauri
-  运行时内部依赖。本服务单端点、请求体上限 8 MiB、并发个位数，用标准库
-  TcpListener + 每连接一线程（非阻塞 accept + 20ms 轮询 + 15s 读写超时）足够。
-  新增依赖为零——token 用两个 UUIDv4 拼接，JSON 用 serde_json，线程用 std。
-- Handler trait 把传输层与 Tauri 解耦，端到端用例才能在真实 socket 上跑。
+相册属性（D262 裁决 5）：
+- AlbumMediaType 加 Document / Program；contains() 改成**穷尽 match**（去掉
+  `_ =>` 与开头的 `if is_book() { return false }` 早退）——加档时必然编译报错。
+- 收集合：unlimited = 字面意义全部（含书、含程序）；multimedia = 仅
+  image/video/audio（**不再**等同 unlimited）；document = is_book()；program =
+  is_program()。「文档」复用 is_book() 而不是另写 Text | Pdf：将来加第三种"书"
+  格式时两处不会漂移。
+- 新增 AlbumMediaType::member_flags() 作为"属性 → 五个 SQL 布尔"的**唯一**
+  展开点：此前 commands/album.rs 自己写了一份 match，与 contains 是两套实现。
+- album_repo 的成员分页 3 → 5 个 bool，SQL 字面量加
+  `IN ('text','pdf')` 与 `= 'program'` 两组，占位符编号顺延到 ?11。
+- 三处静默出错点都改了：derivedMarkOfMediaType 加两个 case（否则设属性
+  「程序」会派生出"媒体"标记）、album/tree.ts 的 containsMedia 第二份判据
+  （multimedia 不再覆盖 document/program）、AlbumPanel 菜单 5 → 7 项。
 
-三、设置
-- 新增第六个设置大类 mcp（SETTING_CATEGORIES 5 → 6、SettingCategory::ALL
-  [_; 5] → [_; 6]）：mcp.enabled（switch，缺省关）、mcp.port（numberInput，
-  缺省 57321）、mcp.allowWrite（switch，缺省关）。独立成大类而非塞进「界面」：
-  它是外部进程接入本机数据的安全边界，需要独立入口让用户意识到这里在对外开门。
-- 设置界面无需改代码（按 allSettingDecls() 渲染）；「全部设置 → MCP」底部新增
-  服务状态块（运行状态 / 端点 / 令牌 / 工具数，端点与令牌可一键复制）。
+标记（裁决 5 连带项）：
+- BLUEPRINT_BUILTIN_MARKS 尾部追加 GAME_MARK / TOOL_MARK；BLUEPRINT_MARK_TREE
+  的 程序 分支带两个 children（先序遍历 = program, game, tool）。
+- Rust BUILTIN_MARKS 由 [&str; 10] 改 [&str; 12]（数组长度是类型的一部分），
+  加两个 pub const 并更新树形描述的注释。
+- 顺序不变式决定了只能尾部追加：插到 manga 之后会让"树先序 == 扁平清单"立刻
+  不等（book-preview.mjs 的 TS↔Rust 逐项断言会红）。
+- blueprint.mark.{game,tool} 三语键补齐（12 × 3，门禁逐键断言）。
 
-四、端到端测试抓到并修掉两个真实缺陷（纯函数单测对此完全盲）
-1. read_head 丢请求体：一次 read 会把头部与请求体前若干字节一起读进缓冲区，
-   原实现只取头部文本、把尾部丢掉，随后 read_exact 永远等不到 —— 任何正常
-   POST /mcp 都会挂住。修法：read_head 返回 (Head, leftover)，handle_post 先
-   消费 leftover 再补读。
-2. Windows RST 丢弃提前回包：接收缓冲区还有未读数据时 closesocket 发 RST 而非
-   FIN，于是 401/404/405/OPTIONS//health 在请求体超过约 4 KB 时客户端看到的是
-   ConnectionResetError 而不是那个清晰的 401（小请求恰好看不出来，所以此前所有
-   用例都漏了；真实 MCP 客户端的 initialize 带 clientInfo/capabilities，一超
-   4 KB 就命中）。修法：新增 drain_body()，在提前回包前按 Content-Length 把
-   请求体读掉（上限 MAX_DRAIN_BYTES = 1 MiB）。回归用例
-   large_unauthorized_body_still_returns_a_clean_401 已双向验证（撤掉修复即以
-   ConnectionReset 失败）。
+门禁断言（这些是文档/断言随裁决更新的部分，不是放宽）：
+- book-preview.mjs 的 SYSTEM_MARK_IDS 10 → 12、两条计数句、三语键断言。
+- 相册那条从「相册属性一律不含书」改成裁决后的三条不变式（multimedia 不含书与
+  程序 / unlimited 恒真 / document 复用 is_book）。旧断言是 D95 时代的口径，
+  正是裁决 5 要推翻的那一条。
+- hp-core 的同名单测同样改写，并新增"谁收了书/程序"的集合级断言。
 
-五、真实第三方客户端验收
-以独立 MCP 客户端对 pnpm app:build 产出的 dev 包做真机连通：initialize 握手
-（协议 2025-06-18 协商成功、只声明 tools 能力）→ notifications/initialized 回
-202 → ping → tools/list 拿到 26 个工具 → 16 个只读工具逐个真实取数（含
-file_query 游标翻页与 mediaTypes 过滤）→ 5 个写工具真实落库并撤销 → 业务错误
-回 isError:true、协议错误回 -32601/-32602、错 token 回 401 → SSE 通道 200 +
-text/event-stream + 保活注释。37 项断言全通过。另核实 mcp.allowWrite=false 时
-写工具回 isError:true「写操作未启用」、只读工具不受影响（重启后生效）。
+验证（重点：列表与计数一致）：新增 m3_album_media_type_kinds.rs 共 8 条用例，
+其中 member_page_matches_contains_for_every_album_media_type 对
+7 种属性 × 6 种媒体做**两套实现的逐项对账**；after_applying_the_media_type_
+count_and_list_agree 走 set_media_type 收敛后的真实形态（计数 == 列表）。
 
-六、验证
-- 根 workspace cargo test 629 passed；桥接层 cargo test 91 passed（MCP 38 条，
-  含 8 条真实 socket 端到端）。
-- cargo clippy --all-targets：MCP 模块零警告。
-- 22 项 pnpm check:* 全绿（settings 49/49、commands 11/11、encoding 739 个文件
-  合法 UTF-8、status 169 条计数 + 852 处路径引用可解析）；pnpm typecheck 通过；
-  check:types 无 diff；pnpm build 与 pnpm app:build 均成功。
-
-文档：commands-events 新增 3.16 mcp.*；decision-checklist 新增 D119 与 D119-R1；
-settings-standard 大类表补 MCP 行 + category 取值域补 mcp + 落库键前缀补 mcp.*；
-file-structure 新增 commands/mcp.rs、顶层 mcp/ 块与 McpServiceStatus.tsx；
-module-boundaries 补 mcp.* 命令类别与「传输适配不是新的一层」；overview 与
-README 同步。
+门禁：hp-core 148、hp-album / hp-repo / hp-scanner 全绿；check:panels 540/540；
+check:blueprint-nodes 114/114；check:settings 56/56；check:encoding OK 1048 文件；
+check:line-count 0；pnpm typecheck 通过。

@@ -469,7 +469,8 @@ export function AlbumPanel(): JSX.Element {
       case "":
         return t("album.inherit");
       case "unlimited":
-        // 「无限制」是新建相册的默认属性（D139），与 `multimedia` 的可收集合相同，
+        // 「无限制」是新建相册的默认属性（D139），与 `multimedia` 的可收集合
+        // **自 D262 起不再相同**（unlimited 收文档与程序，multimedia 不收），
         // 但它是"没有限制"而不是"包含全部媒体"——行尾显示要能看出这个区别。
         return t("album.media.unlimited");
       case "image":
@@ -478,6 +479,11 @@ export function AlbumPanel(): JSX.Element {
         return t("album.media.video");
       case "audio":
         return t("album.media.audio");
+      // 2026-12-08（D262）：两档新属性各有自己的标签。
+      case "document":
+        return t("album.media.document");
+      case "program":
+        return t("album.media.program");
       default:
         // `multimedia`（"全部"已改名"媒体"，D134）：相册行尾部 `kindLabel · mediaLabel`
         // 的显示要跟着名字变，否则菜单与列表里同一取值叫两个名字。
@@ -950,6 +956,27 @@ export function AlbumPanel(): JSX.Element {
                     }}
                   >
                     {t("album.media.audio")}
+                  </button>
+                  {/* 2026-12-08（D262）：两档新属性。顺序与 `AlbumMediaType` 的枚举
+                      顺序一致（unlimited / multimedia / image / video / audio /
+                      document / program），菜单项与行尾标签因此同序。 */}
+                  <button
+                    className="menu-item"
+                    onClick={() => {
+                      void setAlbumMediaType(menu.albumId, "document");
+                      setMenu(null);
+                    }}
+                  >
+                    {t("album.media.document")}
+                  </button>
+                  <button
+                    className="menu-item"
+                    onClick={() => {
+                      void setAlbumMediaType(menu.albumId, "program");
+                      setMenu(null);
+                    }}
+                  >
+                    {t("album.media.program")}
                   </button>
                 </div>
               )}

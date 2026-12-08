@@ -181,7 +181,7 @@ fn excluded_subtree_is_hidden_from_album_views() {
 
     let count_visible = |db: &RepoDb| {
         let (rows, _) = db
-            .query_album_members_page(album.id.as_str(), true, true, true, None, 100)
+            .query_album_members_page(album.id.as_str(), true, true, true, true, true, None, 100)
             .expect("查询成员失败");
         (
             rows.len() as i64,

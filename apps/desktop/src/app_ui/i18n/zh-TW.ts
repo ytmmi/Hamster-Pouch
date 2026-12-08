@@ -132,6 +132,9 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "album.media.image": "圖像",
   "album.media.video": "影片",
   "album.media.audio": "音訊",
+  // 2026-12-08（D262）：兩檔新屬性。
+  "album.media.document": "文件",
+  "album.media.program": "程式",
   "album.inherit": "繼承",
   "album.rename": "重新命名相簿",
   "album.delete": "刪除相簿",
@@ -905,6 +908,9 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "blueprint.mark.book": "書籍",
   "blueprint.mark.manga": "漫畫",
   "blueprint.mark.program": "程式",
+  // 2026-12-08（D262）：`程式` 之下的兩個細分標記。
+  "blueprint.mark.game": "遊戲",
+  "blueprint.mark.tool": "工具",
   // **類目**節點的專用顯示名（D135）：相簿面板下只有「相簿」，源面板下只有「源」。
   // v3 起標記掛在物件之下，本條不再與「標記父級」有關；鍵名沿用 D134 的
   // `blueprint.object.*`（改鍵名要牽動三語，收益為零），實際判定在 `blueprintLabels`

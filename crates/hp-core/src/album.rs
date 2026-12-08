@@ -66,13 +66,18 @@ impl fmt::Display for AlbumKind {
     }
 }
 
-/// 相册媒体属性（D10）。与文件媒体类型 [`MediaType`] 不同，额外包含 `multimedia`
-/// 与 `unlimited`。
+/// 相册媒体属性（D10）。与文件媒体类型 [`MediaType`] 不同，额外包含 `multimedia`、
+/// `unlimited`，以及 **`document` / `program` 两档**（2026-12-08 / D262）。
 ///
-/// 相册只显示属性包含类型的文件；`multimedia` / `unlimited` 都包含 image + video + audio。
+/// 相册只显示属性包含类型的文件。
 ///
-/// **`unlimited` 与 `multimedia` 的差别不在"收哪些文件"上**（见 [`AlbumMediaType::contains`]
-/// 的注释：两者对可收集合是同一件事），而在两处口径：
+/// **`unlimited` 与 `multimedia` 的差别**（2026-12-08 裁决 5 之后这条差别变得实质性了）：
+/// - `unlimited` = **字面意义上什么都能放**（图像 / 视频 / 音频 / 书 / 程序）；
+/// - `multimedia` = **仅**图像 / 视频 / 音频。用户口径："媒体的定义就是图像视频音频"。
+///
+/// 此前（D10 起）两者对可收集合**完全一致**，差别只在缺省语义与是否派生自动标记。
+/// 裁决 5 把 `document` 与 `program` 加进取值域后，`unlimited` 才真正"无限制"。
+///
 /// 1. `unlimited` 是**缺省语义**——新建相册默认就是它（用户 2026-11-05 口径），
 ///    "没有限制"要让用户一眼看出来，而不是默认就叫"媒体"；
 /// 2. `unlimited` **不派生任何自动标记**（`multimedia` 会派生 `media` 标记），
@@ -84,6 +89,19 @@ pub enum AlbumMediaType {
     Audio,
     Multimedia,
     Unlimited,
+    /// **文档**（= "书"：文本类 + PDF；2026-12-08 / D262）。
+    ///
+    /// **这是补既有遗漏**，不是新需求：`MediaType` 早在 2026-10 就多了 `Text`、
+    /// 2026-10-11 又多了 `Pdf`，但相册属性自 D10 起一直是五档——于是"书"在任何
+    /// 相册属性下都收不进去。这个洞此前被当成"设计"写在文档里
+    /// （`panel-standard.md`：「相册与'书'……本版按"面板不按相册取数"绕开」），
+    /// 现按用户裁决补齐。
+    Document,
+    /// **程序**（`MediaType::Program`；2026-12-08 / D262）。
+    ///
+    /// 只收程序行（`relative_path` 指向**目录**的那一档）。`multimedia` **不收**它
+    /// （同上"媒体"的定义）。
+    Program,
 }
 
 impl AlbumMediaType {
@@ -95,6 +113,8 @@ impl AlbumMediaType {
             AlbumMediaType::Audio => "audio",
             AlbumMediaType::Multimedia => "multimedia",
             AlbumMediaType::Unlimited => "unlimited",
+            AlbumMediaType::Document => "document",
+            AlbumMediaType::Program => "program",
         }
     }
 
@@ -106,37 +126,65 @@ impl AlbumMediaType {
             "audio" => Some(AlbumMediaType::Audio),
             "multimedia" => Some(AlbumMediaType::Multimedia),
             "unlimited" => Some(AlbumMediaType::Unlimited),
+            "document" => Some(AlbumMediaType::Document),
+            "program" => Some(AlbumMediaType::Program),
             _ => None,
         }
     }
 
     /// 本相册属性是否包含给定文件媒体类型（D10）。
     ///
-    /// **相册一律不含"书"**（2026-10-08 用户口径「媒体预览不包含 text 类型，text 类型在
-    /// 图书预览显示」；2026-10-11 PDF 沿同一条口径）：`Multimedia` 的含义是
-    /// "图像 + 视频 + 音频"，不是"索引里的一切"。这一条必须与
-    /// `query_album_members_page`（只认三个媒体字面量）保持一致——
-    /// 否则 `multimedia` 的跟随源相册会把文本 / PDF 文件**写成成员**，
-    /// 而成员分页永远列不出它们，表现为"有成员但看不见"，卸载源的影响评估也会多算。
+    /// **穷尽 match**（不写 `_ =>`）：加一档属性时这里**必然编译报错**，是好事——
+    /// D262 加 `Document` / `Program` 就是靠它把"还有哪些地方要跟着改"逼出来的。
     ///
-    /// 判据用 [`MediaType::is_book`] 而不是逐个列 `Text | Pdf`：相册的排除集
-    /// 就是"图书预览的那些"，两处必须是同一件事。
+    /// 收集合的口径（2026-12-08 用户裁决 5）：
     ///
-    /// `unlimited` 在这里与 `Multimedia` **完全一致**：两者都放行 image/video/audio。
-    /// 它们的分歧只在"缺省语义"与"是否派生自动标记"（见枚举文档），不在收集合上——
-    /// 若让 `unlimited` 连 text/PDF 都收，相册成员会写出 `query_album_members_page`
-    /// 永远列不出的行（它只认三个媒体字面量），即"有成员但看不见"。
+    /// | 属性 | 收哪些 `MediaType` |
+    /// | --- | --- |
+    /// | `unlimited` | **全部五档**（含书、含程序） |
+    /// | `multimedia` | **仅** image / video / audio（**不收**书、**不收**程序） |
+    /// | `image` / `video` / `audio` | 各自 |
+    /// | `document` | `is_book()`（文本类 + PDF） |
+    /// | `program` | 程序 |
+    ///
+    /// **必须与成员分页 SQL 逐项同口径**（`query_album_members_page` 的五个布尔），
+    /// 否则就是"有成员但看不见"：属性放行而分页列不出，成员行照写、列表永远是空。
+    /// 卸载源的影响评估也会因此多算。
+    ///
+    /// 「文档」的收集合用 [`MediaType::is_book`] 而**不是**逐个列 `Text | Pdf`：
+    /// `is_book()` 本来就是"书"的唯一判据（图书预览取数、`default_file_marks` 都用它），
+    /// 另写一份之后加第三种"书"格式（如 `mobi`）时两处必然漂移。
     pub fn contains(&self, file_type: MediaType) -> bool {
-        if file_type.is_book() {
-            return false;
-        }
         match self {
-            AlbumMediaType::Multimedia => true,
+            // 无限制：字面意义上什么都能放 ⇒ 收程序、也收文档。
             AlbumMediaType::Unlimited => true,
+            // 媒体：图像 / 视频 / 音频。**不收**书、**不收**程序。
+            AlbumMediaType::Multimedia => !file_type.is_book() && !file_type.is_program(),
             AlbumMediaType::Image => file_type == MediaType::Image,
             AlbumMediaType::Video => file_type == MediaType::Video,
             AlbumMediaType::Audio => file_type == MediaType::Audio,
+            // 文档 = 书（文本类 + PDF），判据复用 is_book()。
+            AlbumMediaType::Document => file_type.is_book(),
+            AlbumMediaType::Program => file_type.is_program(),
         }
+    }
+
+    /// 本属性展开成成员分页需要的**五个媒体布尔**（`want_image` … `want_program`）。
+    ///
+    /// 单列这个函数是为了让"属性 → SQL 布尔"只有**一处**实现：`commands/album.rs`
+    /// 与服务层都调它，而不是各自再写一个 `match`。两处各写一遍正是
+    /// "列表与计数不一致"的来源（D113 记过的同形态缺陷）。
+    ///
+    /// 返回值顺序固定为 `(image, video, audio, document, program)`——
+    /// 与 `query_album_members_page` 的形参顺序逐一对应。
+    pub fn member_flags(&self) -> (bool, bool, bool, bool, bool) {
+        (
+            self.contains(MediaType::Image),
+            self.contains(MediaType::Video),
+            self.contains(MediaType::Audio),
+            self.contains(MediaType::Text) && self.contains(MediaType::Pdf),
+            self.contains(MediaType::Program),
+        )
     }
 }
 
@@ -292,45 +340,90 @@ mod tests {
         assert!(!AlbumMediaType::Audio.contains(MediaType::Image));
         assert!(!AlbumMediaType::Audio.contains(MediaType::Video));
 
-        // `unlimited` 对可收集合与 `multimedia` 一致（差别在缺省语义与是否派生标记）。
+        // `unlimited` 是**字面意义的无限制**（D262 起与 `multimedia` **不再一致**）：
+        // 它收书、也收程序；`multimedia` 只收三个媒体档。
         assert!(AlbumMediaType::Unlimited.contains(MediaType::Image));
         assert!(AlbumMediaType::Unlimited.contains(MediaType::Video));
         assert!(AlbumMediaType::Unlimited.contains(MediaType::Audio));
+        assert!(AlbumMediaType::Unlimited.contains(MediaType::Text));
+        assert!(AlbumMediaType::Unlimited.contains(MediaType::Pdf));
+        assert!(AlbumMediaType::Unlimited.contains(MediaType::Program));
     }
 
-    /// **相册不含"书"**（D95；PDF 于 2026-10-11 沿同一条口径）：
-    /// `Multimedia` 是"图像 + 视频 + 音频"，不是"索引里的一切"。
-    /// 这条与 `query_album_members_page` 的三个媒体字面量必须一致——否则 `multimedia`
-    /// 的跟随源相册会把文本 / PDF 文件写成成员，而成员分页永远列不出它们
-    /// （"有成员但看不见"）。
+    /// **`multimedia` 不含"书"也不含程序**（2026-12-08 裁决 5 之后的完整口径）。
+    ///
+    /// 历史：D95 起 `multimedia` 就不含书（"图像 + 视频 + 音频"不是"索引里的一切"）；
+    /// D262 加进 `document` / `program` 两档之后，这条**多了一条**——`multimedia`
+    /// 同样不收程序（用户原话："媒体的定义就是图像视频音频"）。
+    ///
+    /// 它与 `query_album_members_page` 的 SQL 布尔必须一致，否则 `multimedia` 的跟随源
+    /// 相册会把文本 / PDF / 程序写成成员，而成员分页永远列不出它们（"有成员但看不见"）。
     #[test]
-    fn album_media_type_never_contains_books() {
-        for album_type in [
-            AlbumMediaType::Image,
-            AlbumMediaType::Video,
-            AlbumMediaType::Audio,
-            AlbumMediaType::Multimedia,
-            AlbumMediaType::Unlimited,
-        ] {
-            for book in [MediaType::Text, MediaType::Pdf] {
-                assert!(
-                    !album_type.contains(book),
-                    "{album_type:?} 不应包含 {book:?}（图书预览才是它的落点）"
-                );
-            }
+    fn multimedia_never_contains_books_or_programs() {
+        for excluded in [MediaType::Text, MediaType::Pdf, MediaType::Program] {
+            assert!(
+                !AlbumMediaType::Multimedia.contains(excluded),
+                "multimedia 不应包含 {excluded:?}（它只收图像 / 视频 / 音频）"
+            );
+        }
+        // 三个媒体档仍然收。
+        for media in [MediaType::Image, MediaType::Video, MediaType::Audio] {
+            assert!(AlbumMediaType::Multimedia.contains(media));
+        }
+        // **只有 `unlimited` 收书与程序**——这是"无限制"这个字的字面含义。
+        for only_unlimited in [MediaType::Text, MediaType::Pdf, MediaType::Program] {
+            let takers: Vec<&str> = [
+                AlbumMediaType::Image,
+                AlbumMediaType::Video,
+                AlbumMediaType::Audio,
+                AlbumMediaType::Multimedia,
+                AlbumMediaType::Unlimited,
+                AlbumMediaType::Document,
+                AlbumMediaType::Program,
+            ]
+            .iter()
+            .filter(|t| t.contains(only_unlimited))
+            .map(|t| t.as_str())
+            .collect();
+            let expected: Vec<&str> = match only_unlimited {
+                MediaType::Text | MediaType::Pdf => {
+                    vec!["unlimited", "document"]
+                }
+                MediaType::Program => vec!["unlimited", "program"],
+                _ => unreachable!(),
+            };
+            assert_eq!(takers, expected, "{only_unlimited:?} 只该被这几档属性收下");
         }
     }
 
-    /// 相册的排除集**就是**图书预览的收录集：两者必须是同一件事
-    /// （`MediaType::is_book` 是唯一判据，见它的文档）。
+    /// 相册的"书"判据**就是**图书预览的收录集：两处必须用同一个 `MediaType::is_book`。
     #[test]
-    fn album_exclusion_matches_the_book_category() {
+    fn album_book_bucket_matches_the_book_category() {
         assert!(MediaType::Text.is_book());
         assert!(MediaType::Pdf.is_book());
-        // 反向：媒体预览的三个类型不是"书"（相册收它们）。
+        // 反向：媒体预览的三个类型不是"书"（相册的「媒体」档收它们）。
         for media in [MediaType::Image, MediaType::Video, MediaType::Audio] {
-            assert!(!media.is_book(), "{media:?} 不是书，相册应当收它");
+            assert!(
+                !media.is_book(),
+                "{media:?} 不是书，相册的「媒体」档应当收它"
+            );
             assert!(AlbumMediaType::Multimedia.contains(media));
+        }
+        // 「文档」档的收集合与 `is_book()` **逐项相等**（不另写一份判据：将来加第三种
+        // "书"格式时两处必然漂移，这正是 `is_book` 单列出来的理由）。
+        for media in [
+            MediaType::Image,
+            MediaType::Video,
+            MediaType::Audio,
+            MediaType::Text,
+            MediaType::Pdf,
+            MediaType::Program,
+        ] {
+            assert_eq!(
+                AlbumMediaType::Document.contains(media),
+                media.is_book(),
+                "「文档」档必须与 is_book() 逐项相等（{media:?}）"
+            );
         }
     }
 
@@ -342,6 +435,8 @@ mod tests {
             AlbumMediaType::Audio,
             AlbumMediaType::Multimedia,
             AlbumMediaType::Unlimited,
+            AlbumMediaType::Document,
+            AlbumMediaType::Program,
         ] {
             assert_eq!(AlbumMediaType::from_str(v.as_str()), Some(v));
         }
