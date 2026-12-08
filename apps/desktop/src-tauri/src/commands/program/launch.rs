@@ -166,6 +166,59 @@ pub(crate) fn program_launch(
     api_from_hp(outcome)
 }
 
+/// 结算一个被强杀留下的会话用的**估值上界**取自该程序自己（见 `program_estimated_seconds`）。
+
+/// `program.reveal`：在系统资源管理器中打开这个程序的目录。
+///
+/// 这是裁决 8 的**替代动作**："程序预览禁止删除与重命名，用「在资源管理器中打开」代替"。
+///
+/// ## 为什么单开一条命令而不是复用 `app.openUrl`
+///
+/// `app.openUrl` 的白名单是"以 `https://github.com/...` 开头"，打不开本地目录；
+/// 而若给它加一个 `file://` 分支，那条命令就变成"打开任意本地路径"——`csp: null`
+/// 下一次 XSS 就能让用户机器上任意目录被打开（与 `update.*` 决策 5 拒绝"前端传地址"
+/// 同一条理由）。
+///
+/// 本条命令的入参**只有 `fileId`**：路径由后端从 `files` 表取，且必须是**已登记的程序行**。
+/// 前端仍然构造不出任意路径。
+#[tauri::command]
+pub(crate) fn program_reveal(
+    repo_id: String,
+    file_id: String,
+    state: State<AppState>,
+) -> ApiResponse<()> {
+    let outcome = with_repo_mut(&state, &repo_id, |db| {
+        let file = db
+            .get_file(&file_id)?
+            .ok_or_else(|| hp_core::HpError::NotFound(format!("文件不存在: {file_id}")))?;
+        // 只允许打开**程序行**的目录（拿一个图片 id 进来是调用方给错了）。
+        if !file.media_type.is_program() {
+            return Err(hp_core::HpError::InvalidArgument(format!(
+                "该条目不是程序: {file_id}"
+            )));
+        }
+        let source = db
+            .get_source(file.source_id.as_str())?
+            .ok_or_else(|| hp_core::HpError::NotFound("媒体源不存在".into()))?;
+        // 解析后必须仍是**文件系统上的目录**（源可能已离线 / 路径已删）。
+        let dir = PathBuf::from(&source.local_path).join(&file.relative_path);
+        if !dir.is_dir() {
+            return Err(hp_core::HpError::NotFound(format!(
+                "程序目录不可访问（源离线或路径已删）: {}",
+                file.relative_path
+            )));
+        }
+        // `explorer` 是**系统外壳**而不是 shell 拼串：参数经 `Command::arg` 传入，
+        // 且走 `hidden_command`（GUI 父进程下不新建控制台窗口）。
+        let mut cmd = hp_media::hidden_command("explorer");
+        cmd.arg(&dir);
+        cmd.spawn()
+            .map_err(|e| hp_core::HpError::Io(format!("打开资源管理器失败: {e}")))?;
+        Ok(())
+    });
+    api_from_hp(outcome)
+}
+
 /// 当前仓库库文件路径（后台线程要据此另开连接）。
 fn repo_path_of(state: &AppState) -> hp_core::HpResult<String> {
     crate::commands::shared::require_repo_path(state).map(|p| p.to_string_lossy().to_string())

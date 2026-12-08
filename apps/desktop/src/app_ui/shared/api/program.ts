@@ -1,0 +1,136 @@
+/**
+ * 程序域命令封装（`program.*`，D262 / `docs/spec/commands-events.md` §3.21）。
+ *
+ * **D76 迁移状态：已包装** —— 九条命令都返回 `{ ok, data?, error? }`，这里一律经
+ * [`invokeApi`] 解包（`check:commands` 断言"已包装命令的前端封装经 invokeApi"）。
+ *
+ * **前端永远不传路径给 `program.launch`**：只传 `fileId` + `launchIndex`，
+ * 真正的 exe 路径由后端从 `programs` 表取并做三道校验（规划 §13.1 ②）。
+ * 这不是"约定"，是安全边界——面板里也没有任何输入框能构造出路径。
+ */
+
+import { invokeApi } from "./call";
+
+import type {
+  ProgramCandidatesArgs,
+  ProgramCandidatesResult,
+  ProgramDetail,
+  ProgramIconOutcome,
+  ProgramLaunchArgs,
+  ProgramLaunchOutcome,
+  ProgramListResult,
+  ProgramRegisterArgs,
+  ProgramRegisterResult,
+  ProgramRunStats,
+  ProgramUnregisterResult,
+  ProgramUpdatePatch,
+} from "../types";
+
+/**
+ * 列出**尚未登记**的程序候选（读完即用，**不落库**）。
+ *
+ * 探测只读目录项、不读文件内容；已登记的程序根整支跳过。
+ */
+export function programCandidates(args: ProgramCandidatesArgs): Promise<ProgramCandidatesResult> {
+  return invokeApi<ProgramCandidatesResult>("program_candidates", {
+    repoId: args.repoId,
+    sourceId: args.sourceId ?? null,
+    dirPrefix: args.dirPrefix ?? null,
+  });
+}
+
+/**
+ * 把某目录登记为程序（建 `files` 代表行 + `programs` 行，**幂等**）。
+ *
+ * 重复登记返回原 `fileId` 且 `created === false`；用户已填的版本 / 简介 / 显示名
+ * **不会被覆盖**。
+ */
+export function programRegister(args: ProgramRegisterArgs): Promise<ProgramRegisterResult> {
+  return invokeApi<ProgramRegisterResult>("program_register", {
+    repoId: args.repoId,
+    args: {
+      sourceId: args.sourceId,
+      dirRelativePath: args.dirRelativePath,
+      exeRelativePath: args.exeRelativePath ?? null,
+      name: args.name ?? null,
+    },
+  });
+}
+
+/** 取消登记（**只删索引，不碰磁盘**）。下一轮扫描恢复对该目录的递归索引。 */
+export function programUnregister(repoId: string, fileId: string): Promise<ProgramUnregisterResult> {
+  return invokeApi<ProgramUnregisterResult>("program_unregister", { repoId, fileId });
+}
+
+/** 程序预览的取数口（键集游标分页；`nextCursor` 原样回传即可续页）。 */
+export function programList(
+  repoId: string,
+  cursor?: string | null,
+  limit?: number,
+): Promise<ProgramListResult> {
+  return invokeApi<ProgramListResult>("program_list", {
+    repoId,
+    cursor: cursor ?? null,
+    limit: limit ?? null,
+  });
+}
+
+/** 程序档案（含扩展字段 + 统计 + 启动项）。 */
+export function programGet(repoId: string, fileId: string): Promise<ProgramDetail> {
+  return invokeApi<ProgramDetail>("program_get", { repoId, fileId });
+}
+
+/** 改版本 / 简介 / 主 exe / 封面 / 显示名（**索引侧**）。返回更新后的档案。 */
+export function programUpdate(
+  repoId: string,
+  fileId: string,
+  patch: ProgramUpdatePatch,
+): Promise<ProgramDetail> {
+  return invokeApi<ProgramDetail>("program_update", { repoId, fileId, patch });
+}
+
+/**
+ * 取（或生成）程序图标，返回缓存文件的**绝对路径**。
+ *
+ * `path === null` = 三档回落都拿不到，前端画**文字封面**（第 ③ 档）。
+ * `refresh` 为真时忽略 `icon_status = -1` 的"不重试"口径。
+ */
+export function programIcon(
+  repoId: string,
+  fileId: string,
+  refresh = false,
+): Promise<ProgramIconOutcome> {
+  return invokeApi<ProgramIconOutcome>("program_icon", { repoId, fileId, refresh });
+}
+
+/**
+ * **启动**一个已登记的程序。
+ *
+ * 三道安全边界全在后端（只启动库里的路径 / `canonicalize` 后仍在程序根下 /
+ * `hidden_command` + `arg`）。本函数能表达的输入只有 `fileId` 与启动项序号。
+ *
+ * 未设置主 exe 时**不是错误**：返回 `run === null` + `candidates` 非空，
+ * 面板据此就地展开候选列表。
+ */
+export function programLaunch(args: ProgramLaunchArgs): Promise<ProgramLaunchOutcome> {
+  return invokeApi<ProgramLaunchOutcome>("program_launch", {
+    repoId: args.repoId,
+    fileId: args.fileId,
+    launchIndex: args.launchIndex ?? null,
+  });
+}
+
+/** 运行统计明细（最近 N 次 + 聚合，含 `estimatedRunSeconds`）。 */
+export function programRunStats(repoId: string, fileId: string): Promise<ProgramRunStats> {
+  return invokeApi<ProgramRunStats>("program_run_stats", { repoId, fileId });
+}
+
+/**
+ * 在系统资源管理器中打开这个程序的目录（裁决 8 的**替代动作**）。
+ *
+ * 入参只有 `fileId`——路径由后端从 `files` 表取，并且必须是**已登记的程序行**。
+ * 前端因此构造不出任意路径（与 `program.launch` 同一条纪律）。
+ */
+export function programReveal(repoId: string, fileId: string): Promise<void> {
+  return invokeApi<void>("program_reveal", { repoId, fileId });
+}

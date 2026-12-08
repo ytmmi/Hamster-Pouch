@@ -32,6 +32,8 @@ import { MediaPreviewPanel } from "../panels/MediaPreviewPanel";
 import { MetadataPanel } from "../panels/MetadataPanel";
 import { PluginPanel } from "../panels/PluginPanel";
 import { PluginPanelHost } from "../panels/PluginPanelHost";
+import { ProgramPreviewPanel } from "../panels/programpreview/ProgramPreviewPanel";
+import { ProgramProfilePanel } from "../panels/programprofile/ProgramProfilePanel";
 import { RepoPanel } from "../panels/RepoPanel";
 import { SourcePanel } from "../panels/SourcePanel";
 import { TagRatingPanel } from "../panels/TagRatingPanel";
@@ -94,6 +96,11 @@ const RENDERERS: Record<BuiltinPanelId, (ctx: PanelRenderCtx) => JSX.Element> = 
   player: (ctx) => <MediaPlayerPanel api={ctx.api} />,
   // 音乐播放器（D166）：**独立面板**，同样持有自己的面板设置（样式 / 音量 / 自动暂停）。
   music: (ctx) => <MusicPlayerPanel api={ctx.api} />,
+  // 程序预览（D262）：持有面板设置（视图 / 图标尺寸 / 显示名 / 排序），需要激活状态
+  // 凑齐四条热加载触发源；返回 `ctx.api` 与媒体预览同款。
+  programpreview: (ctx) => <ProgramPreviewPanel api={ctx.api} />,
+  // 程序档案（D262）：持有面板设置（样式 / 统计开关），同样需要激活状态。
+  programprofile: (ctx) => <ProgramProfilePanel api={ctx.api} />,
   tasks: () => <TaskPanel />,
   plugins: () => <PluginPanel />,
   // 蓝图（D228）：把键盘焦点交给画布——Delete / Backspace 删节点挂在画布上。

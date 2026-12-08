@@ -1,43 +1,51 @@
-feat(album): 相册属性加 document / program 两档 + 标记加 game / tool（10 → 12，阶段 3）
+feat(panel): 程序预览 / 程序档案两个面板 + 门禁段（阶段 4）
 
-先做掉最易漂移的两块，因为它们的改动走同一条代码路径。
+面板注册（内置 17 → 19）：
+- panels.ts 加 programpreview / programprofile 两个 id 与两份声明。id 是纯小写字母
+  （tools/panels/shared.mjs 的 /^ {2}([a-z]+):/gm 从 RENDERERS 抓键，带连字符会
+  被静默漏抓）。programpreview hasClass = true（裁决 7 的决定性原则：标记挂在对象
+  之下，不开就挂不上 game / tool），programprofile hasClass = false（与 bookreader
+  同一分工）；类目类型不新增取值，分域只有两端档位 unlimited / empty。
+- panelRegistry.tsx 两个 import + RENDERERS 两个键（Record<BuiltinPanelId,…> 由
+  tsc 强制）。
 
-相册属性（D262 裁决 5）：
-- AlbumMediaType 加 Document / Program；contains() 改成**穷尽 match**（去掉
-  `_ =>` 与开头的 `if is_book() { return false }` 早退）——加档时必然编译报错。
-- 收集合：unlimited = 字面意义全部（含书、含程序）；multimedia = 仅
-  image/video/audio（**不再**等同 unlimited）；document = is_book()；program =
-  is_program()。「文档」复用 is_book() 而不是另写 Text | Pdf：将来加第三种"书"
-  格式时两处不会漂移。
-- 新增 AlbumMediaType::member_flags() 作为"属性 → 五个 SQL 布尔"的**唯一**
-  展开点：此前 commands/album.rs 自己写了一份 match，与 contains 是两套实现。
-- album_repo 的成员分页 3 → 5 个 bool，SQL 字面量加
-  `IN ('text','pdf')` 与 `= 'program'` 两组，占位符编号顺延到 ?11。
-- 三处静默出错点都改了：derivedMarkOfMediaType 加两个 case（否则设属性
-  「程序」会派生出"媒体"标记）、album/tree.ts 的 containsMedia 第二份判据
-  （multimedia 不再覆盖 document/program）、AlbumPanel 菜单 5 → 7 项。
+程序预览（programpreview）：
+- 出生即拆分：主面板 / programView（零依赖纯逻辑，门禁直接 import）/ programData
+  （游标翻页，复用 drainPages）/ programSession（设置会话覆盖）/ ProgramCell /
+  ProgramIcon / programTypes 七个文件。
+- 三档图标回落：先画文字封面（FNV-1a 派生稳定色相，同名恒同色），图片到了再替换
+  ——加载期不空白、解码失败立刻回可见。
+- 默认带 program 标记；「添加程序」候选抽屉（半自动，勾选后一次提交）。
+- **不含删除与重命名**（裁决 8），用「在资源管理器中打开」（新命令 program.reveal，
+  入参只有 fileId——不给它开"打开任意本地路径"的口子）。
 
-标记（裁决 5 连带项）：
-- BLUEPRINT_BUILTIN_MARKS 尾部追加 GAME_MARK / TOOL_MARK；BLUEPRINT_MARK_TREE
-  的 程序 分支带两个 children（先序遍历 = program, game, tool）。
-- Rust BUILTIN_MARKS 由 [&str; 10] 改 [&str; 12]（数组长度是类型的一部分），
-  加两个 pub const 并更新树形描述的注释。
-- 顺序不变式决定了只能尾部追加：插到 manga 之后会让"树先序 == 扁平清单"立刻
-  不等（book-preview.mjs 的 TS↔Rust 逐项断言会红）。
-- blueprint.mark.{game,tool} 三语键补齐（12 × 3，门禁逐键断言）。
+程序档案（programprofile）：
+- 样式 1 海报式，七块内容齐备；缺值一律 —（不省略该行），封面是唯一不存在空态的
+  一块。窄面板改竖排用容器查询（判据是容器宽度不是窗口宽度）。
+- tag 与标记是**两个独立区块**（裁决 2）：各自 data-block、各自整块收起、各自
+  配色、两套独立读写（标记走 file.setMarks，不碰 tag 表）。
+- 版本双来源：手填 > 目录名抽出 > —；手填后 versionSource 钉 manual，目录名不再覆盖。
+- 启动按钮永远显示，未设主 exe 时可点并就地展开候选（不是错误路径）。
+- 统计含估值以 ≈ 前缀（裁决 6 的附带要求）。
 
-门禁断言（这些是文档/断言随裁决更新的部分，不是放宽）：
-- book-preview.mjs 的 SYSTEM_MARK_IDS 10 → 12、两条计数句、三语键断言。
-- 相册那条从「相册属性一律不含书」改成裁决后的三条不变式（multimedia 不含书与
-  程序 / unlimited 恒真 / document 复用 is_book）。旧断言是 D95 时代的口径，
-  正是裁决 5 要推翻的那一条。
-- hp-core 的同名单测同样改写，并新增"谁收了书/程序"的集合级断言。
+CSS：两段（.pp- / .pf-）插在**音乐面板段之前**——否则 tools/panels/music.mjs 的
+CSS 切片断言会把它们算进音乐。
 
-验证（重点：列表与计数一致）：新增 m3_album_media_type_kinds.rs 共 8 条用例，
-其中 member_page_matches_contains_for_every_album_media_type 对
-7 种属性 × 6 种媒体做**两套实现的逐项对账**；after_applying_the_media_type_
-count_and_list_agree 走 set_media_type 收敛后的真实形态（计数 == 列表）。
+新门禁段（tools/panels/program-preview.mjs 与 program-profile.mjs，接进
+check-panels.mjs）：
+- 纯逻辑按行为断言：夹紧（0/负数/NaN 回落缺省而不是夹到 MIN）、归一化、
+  排序稳定性（同值按 file_id 兜底，null 恒在末尾不参与方向翻转）、列数、时长文案。
+- 声明 ↔ 实现取值域逐项对账（视图/排序/样式）。
+- 三条不许越的边界：禁删除/禁重命名、reveal 不接受路径、launch 只传
+  fileId + launchIndex（不传 exe 路径）。
+- 三语键齐备、assetUrl 单一入口、panelActivity 单一订阅口。
 
-门禁：hp-core 148、hp-album / hp-repo / hp-scanner 全绿；check:panels 540/540；
-check:blueprint-nodes 114/114；check:settings 56/56；check:encoding OK 1048 文件；
-check:line-count 0；pnpm typecheck 通过。
+抽样验证：真机上 tsc + vite build 通过；check:panels 591/591（原 540 + 新增 51）。
+
+同步更新的既有断言（文档/断言随裁决改，不是放宽）：
+- registry.mjs 17 → 19、hasClass 白名单加 programpreview；
+- registry-docs.mjs 的 unregister 计数 17 → 19、has_class 文档断言加第五个面板；
+- book-preview.mjs 的 PANEL_CLASS_MEDIA_TYPE_DEFAULTS 加 programpreview;
+- panel-standard.md 的 17 → 19（6 处）、5.1 表加 programpreview 行、其余 12 → 11，
+  并新增第 23/24 项（两个面板的口径与边界）；「相册与书」那条"已知边界"改写为
+  "D262 已补齐"。

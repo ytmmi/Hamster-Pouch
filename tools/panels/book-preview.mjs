@@ -394,6 +394,9 @@ check(
       bookpreview: "text",
       albums: "album",
       sources: "source",
+      // 程序预览（D262 裁决 7）：分域只有两端档位，缺省取 `unlimited`——
+      // 新建类目的缺省应当是"什么程序都收"，`empty` 会让新建的类目什么都不收。
+      programpreview: "unlimited",
     }) &&
     JSON.stringify(config.PANEL_CLASS_MEDIA_TYPES) ===
       JSON.stringify(config.PANEL_CLASS_MEDIA_TYPE_DEFAULTS),

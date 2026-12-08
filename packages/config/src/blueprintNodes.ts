@@ -682,6 +682,15 @@ export const PANEL_CLASS_MEDIA_TYPE_DOMAINS: Readonly<
   bookpreview: ["unlimited", "text", "pdf", "empty"],
   albums: ["unlimited", "album", "empty"],
   sources: ["unlimited", "source", "empty"],
+  // 程序预览（D262 裁决 7）：**类目类型不新增取值**（仍 9 项）。
+  // 程序条目的类目用 `unlimited`（它们全部是程序，一个专属类型值等于"恒真条件"——
+  // 与 D136 不给 `unlimited` 派生标记的理由同源）；细分交给
+  // `program ⊃ {game, tool}` 两个**标记**。
+  //
+  // 首尾仍是 D136 的两端档位——`empty` 在这里也有意义（"暂时停用这条类目链"）。
+  // 与 Rust `class_media_types_for_panel("programpreview")` 的
+  // `PANEL_CLASS_TYPES_PROGRAMPREVIEW` **逐项一致（含顺序）**。
+  programpreview: ["unlimited", "empty"],
 };
 
 /**
@@ -693,6 +702,10 @@ export const PANEL_CLASS_MEDIA_TYPE_DOMAINS: Readonly<
  * 直到某天发现新建的类目把什么文件都收进来。
  *
  * - `media` → `image`；`bookpreview` → `text`；`albums` → `album`；`sources` → `source`；
+ * - **`programpreview` → `unlimited`**（D262）：它的分域只有 `unlimited` / `empty`
+ *   两端档位，没有"具体类型"可选。取 `unlimited` 而不是 `empty`：新建一个类目的
+ *   缺省应当是"什么程序都收"（类目在程序预览里就是**一组程序**），
+ *   而 `empty` 会让新建出来的类目**什么都不收**——那是"看起来建成了、实际是空的"。
  * - 未注册 / 无参 → `image`（既有行为，零回归）。
  */
 export const PANEL_CLASS_MEDIA_TYPE_DEFAULTS: Readonly<Record<string, BlueprintMediaType>> = {
@@ -700,6 +713,7 @@ export const PANEL_CLASS_MEDIA_TYPE_DEFAULTS: Readonly<Record<string, BlueprintM
   bookpreview: "text",
   albums: "album",
   sources: "source",
+  programpreview: "unlimited",
 };
 
 /**

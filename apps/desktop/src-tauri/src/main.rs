@@ -302,6 +302,7 @@ fn main() {
             commands::program::register::program_run_stats,
             commands::program::icon::program_icon,
             commands::program::launch::program_launch,
+            commands::program::launch::program_reveal,
             commands::fsops::fsops_copy,
             commands::fsops::fsops_move,
             commands::plugin::plugin_list,

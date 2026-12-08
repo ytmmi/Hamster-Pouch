@@ -196,6 +196,7 @@ pub fn class_media_types_for_panel(panel_id: &str) -> &'static [&'static str] {
         "bookpreview" => &PANEL_CLASS_TYPES_BOOKPREVIEW,
         "albums" => &PANEL_CLASS_TYPES_ALBUMS,
         "sources" => &PANEL_CLASS_TYPES_SOURCES,
+        "programpreview" => &PANEL_CLASS_TYPES_PROGRAMPREVIEW,
         _ => &CLASS_MEDIA_TYPES,
     }
 }
@@ -214,6 +215,10 @@ pub fn class_media_type_default_for_panel(panel_id: &str) -> &'static str {
         "bookpreview" => "text",
         "albums" => "album",
         "sources" => "source",
+        // 程序预览（D262 裁决 7）：分域只有两端档位，缺省取 `unlimited`——
+        // 新建类目的缺省应当是"什么程序都收"，而 `empty` 会让新建的类目
+        // **什么都不收**（"看起来建成了、实际是空的"）。
+        "programpreview" => "unlimited",
         _ => "image",
     }
 }
@@ -229,6 +234,15 @@ const PANEL_CLASS_TYPES_ALBUMS: [&str; 3] = ["unlimited", "album", "empty"];
 
 /// 源面板的类目类型域：面板条目就是源目录（首尾是 D136 的两端档位）。
 const PANEL_CLASS_TYPES_SOURCES: [&str; 3] = ["unlimited", "source", "empty"];
+
+/// 程序预览的类目类型域（D262 裁决 7）：**只有两端档位**。
+///
+/// **不新增类目类型取值**——程序预览的条目全部是程序，一个专属类型值等于"恒真条件"
+/// （与 D136 不给 `unlimited` 派生标记的理由同源）。程序用 `unlimited`，
+/// 细分交给 `program ⊃ {game, tool}` 两个**标记**。
+///
+/// 与 TS `PANEL_CLASS_MEDIA_TYPE_DOMAINS.programpreview` **逐项一致（含顺序）**。
+const PANEL_CLASS_TYPES_PROGRAMPREVIEW: [&str; 2] = ["unlimited", "empty"];
 
 /// 该类目类型在当前面板里是否**属于该面板的分域**（D135 硬错误判据）。
 ///

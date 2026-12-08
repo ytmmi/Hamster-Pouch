@@ -38,15 +38,17 @@ check(
   `缺: ${missingParam.join(", ") || "无"}`,
 );
 // 文档声明的「有类目的内置面板」必须与注册表一致（防文档与代码脱节）。
-// **四个**面板各自必须出现 `**`true`**` 的写法（D135：albums / sources 由 false 改为 true）——
-// 只匹配 media / bookpreview 的旧正则会在"文档已经改、断言没改"时静默放过另外两个。
+// **五个**面板各自必须出现 `**`true`**` 的写法（D135 把 albums / sources 由 false
+// 改为 true；D262 把 programpreview 设为 true）——只匹配 media / bookpreview 的旧正则
+// 会在"文档已经改、断言没改"时静默放过另外三个。
 check(
-  "文档与注册表在 has_class 上口径一致（media / bookpreview / albums / sources 是有类目的内置面板）",
+  "文档与注册表在 has_class 上口径一致（media / bookpreview / albums / sources / programpreview 是有类目的内置面板）",
   doc.includes("`media`") &&
     /`media`（媒体预览）\s*\|\s*\*\*`true`\*\*/.test(doc) &&
     /`bookpreview`（图书预览）\s*\|\s*\*\*`true`\*\*/.test(doc) &&
     /`albums`（相册）\s*\|\s*\*\*`true`\*\*/.test(doc) &&
-    /`sources`（源）\s*\|\s*\*\*`true`\*\*/.test(doc),
+    /`sources`（源）\s*\|\s*\*\*`true`\*\*/.test(doc) &&
+    /`programpreview`（程序预览）\s*\|\s*\*\*`true`\*\*/.test(doc),
 );
 
 // ============================== 4. Rust ↔ TS 取值域 ==============================
@@ -135,7 +137,7 @@ config.unregisterPluginPanels("dev.hamsterpouch.palette");
 const afterUnregister = config.allPanels().map((p) => p.id);
 check(
   "插件卸载后注册项消失（节点与边由蓝图侧按「未接通」保留，不在此删除用户数据）",
-  !afterUnregister.includes(pluginPanelId) && afterUnregister.length === 17,
+  !afterUnregister.includes(pluginPanelId) && afterUnregister.length === 19,
   `panels=${afterUnregister.length}`,
 );
 

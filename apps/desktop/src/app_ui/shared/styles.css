@@ -5487,6 +5487,516 @@ button.danger {
 }
 
 /*
+ * ===== 程序预览面板（D262，2026-12-08）=====
+ *
+ * 前缀 `.pp-`（媒体预览已占 `.mp-`、图书预览与蓝图共用 `.bp-`）。
+ * 磁贴网格：列数由面板按容器宽度算（`programView.programColumnCount`），
+ * 因此这里只给 `grid-template-columns` 由内联样式落，本段只管格子内部排布。
+ *
+ * **这一段必须排在音乐面板段之前**：`tools/panels/music.mjs` 用 CSS 切片断言音乐
+ * 段里的内容，漏在这里会被算进音乐。
+ */
+
+.pp-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-panel);
+  color: var(--fg);
+  /* 容器查询：窄面板下格子内部收紧（D224 / D226 的口径——判据用容器而不是窗口宽度）。 */
+  container-type: inline-size;
+}
+
+.pp-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  flex: 0 0 auto;
+}
+
+.pp-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.pp-count {
+  font-size: 11px;
+  color: var(--fg-dim);
+  opacity: 0.8;
+}
+
+.pp-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pp-select,
+.pp-btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg-control);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.pp-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.pp-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pp-btn.primary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.pp-error {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--danger, #e05252);
+  border-bottom: 1px solid var(--line);
+}
+
+.pp-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+}
+
+.pp-empty {
+  padding: 24px 8px;
+  font-size: 12px;
+  color: var(--fg-dim);
+  text-align: center;
+}
+
+.pp-grid {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+/* 平铺视图：图标尺寸固定，列自动填满（与自适应的区别只在列数算法）。 */
+.pp-panel[data-view="tile"] .pp-grid {
+  grid-auto-flow: row dense;
+}
+
+.pp-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: default;
+  /* 键盘可达性：焦点环与选中环都画在格子上，不依赖浏览器默认轮廓。 */
+  outline: none;
+}
+
+.pp-cell:hover {
+  background: var(--bg-hover);
+}
+
+.pp-cell:focus-visible {
+  border-color: var(--accent);
+}
+
+.pp-cell.selected {
+  background: var(--bg-selected, color-mix(in srgb, var(--accent) 18%, transparent));
+  border-color: var(--accent);
+}
+
+.pp-cell-name {
+  max-width: 100%;
+  font-size: 12px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pp-cell-version {
+  font-size: 11px;
+  color: var(--fg-dim);
+}
+
+/* 图标本体：文字封面与真图**同一块区域**（切换时不改变布局）。 */
+.pp-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.pp-icon-text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-weight: 600;
+  /* 字号由内联样式按边长给（42%），这里只钉字重与不换行。 */
+  line-height: 1;
+  user-select: none;
+}
+
+.pp-icon-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* 窄面板（< 520px）：只留图标，名字与版本让位给列数——宽度不够时保留文字反而更难看。 */
+@container (max-width: 520px) {
+  .pp-cell-name,
+  .pp-cell-version {
+    display: none;
+  }
+}
+
+/* 「添加程序」候选抽屉：覆盖在面板底部，不遮挡网格顶部（用户还要对照着看）。 */
+.pp-drawer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 60%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -6px 20px rgb(0 0 0 / 30%);
+}
+
+.pp-drawer-head,
+.pp-drawer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.pp-drawer-foot {
+  border-bottom: none;
+  border-top: 1px solid var(--line);
+  justify-content: flex-end;
+}
+
+.pp-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 10px;
+}
+
+.pp-candidate {
+  display: grid;
+  grid-template-columns: auto minmax(120px, 1.2fr) minmax(120px, 1fr) minmax(80px, 0.8fr);
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pp-candidate-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.pp-candidate-evidence,
+.pp-candidate-exe {
+  color: var(--fg-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 「其下还有更像程序的目录」提示：独占一行、小一号，不与四个格子抢宽度。 */
+.pp-candidate-hint {
+  grid-column: 2 / -1;
+  font-size: 11px;
+  color: var(--warning, #d9a343);
+}
+
+/*
+ * ===== 程序档案面板（D262，2026-12-08）=====
+ *
+ * 前缀 `.pf-`。样式 1 = 海报式：封面左、信息右；**窄面板改竖排**用容器查询
+ * （D224 / D226 已定的口径：判据是容器宽度，不是窗口宽度）。
+ */
+
+.pf-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  background: var(--bg-panel);
+  color: var(--fg);
+  container-type: inline-size;
+}
+
+.pf-empty {
+  margin: auto;
+  font-size: 12px;
+  color: var(--fg-dim);
+  text-align: center;
+  max-width: 320px;
+  line-height: 1.6;
+}
+
+.pf-actions {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.pf-btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg-control);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.pf-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.pf-error {
+  font-size: 12px;
+  color: var(--danger, #e05252);
+}
+
+/* 海报式：封面（2:3）在左、信息在右。 */
+.pf-hero {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  flex: 0 0 auto;
+}
+
+.pf-cover {
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-control);
+}
+
+.pf-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pf-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pf-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+
+.pf-version {
+  font-size: 13px;
+  color: var(--fg-dim);
+  cursor: text;
+}
+
+.pf-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--fg-dim);
+  /* 简介是长文本：折 4 行后省略，双击进编辑态看全部（用户口径"多行，可折叠"）。 */
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: text;
+}
+
+.pf-desc-edit {
+  min-height: 72px;
+  width: 100%;
+  font-family: inherit;
+  resize: vertical;
+}
+
+.pf-edit {
+  font-size: 13px;
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg-control);
+  color: var(--fg);
+  width: 100%;
+}
+
+.pf-launch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pf-launch-btn {
+  height: 32px;
+  padding: 0 18px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.pf-launch-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* 未设主 exe 时**就地展开**的候选（不是错误提示，是选择器）。 */
+.pf-launch-alt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pf-launch-hint {
+  font-size: 11px;
+  color: var(--fg-dim);
+}
+
+/* tag / 标记两块：并列排布，但**各自独立**（裁决 2）。 */
+.pf-blocks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.pf-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pf-block-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-dim);
+  text-transform: none;
+}
+
+.pf-block-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.pf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pf-chip {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-control);
+}
+
+/* 两类 chip 的**配色不同**：它们不是同一样东西（tag 自由命名 / 标记固定清单）。 */
+.pf-chip-tag {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.pf-chip-mark {
+  border-color: color-mix(in srgb, var(--warning, #d9a343) 45%, var(--line));
+}
+
+.pf-collapsed {
+  font-size: 11px;
+  color: var(--fg-dim);
+  opacity: 0.75;
+}
+
+.pf-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+/* 窄面板：改**竖排**（封面在上、信息在下）。判据是容器宽度，不是窗口宽度。 */
+@container (max-width: 520px) {
+  .pf-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pf-cover {
+    max-width: 180px;
+  }
+
+  .pf-blocks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/*
  * ===== 音乐模式（2026-11-13）=====
  *
  * 两套样式，**两套完全不同的排版**（用户口径：切换按钮的位置和形状都不一样）：

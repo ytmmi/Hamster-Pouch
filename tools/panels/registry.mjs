@@ -44,8 +44,8 @@ check(
   titleMismatch.map((s) => `${s.id}: ${config.PANEL_TITLES[s.id]} != ${s.titleKey}`).join(" | "),
 );
 check(
-  "内置面板恰好 17 个",
-  builtinIds.length === 17,
+  "内置面板恰好 19 个",
+  builtinIds.length === 19,
   `实际 ${builtinIds.length}`,
 );
 
@@ -61,13 +61,18 @@ check(
 );
 
 const hasClassTrue = config.BUILTIN_PANEL_SPECS.filter((s) => s.hasClass).map((s) => s.id);
-// `has_class` 由 `false` 改为 `true` 的两个面板是 **albums / sources**（D135）：它们确实有
-// "条目分类"这一层（相册 = 相册列表的条目、源 = 目录树的条目）。此前写 `false` 的后果不是
-// "少了个按钮"，而是类目一接上就被判 `panel-has-no-class`——前端灰显、Rust 对内置面板
-// 报硬错误（拒绝保存），用户看到的是"连上了却读不回"。因此这条断言必须跟着**值**走。
+// `has_class` 由 `false` 改为 `true` 的面板共三批：
+// - **albums / sources**（D135）：它们确实有"条目分类"这一层（相册 = 相册列表的条目、
+//   源 = 目录树的条目）。此前写 `false` 的后果不是"少了个按钮"，而是类目一接上就被判
+//   `panel-has-no-class`——前端灰显、Rust 对内置面板报硬错误（拒绝保存），用户看到的
+//   是"连上了却读不回"。因此这条断言必须跟着**值**走。
+// - **programpreview**（D262 裁决 7）：`has_class` 只管"能不能挂类目"，而裁决 5 增加了
+//   「程序 ⊃ 游戏 / 工具」两个**标记**，标记在结构上挂在**对象**之下（v3 / D137：
+//   面板 ⊃ 类目 ⊃ 对象 ⊃ 标记）。若 `false`，整条链从类目处就断了——那两个新标记
+//   在程序预览里根本挂不上去。
 check(
-  "has_class：内置面板中 sources / albums / media / bookpreview 为 true（面板标准第 5.1 节）",
-  eqList(hasClassTrue, ["sources", "albums", "media", "bookpreview"]),
+  "has_class：内置面板中 sources / albums / media / bookpreview / programpreview 为 true（面板标准第 5.1 节）",
+  eqList(hasClassTrue, ["sources", "albums", "media", "bookpreview", "programpreview"]),
   `has_class=true: ${hasClassTrue.join(",") || "（无）"}`,
 );
 

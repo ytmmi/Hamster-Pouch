@@ -39,6 +39,8 @@ import runBookReader from "./panels/book-reader.mjs";
 import runTagtable from "./panels/tagtable.mjs";
 import runMusic from "./panels/music.mjs";
 import runBlueprintLayout from "./panels/blueprint-layout.mjs";
+import runProgramPreview from "./panels/program-preview.mjs";
+import runProgramProfile from "./panels/program-profile.mjs";
 
 await runRegistry();
 await runViewerInfoBar();
@@ -53,5 +55,7 @@ await runBookReader();
 await runTagtable();
 await runMusic();
 await runBlueprintLayout();
+await runProgramPreview();
+await runProgramProfile();
 
 summarize();

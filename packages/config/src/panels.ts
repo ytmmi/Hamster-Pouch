@@ -151,7 +151,7 @@ export function isValidPanelId(id: string): boolean {
   return isBareId(id) || isPluginNamespacedId(id);
 }
 
-// ============================== 内置 17 个面板 ==============================
+// ============================== 内置 19 个面板 ==============================
 
 /** 宿主内置面板 id（封闭清单）。 */
 export const BUILTIN_PANEL_IDS = [
@@ -169,6 +169,11 @@ export const BUILTIN_PANEL_IDS = [
   "color",
   "player",
   "music",
+  // 程序实体域（D262，2026-12-08）：预览（磁贴总览）+ 档案（单程序展开页）。
+  // id 必须是**纯小写字母**（`tools/panels/shared.mjs` 用 `/^ {2}([a-z]+):/gm`
+  // 从 `panelRegistry.tsx` 的 `RENDERERS` 抓键；`program-preview` 会被静默漏抓）。
+  "programpreview",
+  "programprofile",
   "tasks",
   "plugins",
   "blueprint",
@@ -182,10 +187,11 @@ export type PanelId = BuiltinPanelId | `plugin.${string}`;
 const SYSTEM_ORIGIN: PanelOrigin = { kind: "system" };
 
 /**
- * 宿主内置 17 个面板的声明（顺序即 `PANEL_IDS` 顺序）。
+ * 宿主内置 19 个面板的声明（顺序即 `PANEL_IDS` 顺序）。
  *
  * `has_class` 如实反映当前默认蓝图：**媒体预览（`media`）、图书预览（`bookpreview`）、
- * 相册（`albums`）与源（`sources`）有类目**，其余 13 个没有条目分类（第 5.1 节）。
+ * 相册（`albums`）、源（`sources`）与程序预览（`programpreview`）有类目**，
+ * 其余 14 个没有条目分类（第 5.1 节）。
  *
  * **`albums` / `sources` 于 2026-11-01（D135）由 `false` 改为 `true`**：此前它们确实没有
  * "按媒体类型分类"的层，但用户口径是"相册面板的条目就是相册、源面板的条目就是源"——
@@ -193,6 +199,13 @@ const SYSTEM_ORIGIN: PanelOrigin = { kind: "system" };
  * 类目类型取值域加入 `album` / `source`）。保持 `false` 的后果是**类目连上去反而读不回**：
  * 前端 `blueprintLint` 判 `panel-has-no-class` 灰显、Rust `find_panel_class_violations`
  * 对内置面板直接报硬错误（拒绝保存）。
+ *
+ * **`programpreview` 于 2026-12-08（D262 裁决 7）为 `true`**：`has_class` 只管"能不能挂
+ * 类目"，而裁决 5 增加了「程序 ⊃ 游戏 / 工具」两个**标记**，标记在结构上挂在**对象**
+ * 之下（v3 / D137：`面板 ⊃ 类目 ⊃ 对象 ⊃ 标记`）。若 `false`，整条链从类目处就断了
+ * ——那两个新标记在程序预览里根本挂不上去。这是开它的**决定性原则**，不是"将来可能
+ * 有用"。配套口径：**类目类型不新增取值**（仍 9 项），程序用 `unlimited`，
+ * 细分交给 `game` / `tool` 标记。
  *
  * `category` 用于「全部设置 → 面板」二级列表分组（第 3 节）。
  */
@@ -691,12 +704,111 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
       },
     ],
   },
+  {
+    // 程序预览（D262，2026-12-08）：磁贴式**总览**，一个程序文件夹 = 一个条目。
+    // 与 `media` / `bookpreview` 同组——"看图 / 看书 / 看程序"是同一类"看"。
+    id: "programpreview",
+    titleKey: "panel.programpreview",
+    category: "media",
+    // **有类目**（裁决 7）：见本文件头注释里那条决定性原则。
+    hasClass: true,
+    blueprintNode: "control",
+    origin: SYSTEM_ORIGIN,
+    // 磁贴网格需要横向空间（同 `bookreader` 给 900×700 的理由）。
+    defaultSize: { width: 900, height: 640 },
+    // 面板设置（第 5.3 节）：视图 / 图标尺寸 / 显示名 / 排序。
+    // 取值域与 `panels/programpreview/programView.ts` 的枚举**逐项对齐**
+    // （`pnpm check:panels` 断言）；`iconSize` 的范围由面板夹紧（声明层没有 min/max，
+    // 与 `media.imageSize`、`bookpreview.coverSize` 同一处置）。
+    settings: [
+      {
+        key: "view",
+        kind: "select",
+        title_key: "program.settings.view",
+        // 缺省**自适应**：磁贴列数随面板宽度走，与媒体预览的默认观感一致。
+        default: "adaptive",
+        options: [
+          { value: "tile", title_key: "program.settings.view.tile" },
+          { value: "adaptive", title_key: "program.settings.view.adaptive" },
+        ],
+      },
+      {
+        key: "iconSize",
+        kind: "numberInput",
+        title_key: "program.settings.iconSize",
+        default: 128,
+      },
+      {
+        key: "showName",
+        kind: "switch",
+        title_key: "program.settings.showName",
+        default: true,
+      },
+      {
+        // 排序：`divider_before` 把这一组与上面的「视图 / 尺寸 / 显示名」隔开
+        // （与媒体预览同一套分组口径）。
+        key: "sortKey",
+        kind: "select",
+        title_key: "program.settings.sortKey",
+        default: "name",
+        divider_before: true,
+        options: [
+          { value: "name", title_key: "program.settings.sortKey.name" },
+          { value: "lastLaunched", title_key: "program.settings.sortKey.lastLaunched" },
+          { value: "runTime", title_key: "program.settings.sortKey.runTime" },
+          { value: "launchCount", title_key: "program.settings.sortKey.launchCount" },
+        ],
+      },
+      {
+        key: "sortDir",
+        kind: "select",
+        title_key: "program.settings.sortDir",
+        default: "asc",
+        options: [
+          { value: "asc", title_key: "program.settings.sortDir.asc" },
+          { value: "desc", title_key: "program.settings.sortDir.desc" },
+        ],
+      },
+    ],
+  },
+  {
+    // 程序档案（D262）：单个程序的**展开页**。挑程序在「程序预览」里做，
+    // 因此**无类目**（与 `bookreader` / `viewer` 同一条分工）。
+    id: "programprofile",
+    titleKey: "panel.programprofile",
+    category: "media",
+    hasClass: false,
+    blueprintNode: "control",
+    origin: SYSTEM_ORIGIN,
+    // 封面 + 信息栏：比查看器大、比阅读器小。
+    defaultSize: { width: 720, height: 560 },
+    settings: [
+      {
+        // 样式槽位（规划 §8.2）：当前**只有一项** —— 这是**如实登记的过渡态**，
+        // 不是半成品。加样式 2 时只需「加一个 option + 加一段 CSS + 在
+        // `PROGRAM_STYLES` 加一项」，**零结构改动**。没有这个槽位，
+        // 第二个样式会变成"改面板骨架"的活。
+        key: "style",
+        kind: "select",
+        title_key: "program.settings.style",
+        default: "poster",
+        options: [{ value: "poster", title_key: "program.settings.style.poster" }],
+      },
+      {
+        // 运行统计整块的开关（R7 的第 7 块）：关掉即**整块不渲染**。
+        key: "showStats",
+        kind: "switch",
+        title_key: "program.settings.showStats",
+        default: true,
+      },
+    ],
+  },
   { id: "tasks", titleKey: "panel.tasks", category: "system", hasClass: false, blueprintNode: "control", origin: SYSTEM_ORIGIN },
   { id: "plugins", titleKey: "panel.plugins", category: "system", hasClass: false, blueprintNode: "control", origin: SYSTEM_ORIGIN },
   { id: "blueprint", titleKey: "panel.blueprint", category: "system", hasClass: false, blueprintNode: "control", origin: SYSTEM_ORIGIN },
 ];
 
-/** 规范面板 ID 列表（内置 17 个；插件面板不进这张常量表，走运行时注册表）。 */
+/** 规范面板 ID 列表（内置 19 个；插件面板不进这张常量表，走运行时注册表）。 */
 export const PANEL_IDS: readonly PanelId[] = BUILTIN_PANEL_IDS;
 
 /** 面板 ID → 标题翻译键（内置；插件面板用 `panelTitleKeyOf`）。 */
