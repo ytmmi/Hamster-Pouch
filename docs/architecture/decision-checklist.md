@@ -1508,6 +1508,12 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+### 第 141 轮 · D260：`release.yml` 的 Release 步骤引用未定义变量 `$NAME`（2026-12-08）
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **修复发布链路上的一处断点**（发 v0.1.2-beta 时真机踩到）。`.github/workflows/release.yml` 的「创建 / 更新 GitHub Release」步骤用 `$NAME` 拼裸 exe 的路径（`.../$NAME/hamster-pouch-desktop.exe`，RFC 0012 决策 2 的资产），但 `NAME` 只在**上一步**（`id: zip` 的「重命名并打 zip」）里是 shell 局部变量，那一步通过 `echo "name=$NAME" >> $GITHUB_OUTPUT` 发布成了 step output——**跨步骤不会自动变成环境变量**。于是 `set -u` 在本步报 `NAME: unbound variable` 并退出 1。 | ① 给该步骤的 `env:` 增加 `NAME: ${{ steps.zip.outputs.name }}`（与 `VERSION` / `EXTRA_NOTES` 同一条路径），并写明"跨步骤不存在，必须经 env 传"。<br>② 顺带补一条 **fail-closed 资产自检**：`FILES` 拼好后逐个 `[ -e ]`，缺任何一个就 `::error::` 退出——此前若 zip 名或裸 exe 路径算错，要到 `gh release create` 才由它能给出的报错兜底，而那时"半个资产"可能已经上传过。 | **为什么失败点特别有误导性**：这一步排在"编译 → 自检 → 写 BUILD-INFO → 重命名打 zip → 上传两个 artifact"**之后**，前面每一步都是 ✓，看起来像"发布成功了，只是最后一步抽风"。而实际上一份**完整的 zip 已经产出并上传成 Actions artifact**，只是没有变成 Release 资产——处置方式不是"重跑整个构建"，而是修这一步重跑（`--clobber` 幂等，同一版本重跑会覆盖资产）。<br>**为什么不是把 `NAME` 改成内联调用**：`node tools/artifact-name.mjs --version "$VERSION"` 当然也能算出同一个名字，但那样 zip 步与 Release 步就**各算一次**（D153 的教训正是"两边各拼一次名字，最容易悄悄错开"）。用 step output 是让"唯一命名源"只被消费一次。<br>**为什么这个 bug 活了这么久**：`0.1.1-beta`（2026-11-16）发布时裸 exe 资产那一行还不存在（本行由 `1fc6cee` 引入），之后没有再发过版——**发布步骤的缺陷只有在真的发布时才暴露**，CI 不跑 `release.yml`，因此任何常规门禁都无法发现它。 | `bash -n` 语法通过；工作流 YAML 用 PyYAML 解析通过，实测取出的该步骤 `env.NAME == "${{ steps.zip.outputs.name }}"`。**变量绑定实测**：把该步骤的 `run` 抽成脚本，在 `unset NAME` + `set -u` 下复现出与 CI 逐字相同的错误 `line 6: NAME: unbound variable`；注入 `NAME` 后同一段脚本正常算出唯一路径。首次真机跑批：`48080724231` 的"创建 / 更新 GitHub Release"以 `NAME: unbound variable` 失败（其余步骤全绿，zip 与两个 artifact 均已产出）。 |
+
 ### 第 140 轮 · D259：`check:gate-coverage` 在全新克隆上恒红——私人目录豁免入库（2026-12-08）
 
 | 决定 | 做法 | 为什么 | 验证 |

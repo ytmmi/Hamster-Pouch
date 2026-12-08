@@ -302,6 +302,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
+          # 产物基名（`Hamster-Pouch-v0.1.2-beta-Windows-x64-Portable`）来自「重命名并打 zip」
+          # 那一步的输出，**必须经 env 传进来**：它在那边是 shell 局部变量，跨步骤不存在。
+          # 此前这里直接引用 `$NAME` 而没有任何地方给它赋值，`set -u` 于是以
+          # `NAME: unbound variable` 失败——而且失败点排在"打 zip / 上传 artifact"之后，
+          # 前面每一步都显示 ✓，看起来像"发布成功了一半"。
+          NAME: ${{ steps.zip.outputs.name }}
           EXTRA_NOTES: ${{ inputs.notes }}
         run: |
           set -euo pipefail
@@ -312,6 +318,10 @@ jobs:
           # 与 zip 里那份**同源**（package-build 复制的是同一个文件）⇒ 一个哈希管两处。
           BARE_EXE="apps/desktop/src-tauri/target/release/$NAME/hamster-pouch-desktop.exe"
           FILES=("$ZIP" "$BARE_EXE" plugins-dist/*.zip)
+          # fail-closed：缺了任何一个资产就别建 Release（残包比不发布更糟）。
+          for f in "${FILES[@]}"; do
+            [ -e "$f" ] || { echo "::error::发布资产缺失：$f"; exit 1; }
+          done
           NOTES="$EXTRA_NOTES"
           if [ -z "$NOTES" ]; then
             NOTES="Hamster Pouch $VERSION（Windows x64 便携包）
