@@ -1508,6 +1508,12 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+### 第 142 轮 · D261：`latest.json` 的提交被 CI 的 pre-commit 钩子拦死（2026-12-08）
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **修复发布流水线最后一环**（v0.1.2-beta 的第二次跑批踩到）。`release.yml` 的「生成并提交 latest.json」在**生成与断言都成功之后**执行 `git commit`，但 `pnpm install` 已把 `tools/hooks/pre-commit` 装进 runner，而那个钩子逐条跑**全部** `check:*`——其中包含 local-data 档（`check:blueprint-runtime` 等）读的是**本机已构建开发包的数据**。CI 是全新 checkout，那份数据不存在，`blueprint-runtime-check.mjs` 以 `TypeError [ERR_INVALID_ARG_TYPE]: The "src" argument must be of type string... Received null`（`copyFileSync` 收到 null）崩掉 ⇒ 提交失败 ⇒ `latest.json` 永远推不上去。 | ① 该步的 `git commit` 加 **`--no-verify`**，并在注释里写明为什么这不是"跳过检查"。<br>② 同时把口径钉在注释里：本文件头已写明"门禁/clippy/test 不在这里重跑：发布前应已在 main 上绿过（ci.yml 覆盖）"，发布流水线只负责"能不能真的打出完整包"。 | **为什么必须 `--no-verify` 而不是把钩子改成只跑 text 档**：钩子是**为本机提交**设计的（那时开发包数据存在，local-data 档有意义）；为 CI 把它削一刀，会把开发机上真正有用的断言一起削掉。CI 的检查分工由 `ci.yml` 显式承担（它的 `EXCLUDE` 就列着这 8 条），发布流水线里再跑一遍是对同一件事的第二次、且**必然失败**的判断。<br>**为什么这不算降低保证**：这里提交的 `latest.json` 是**生成物**，它的一致性已在同一 shell 里被上一条命令 `check-manifest` 当场断言过（11/11：版本逐字一致、两个 sha256 形状、URL 白名单、包名取自唯一命名源）。body 里再跑全部门禁不会对"这份 manifest 对不对"增加任何证据。<br>**为什么这条通道特别危险**：RFC 0012 明写它是唯一一条**静默失效**通道——`latest.json` 忘了回写，用户就永远收不到更新，而且外观与「已是最新」完全相同。而这里的失败是**显式的**（job 红），但红在最后一个步骤，且 Release 资产**已经发布完成**——于是出现「Release 已上线、更新清单没跟上」的半成品状态。 | 第二次跑批 `48084247961`：`创建 / 更新 GitHub Release` ✓（v0.1.2-beta 及其 5 个资产已上线），`生成并提交 latest.json` 在 `git commit` 处失败，日志可见钩子跑到 `pnpm check:blueprint-runtime` 后崩在 `copyFileSync`。修复后该步布局：`check-manifest`（11/11 通过）→ `git add` → `git commit --no-verify`。<br>**`latest.json` 的补写**：本轮直接从 **GitHub API 记录的已发布资产 sha256 摘要**取值（`gh api .../releases/tags/v0.1.2-beta`），而非用本机重编的包——本机 exe 与已发布 exe 不同（`51414016` vs `50265088` 字节，构建期注入的时间戳/提交不同），拿本地包算哈希会得到一个**永远校验失败**的清单。`assets_rev` 取 CI 日志里 `gen-manifest` 实际读到的 `0b92dde8119cc4ca`（与本机 package-build 产出逐字相同——随包资产内容是同一套）。补写后 `node tools/check-manifest.mjs --manifest latest.json` **11/11 通过**。 |
+
 ### 第 141 轮 · D260：`release.yml` 的 Release 步骤引用未定义变量 `$NAME`（2026-12-08）
 
 | 决定 | 做法 | 为什么 | 验证 |

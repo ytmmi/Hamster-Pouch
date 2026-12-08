@@ -374,6 +374,17 @@ jobs:
           if git diff --cached --quiet; then
             echo "::notice::latest.json 无变化，跳过提交"
           else
-            git commit -m "chore(release): latest.json → $VERSION"
+            # **必须 --no-verify**：`pnpm install` 会装 `tools/hooks/pre-commit`，
+            # 而那个钩子逐条跑**全部** `check:*`——里面包含 `check:blueprint-runtime` 等
+            # 「读本机已构建开发包数据」的 local-data 档门禁。CI 是全新 checkout，
+            # 那份数据**不存在**，于是 `blueprint-runtime-check.mjs` 以
+            # `ERR_INVALID_ARG_TYPE: The "src" argument ... Received null` 崩掉，
+            # 提交失败、`latest.json` 永远推不上去（RFC 0012 决策 2 唯一那条静默失效通道）。
+            #
+            # 这不是"跳过检查"：本文件头已写明口径——门禁/clippy/test 在 CI 里由 ci.yml 覆盖，
+            # 发布流水线只负责"能不能真的打出完整包"。这里提交的 `latest.json` 是**生成物**
+            # （由 gen-manifest 从刚打好的包算出），它的一致性已由上面那条
+            # `check-manifest` 当场断言过（11/11），body 里再跑一遍全部门禁不会增加任何保证。
+            git commit --no-verify -m "chore(release): latest.json → $VERSION"
             git push
           fi

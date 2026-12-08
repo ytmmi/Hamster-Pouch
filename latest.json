@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "version": "0.1.2-beta",
+  "published_at": "2026-12-08T15:20:45.123Z",
+  "exe": {
+    "url": "https://github.com/ytmmi/Hamster-Pouch/releases/download/v0.1.2-beta/hamster-pouch-desktop.exe",
+    "size": 50265088,
+    "sha256": "054ef132480253b674bb2440201b1f6c64ab746514d4e04b44ce7b6b11ddc3c1"
+  },
+  "full_package": {
+    "url": "https://github.com/ytmmi/Hamster-Pouch/releases/download/v0.1.2-beta/Hamster-Pouch-v0.1.2-beta-Windows-x64-Portable.zip",
+    "sha256": "55c94a94d7ede4d6f569e489856a5b1ffbd04abee9286f699eafa634962e4e4c"
+  },
+  "assets_rev": "0b92dde8119cc4ca",
+  "migrations": false,
+  "notes_url": "https://github.com/ytmmi/Hamster-Pouch/releases/tag/v0.1.2-beta"
+}
