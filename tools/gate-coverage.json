@@ -20,6 +20,11 @@
     "backups": "库存数据备份与修数据中间产物（.gitignore 排除，不入库）",
     "参考": "设计参考素材（不参与构建）"
   },
+  "privateTopLevelDirs": [
+    "archive",
+    "backups",
+    "参考"
+  ],
   "gateInputs": [
     "docs/spec/panel-standard.md",
     "docs/spec/control-standard.md",

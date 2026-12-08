@@ -66,9 +66,20 @@ check(
 );
 
 // ── 2. 矩阵声明的目录仍然存在 ────────────────────────────────────
-const vanished = declaredDirs.filter((d) => !actualDirs.includes(d));
+//
+// **`privateTopLevelDirs` 豁免这一条**（2026-12）：矩阵里有三个顶层目录是**私人本地
+// 资料**（`archive` / `backups` / `参考`，均在 `.gitignore` 里），全新克隆与 CI 上
+// 本来就不存在。此前这一条把它们与本仓自有目录一视同仁，于是**任何新克隆上必红**
+// （CI 实测：`已不存在：archive、backups、参考`）——一条"门禁没漏东西"的元门禁，
+// 反而成了唯一一条永远拦下发布的断言。
+//
+// 豁免判据**不是"名字好听"，而是它是否入库**：下面第 3 节对门禁输入文档用的正是
+// 同一条判据（`git check-ignore`）。所以这里不只相信矩阵的自述，还要用 git 复核一遍
+// ——把 `apps` 挪进豁免清单必须当场失败，否则这条豁免会变成"删掉任何一条断言"的万能口子。
+const privateDirs = matrix.privateTopLevelDirs ?? [];
+const vanished = declaredDirs.filter((d) => !actualDirs.includes(d) && !privateDirs.includes(d));
 check(
-  "矩阵声明的顶层目录都还在（过期的登记项必须删掉）",
+  "矩阵声明的顶层目录都还在（过期的登记项必须删掉；私人目录豁免）",
   vanished.length === 0,
   vanished.length ? `已不存在：${vanished.join("、")}` : "",
 );
@@ -100,6 +111,23 @@ if (gitUsable) {
     "门禁输入文档没有被 .gitignore 排除（否则新克隆上门禁必崩）",
     ignored.length === 0,
     ignored.length ? `被排除：${ignored.join("、")}` : "",
+  );
+  // 第 2 节那条豁免的**反向断言**：清单里的每个目录必须真的被 `.gitignore` 排除。
+  // 没有这一条，豁免清单就退化成"想让哪条断言消失就把谁写进来"的万能口子——
+  // 而 `apps` / `crates` / `tools` 恰恰是最不能豁免的那几个。
+  //
+  // **两种形状都要试**（`archive` 与 `archive/`）：`.gitignore` 里的目录规则写成
+  // `archive/`（带尾斜杠）时，`git check-ignore archive` 对**不存在的目录**返回 1
+  // ——它只按字面路径去匹配目录规则。实测：全新克隆上 `archive` → 1、`archive/` → 0，
+  // 而 `参考`（规则为 `/参考`，无尾斜杠）两种形状都是 0。只试一种会把"确实被排除的
+  // 私人目录"误判成"不该豁免"，这条保护性断言反而变成新的假阳性来源。
+  const isIgnored = (p) =>
+    ["", "/"].some((suffix) => spawnSync("git", ["check-ignore", "-q", p + suffix], { cwd: ROOT }).status === 0);
+  const bogusPrivate = privateDirs.filter((d) => !declaredDirs.includes(d) || !isIgnored(d));
+  check(
+    "私人目录豁免清单里的每个目录都确实被 .gitignore 排除",
+    bogusPrivate.length === 0,
+    bogusPrivate.length ? `不该豁免：${bogusPrivate.join("、")}` : `共 ${privateDirs.length} 个`,
   );
 } else {
   console.log("SKIP  git 不可用，跳过「输入文档是否入库」的校验");

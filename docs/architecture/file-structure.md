@@ -874,7 +874,7 @@ apps/desktop/src/test_ui/
 
 | 门禁 | 回答的问题 | 失败即意味着 |
 | --- | --- | --- |
-| `pnpm check:gate-coverage` | 仓库的每个顶层目录、门禁的输入文档、每个 git 钩子、每条 `check:*` 是否都**登记**在覆盖矩阵里 | 有东西**默认落在全部门禁之外**（矩阵在 `tools/gate-coverage.json`，登记一行是唯一成本） |
+| `pnpm check:gate-coverage` | 仓库的每个顶层目录、门禁的输入文档、每个 git 钩子、每条 `check:*` 是否都**登记**在覆盖矩阵里 | 有东西**默认落在全部门禁之外**（矩阵在 `tools/gate-coverage.json`，登记一行是唯一成本）。**私人目录**（`archive` / `backups` / `参考`，均被 `.gitignore` 排除）登记在 `privateTopLevelDirs` 里豁免"目录必须存在"那一条——它们只存在于开发机，全新克隆与 CI 上必然缺席（D259）；豁免清单本身由 git 复核（不在 `.gitignore` 里即 FAIL），否则它会变成"删掉任何一条断言"的万能口子 |
 | `pnpm check:doc-facts` | 文档里的定量事实（面板数 / 控件种类数 / 蓝图节点类型数 / 迁移文件数）是否**等于代码派生值** | 文档写了过期数字——这类腐坏不会有任何其它门禁发现 |
 | `pnpm check:i18n-literals` | 界面会显示的位置（JSX 文本节点 / JSX 裸字符串 / `title`、`placeholder` 等属性）是否还有**中文硬编码** | D27 的「禁止硬编码」被绕过（该门禁自带 `--self-test` 夹具，防止正则写坏后永远 PASS） |
 
