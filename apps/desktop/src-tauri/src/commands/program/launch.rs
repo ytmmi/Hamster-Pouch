@@ -166,8 +166,6 @@ pub(crate) fn program_launch(
     api_from_hp(outcome)
 }
 
-/// 结算一个被强杀留下的会话用的**估值上界**取自该程序自己（见 `program_estimated_seconds`）。
-
 /// `program.reveal`：在系统资源管理器中打开这个程序的目录。
 ///
 /// 这是裁决 8 的**替代动作**："程序预览禁止删除与重命名，用「在资源管理器中打开」代替"。

@@ -31,7 +31,7 @@ fn create_two_repos_files_are_separate() {
     assert_ne!(a, b, "两个仓库库文件必须是不同路径");
     assert!(a.exists() && b.exists(), "两个仓库库文件都应存在");
 
-    assert_eq!(da.schema_version().expect("读版本失败"), 16);
+    assert_eq!(da.schema_version().expect("读版本失败"), 17);
     assert_eq!(db.meta("name").expect("读名失败").as_deref(), Some("仓库B"));
     da.close().expect("关闭A失败");
     db.close().expect("关闭B失败");
@@ -95,23 +95,23 @@ fn registry_survives_reopen() {
 fn repo_meta_roundtrip_and_version() {
     let path = temp_repo_path("meta");
     let db = RepoDb::create(&path, "元信息仓库").expect("创建失败");
-    assert_eq!(db.schema_version().expect("读版本失败"), 16);
+    assert_eq!(db.schema_version().expect("读版本失败"), 17);
     assert_eq!(
         db.meta("name").expect("读名失败").as_deref(),
         Some("元信息仓库")
     );
     assert_eq!(
         db.meta("schema_version").expect("读版本失败").as_deref(),
-        Some("16"),
+        Some("17"),
         "镜像键必须等于权威版本（缺陷 0006）"
     );
     db.close().expect("关闭失败");
 
     let db = RepoDb::open(&path).expect("重开失败");
-    assert_eq!(db.schema_version().expect("读版本失败"), 16);
+    assert_eq!(db.schema_version().expect("读版本失败"), 17);
     assert_eq!(
         db.meta("schema_version").expect("读版本失败").as_deref(),
-        Some("16")
+        Some("17")
     );
     db.close().expect("关闭失败");
 }
@@ -165,6 +165,13 @@ fn upgraded_repo_schema_version_mirror_does_not_diverge() {
              ALTER TABLE files DROP COLUMN width;
              ALTER TABLE files DROP COLUMN height;
              ALTER TABLE files DROP COLUMN index_only;
+             -- 迁移 0017（D262）的两张表也必须一并拆掉：本用例的形态是「把库退化成
+             -- v6，再让迁移重跑一遍」，而建库时它们已经存在——不 drop 就会在
+             -- `CREATE TABLE programs` 处报「table programs already exists」，
+             -- 表现为一条与升级无关的假红（本轮实测踩到）。
+             DROP INDEX IF EXISTS idx_program_runs_file;
+             DROP TABLE IF EXISTS program_runs;
+             DROP TABLE IF EXISTS programs;
              PRAGMA user_version = 6;
              INSERT INTO repo_meta (key, value) VALUES ('schema_version', '6')
                ON CONFLICT(key) DO UPDATE SET value = '6';",
@@ -175,12 +182,12 @@ fn upgraded_repo_schema_version_mirror_does_not_diverge() {
     let db = RepoDb::open(&path).expect("重开并升级失败");
     assert_eq!(
         db.schema_version().expect("读版本失败"),
-        16,
-        "迁移应把权威版本升到 16"
+        17,
+        "迁移应把权威版本升到 17"
     );
     assert_eq!(
         db.meta("schema_version").expect("读镜像键失败").as_deref(),
-        Some("16"),
+        Some("17"),
         "升级后镜像键必须跟随权威版本，不得停留在建库时的 6（缺陷 0006）"
     );
     db.close().expect("关闭失败");

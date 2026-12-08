@@ -1,51 +1,41 @@
-feat(panel): 程序预览 / 程序档案两个面板 + 门禁段（阶段 4）
+fix(scan): 登记程序后已索引过的子树必须被清理（真机实测抓到的缺陷）
 
-面板注册（内置 17 → 19）：
-- panels.ts 加 programpreview / programprofile 两个 id 与两份声明。id 是纯小写字母
-  （tools/panels/shared.mjs 的 /^ {2}([a-z]+):/gm 从 RENDERERS 抓键，带连字符会
-  被静默漏抓）。programpreview hasClass = true（裁决 7 的决定性原则：标记挂在对象
-  之下，不开就挂不上 game / tool），programprofile hasClass = false（与 bookreader
-  同一分工）；类目类型不新增取值，分域只有两端档位 unlimited / empty。
-- panelRegistry.tsx 两个 import + RENDERERS 两个键（Record<BuiltinPanelId,…> 由
-  tsc 强制）。
+真机在 F:\YX 上实测发现的缺口：剪枝只管"不再新建"，而**已经存在**的行清不掉。
 
-程序预览（programpreview）：
-- 出生即拆分：主面板 / programView（零依赖纯逻辑，门禁直接 import）/ programData
-  （游标翻页，复用 drainPages）/ programSession（设置会话覆盖）/ ProgramCell /
-  ProgramIcon / programTypes 七个文件。
-- 三档图标回落：先画文字封面（FNV-1a 派生稳定色相，同名恒同色），图片到了再替换
-  ——加载期不空白、解码失败立刻回可见。
-- 默认带 program 标记；「添加程序」候选抽屉（半自动，勾选后一次提交）。
-- **不含删除与重命名**（裁决 8），用「在资源管理器中打开」（新命令 program.reveal，
-  入参只有 fileId——不给它开"打开任意本地路径"的口子）。
+复现（demo 分支，5396 行索引）：
+  1. 先扫一遍（未登记）→ 子树内部几千行素材图进索引；
+  2. 登记 demo 下第一个子目录为程序；
+  3. 再扫一遍 → 只多了代表行，子树内部的行原封不动。
+  表现为"登记了程序，媒体预览里却还是那几千张素材图"。
 
-程序档案（programprofile）：
-- 样式 1 海报式，七块内容齐备；缺值一律 —（不省略该行），封面是唯一不存在空态的
-  一块。窄面板改竖排用容器查询（判据是容器宽度不是窗口宽度）。
-- tag 与标记是**两个独立区块**（裁决 2）：各自 data-block、各自整块收起、各自
-  配色、两套独立读写（标记走 file.setMarks，不碰 tag 表）。
-- 版本双来源：手填 > 目录名抽出 > —；手填后 versionSource 钉 manual，目录名不再覆盖。
-- 启动按钮永远显示，未设主 exe 时可点并就地展开候选（不是错误路径）。
-- 统计含估值以 ≈ 前缀（裁决 6 的附带要求）。
+根因：缺失检测那段用 root.join(path).exists() 判"这一行该不该清"。程序子树内部的
+文件磁盘上**还在**（那正是用户要保留的游戏资源），于是恒为真、永远进不了清理分支。
+清理判据错把"磁盘事实"当成了唯一标准，而程序子树的判据是**用户的登记决定**。
 
-CSS：两段（.pp- / .pf-）插在**音乐面板段之前**——否则 tools/panels/music.mjs 的
-CSS 切片断言会把它们算进音乐。
+修法：缺失检测循环里先判 is_excluded_path(relative_path, program_prefixes)（并排除
+程序根自身——它 media_type = 'program'、由 program.register 拥有），命中即直接真删。
+不走两步法：两步法是为"文件可能只是搬走了"设计的，而程序子树的判据与磁盘无关，
+留着只会在下一轮再判一次、再删一次。
 
-新门禁段（tools/panels/program-preview.mjs 与 program-profile.mjs，接进
-check-panels.mjs）：
-- 纯逻辑按行为断言：夹紧（0/负数/NaN 回落缺省而不是夹到 MIN）、归一化、
-  排序稳定性（同值按 file_id 兜底，null 恒在末尾不参与方向翻转）、列数、时长文案。
-- 声明 ↔ 实现取值域逐项对账（视图/排序/样式）。
-- 三条不许越的边界：禁删除/禁重命名、reveal 不接受路径、launch 只传
-  fileId + launchIndex（不传 exe 路径）。
-- 三语键齐备、assetUrl 单一入口、panelActivity 单一订阅口。
+复测（同一分支、同一登记）：
+  登记后 1116 行，子树内部 0 行（之前 5396 行 / 内部几千行）。
+  程序根代表行仍在，同级目录与根上的普通文件不受影响。
 
-抽样验证：真机上 tsc + vite build 通过；check:panels 591/591（原 540 + 新增 51）。
+回归：m2_program_pruning.rs 新增
+registering_after_indexing_purges_the_already_indexed_subtree —— 先扫、再登记、
+再扫，断言子树内部清零且代表行与同级文件仍在。这条用例在修复前必红（它按
+"先索引过"的顺序构造；旧用例都是"先登记再扫"，所以测不到）。
 
-同步更新的既有断言（文档/断言随裁决改，不是放宽）：
-- registry.mjs 17 → 19、hasClass 白名单加 programpreview；
-- registry-docs.mjs 的 unregister 计数 17 → 19、has_class 文档断言加第五个面板；
-- book-preview.mjs 的 PANEL_CLASS_MEDIA_TYPE_DEFAULTS 加 programpreview;
-- panel-standard.md 的 17 → 19（6 处）、5.1 表加 programpreview 行、其余 12 → 11，
-  并新增第 23/24 项（两个面板的口径与边界）；「相册与书」那条"已知边界"改写为
-  "D262 已补齐"。
+顺带修掉的机械问题（都是本轮改动引出的）：
+- hp-global 的 5 处硬编码 schema_version 16 → 17；
+- m1_repository 的"退化为 v6 再升级"夹具要一并拆掉 0017 的两张表——不拆会在
+  CREATE TABLE programs 处报 already exists，它是一条与升级无关的假红（实测踩到）；
+- check-event-names 只认 emit_hp(，不认新增的 emit_hp_checked(，导致
+  program.launched / program.exited 被判"永远收不到"。两个发送口都要认：
+  少认一个会造成门禁假红，而假红比漏检更糟——它逼着人把正确的代码改坏来迎合门禁；
+- album_repo 的五个布尔形参触发 clippy::too_many_arguments，加 allow 并写明为什么
+  这些形参是故意的（静态 SQL + 名字对得上哪个媒体档）。
+
+门禁：cargo test --workspace 全绿；clippy 根 workspace + 桥接层双双零 warning；
+check:panels 591/591；check:event-names 6/6。
+F:\YX 只读：全程只列目录 / 读文件名，文件数与最新 mtime 不变。

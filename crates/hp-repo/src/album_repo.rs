@@ -570,6 +570,12 @@ impl RepoDb {
     /// 与 `program` 两档，因此这里多两个形参。布尔个数与
     /// `AlbumMediaType::member_flags()` 的返回元组逐一对应——**两处必须同口径**，
     /// 否则就是"有成员但看不见"（属性放行、分页列不出）。
+    ///
+    /// `allow(clippy::too_many_arguments)`：五个布尔是**故意的**——它们让 SQL 保持静态
+    /// （占位符个数固定、游标参数编号不会随筛选集合浮动）。改成一个 `[bool; 5]`
+    /// 或位标志会让调用点失去"名字对应哪个媒体档"的可读性，而这里的正确性恰恰
+    /// 依赖"哪一个布尔对应哪一档"（两套实现漂移就是"有成员但看不见"）。
+    #[allow(clippy::too_many_arguments)]
     pub fn query_album_members_page(
         &self,
         album_id: &str,

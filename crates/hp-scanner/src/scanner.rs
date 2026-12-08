@@ -672,13 +672,34 @@ impl Scanner {
         //
         //    视图层（file.query / 目录树 / 相册）已过滤 missing_status = 0，所以第一步之后
         //    这个「空文件」就从界面上消失了；第二步只是把库里那行也收掉。
+        //
+        //    **程序子树内部的行是另一种"消失"**（D262）：它们磁盘上**还在**，但**不该在索引里**
+        //    ——已被登记的程序根整棵子树都不索引。旧判据 `root.join(path).exists()` 对这些行
+        //    恒为真，于是它们**永远清不掉**：真机实测 `demo` 分支登记一个程序根后，行数
+        //    5396 → 5397（只多了代表行），子树内部的几千行原封不动留在库里、照样出现在
+        //    媒体预览里。这正是"登记了程序却还是看到一堆素材图"的根因。
+        //
+        //    因此这里先判"是否落在已登记的程序子树内"：是则**直接真删**（不是两步法）——
+        //    两步法是为"文件可能只是搬走了"设计的，而程序子树的判据是**用户的登记决定**，
+        //    不是磁盘事实；留着它们只会让下一轮扫描再判一次、再删一次。
         let walked: HashSet<&str> = prepared_list
             .iter()
             .map(|prep| prep.relative_path.as_str())
             .collect();
         let mut vanished: Vec<(String, Option<String>)> = Vec::new();
+        let mut pruned_rows = 0u64;
         for loc in db.list_file_locations_by_source(source_id)? {
             if walked.contains(loc.relative_path.as_str()) {
+                continue;
+            }
+            // **程序子树内部**（且不是程序根自身）：磁盘上在，但索引里不该有 ⇒ 直接删。
+            // `is_excluded_path` 对前缀**自身**也返回真，而程序根的代表行不在修复范围里
+            // （它是 `program.register` 建的，`media_type = 'program'`），因此先排除它。
+            if is_excluded_path(&loc.relative_path, &program_prefixes)
+                && !program_prefixes.iter().any(|p| p == &loc.relative_path)
+            {
+                vanished.push((loc.id, loc.content_hash));
+                pruned_rows += 1;
                 continue;
             }
             if root.join(&loc.relative_path).exists() {
@@ -705,6 +726,10 @@ impl Scanner {
         if !vanished.is_empty() {
             let ids: Vec<String> = vanished.iter().map(|(id, _)| id.clone()).collect();
             outcome.removed = db.delete_files(&ids)?;
+            // 程序子树的行单独计数（`removed` 里混着"真消失"的行，两者成因不同：
+            // 一个是磁盘上没了，一个是用户的登记决定）。分开记便于诊断，
+            // 但不新增 `ScanOutcome` 字段——`removed` 的语义仍是"清掉的行数"。
+            let _ = pruned_rows;
             // 缩略图 / 调色板缓存按**内容哈希**存放，所以只清「这份内容已没有任何可见副本」
             // 的那些（与 purge_excluded_derivatives 同一口径）。判哈希必须在删行**之后**：
             // 行还在时 has_visible_content_hash 会看见它自己，永远判成「还有人要」。

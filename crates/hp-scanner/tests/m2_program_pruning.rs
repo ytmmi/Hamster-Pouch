@@ -267,6 +267,60 @@ fn scanning_without_registration_indexes_everything_including_exe_dirs() {
     );
 }
 
+/// **登记之前那个目录已经被索引过**：登记后下一轮扫描必须把子树内部的行**清掉**。
+///
+/// 这是真机实测抓到的缺陷（D262）：剪枝只管"不再新建"，而**已经存在**的行因为
+/// `root.join(path).exists()` 恒为真（文件确实还在磁盘上）永远进不了清理分支——
+/// 表现为"登记了程序，媒体预览里却还是那几千张素材图"。
+///
+/// 判据必须是**用户的登记决定**（不是磁盘事实），因此这里直接真删、不走两步法：
+/// 两步法是为"文件可能只是搬走了"设计的，而程序子树的判据与磁盘无关。
+#[test]
+fn registering_after_indexing_purges_the_already_indexed_subtree() {
+    let tmp = tempfile::tempdir().expect("临时目录");
+    let (mut db, source) = setup(&tmp);
+    let root = Path::new(&source.local_path).to_path_buf();
+    build_game_tree(&root);
+
+    let cache = ThumbnailCache::new(tmp.path().join("thumbs"));
+    // ① 先扫一遍（此时**没有**登记任何程序）→ 子树内部的行都进了索引。
+    scan(&mut db, &source, &cache);
+    let before = db.list_files_by_source(source.id.as_str()).unwrap();
+    let before_paths: Vec<&str> = before.iter().map(|r| r.relative_path.as_str()).collect();
+    assert!(
+        before_paths
+            .iter()
+            .any(|p| p.ends_with("Game_Data/asset0.png")),
+        "前提：未登记时素材图必须已被索引（否则本用例测不到清理），实际：{before_paths:?}"
+    );
+
+    // ② 再登记程序根。
+    register_program_row(&mut db, &source, "多娜多娜");
+
+    // ③ 再扫一遍 → 子树内部的行必须**被清掉**（不是只"不再新增"）。
+    scan(&mut db, &source, &cache);
+    let after = db.list_files_by_source(source.id.as_str()).unwrap();
+    let after_paths: Vec<&str> = after.iter().map(|r| r.relative_path.as_str()).collect();
+    let inside: Vec<&&str> = after_paths
+        .iter()
+        .filter(|p| p.starts_with("多娜多娜/"))
+        .collect();
+    assert!(
+        inside.is_empty(),
+        "登记后子树内部的行必须被清掉，仍残留 {} 行：{:?}",
+        inside.len(),
+        &inside[..inside.len().min(6)]
+    );
+    // 代表行仍在（它 `media_type = 'program'`，由 register 拥有）。
+    assert!(
+        after.iter().any(|r| r.relative_path == "多娜多娜"),
+        "程序根的代表行不得被清理掉"
+    );
+    // 同级目录与根上的普通文件不受影响。
+    assert!(after_paths.contains(&"top.png"));
+    assert!(after_paths.contains(&"官方中文版适用全CG存档/cover.png"));
+}
+
 /// 编译期护栏：`reject_program_rows` 的判据必须来自 `MediaType::is_program`
 /// （不是各命令内联 `== Program`）——本用例只在这里引用一次，确保谓词可见。
 #[test]

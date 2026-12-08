@@ -126,7 +126,16 @@ check(
 const emittedInRust = new Set();
 for (const file of rustFiles) {
   const src = read(file);
-  for (const m of src.matchAll(/emit_hp\(\s*"([^"]+)"/g)) emittedInRust.add(m[1]);
+  // **两个发送口都要认**（D262）：
+  // - `emit_hp` 是"发完就算"的持续刷新类事件（扫描进度等，丢一帧没有后果）；
+  // - `emit_hp_checked` 是**一次性通知**（`program.launched` / `program.exited`）：
+  //   丢了之后面板上的"运行中"永远不会被撤掉，调用方需要拿到成败。
+  //
+  // 少认一个的后果是**门禁假红**：前端明明有监听、后端明明有发送，却被判"永远收不到"。
+  // 这种假红比漏检更糟——它逼着人把正确的代码改坏来迎合门禁。
+  for (const m of src.matchAll(/emit_hp(?:_checked)?\(\s*(?:&?\s*[a-z_]+\s*,\s*)?"([^"]+)"/g)) {
+    emittedInRust.add(m[1]);
+  }
 }
 const listenedInTs = new Set();
 const emittedInTs = new Set();
