@@ -112,6 +112,12 @@ fn run_reanalyze(
         }
         Err(e) => return Err((String::new(), e)),
     };
+    // **程序行直接拒绝**（D262 / 规划 §13.1 ①）：`rescan_file` 会 `detect_media_type`
+    // 再读内容算哈希——对目录它会失败并把行标成 `unreadable`（"已损坏"），
+    // 也可能把一个目录当文件交给解码器。这道判挡在起线程之后、一切读盘之前。
+    if let Err(e) = crate::commands::program::reject_program_rows(&file) {
+        return Err((String::new(), e));
+    }
     // 从这里起错误都带上 source_id：终止事件需要它（浮窗/状态按源归位）。
     let source_id = file.source_id.to_string();
     let source = match db.get_source(file.source_id.as_str()) {
@@ -292,6 +298,19 @@ fn run_backfill(
                 break;
             }
             cursor = Some(row.file_id.clone());
+            // **程序行在读盘之前就被拒**（D262 / 规划 §13.1 ①）。
+            //
+            // 选行 SQL 已经把它排除（`media_type = 'image'`），但 `width IS NULL` 对程序行
+            // **恒成立**——放宽选行条件时它会立刻被排进来，然后被 `display_dimensions`
+            // 当文件读一遍（目录读头失败 → 记"失败 N" → 状态栏永远挂着一个失败）。
+            // 这道判让"放宽条件"这个改动在**行为上**安全，而不是依赖注释提醒。
+            if let Ok(Some(file)) = db.get_file(&row.file_id)
+                && crate::commands::program::reject_program_rows(&file).is_err()
+            {
+                processed += 1;
+                emit(processed, false);
+                continue;
+            }
             let abs = std::path::Path::new(&row.local_path).join(
                 row.relative_path
                     .replace('/', std::path::MAIN_SEPARATOR_STR),
@@ -336,6 +355,13 @@ fn run_backfill(
 }
 
 /// file.backfill：手动触发一轮图片尺寸回填（设置页/诊断用）。
+///
+/// **程序行天然被排除**（D262 / 规划 §10.2）：回填的选行口径是
+/// `media_type = 'image' AND width IS NULL`（见 `next_pending_dimensions`），
+/// 程序行的 `media_type` 是 `program`，因此永远进不了这一批。
+/// 使用点上另有一道**显式**的判（`run_backfill` 里调 `reject_program_rows`）：
+/// 一旦将来有人把选行条件放宽（例如改成"凡是 `width IS NULL`"），
+/// 程序行会在读盘**之前**被拒，而不是被送去读目录头。
 #[tauri::command]
 pub(crate) fn file_backfill(state: State<AppState>, app: tauri::AppHandle) -> ApiResponse<String> {
     let outcome = (|| -> HpResult<String> {

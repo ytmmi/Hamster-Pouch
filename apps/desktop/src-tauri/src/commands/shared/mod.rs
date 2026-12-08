@@ -17,6 +17,13 @@ mod taglib;
 
 mod prelude;
 
+/// **领域错误类型**（`HpError` / `HpResult`）的再导出。
+///
+/// `prelude.rs` 里有同名 `pub(crate) use`，但 prelude 是**私有模块**——
+/// `commands::program::*` 这类子模块用完整路径 `commands::shared::HpError` 取不到它。
+/// 这里显式再导出一次，让各命令族不必各自 `use hp_core::{HpError, HpResult}`。
+pub(crate) use hp_core::{HpError, HpResult};
+
 pub(crate) use events::*;
 pub(crate) use files::*;
 pub(crate) use locks::*;
@@ -25,6 +32,13 @@ pub(crate) use repo::*;
 pub(crate) use repo_blob::*;
 pub(crate) use response::*;
 pub(crate) use taglib::*;
+
+/// 诊断日志（`emit_hp` / 后台线程失败留痕的唯一入口）。
+///
+/// 单独再导出一次是因为 `diag_log` 在 `events.rs` 里已经是 `pub(crate)`，
+/// 但 `program/*` 模块用的是 `commands::shared::diag_log` 这条完整路径——
+/// 显式列出让它出现在本模块的公开面上，避免依赖 glob 的传递性。
+pub(crate) use events::diag_log;
 
 #[cfg(test)]
 mod tests {

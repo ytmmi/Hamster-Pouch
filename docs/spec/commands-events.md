@@ -703,8 +703,38 @@ manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
 
 **自动检查更新不给命令开第二个开关**：是否自动检查由设置项 `ui.autoCheckUpdate` 单一决定（缺省**开**）。触发时机是**打开「关于」页时检查一次**（每次挂载一次，不后台轮询、不在启动时发请求——用户没打开关于页就不该有网络行为）。该设置项属于 `about` 大类（`docs/spec/settings-standard.md` 第 3 节），是这一族里**唯一**的用户可写状态。<br>**但「检查状态」现在需要命令了**（本节上行原先写「不需要」）：D140 时状态只活在面板里，重启即丢；自更新落地后，「已下载待安装」必须在**重启后仍是待安装**（决策 13），于是有了 `update.status`——它读缓存，**不发任何请求**，与「自动检查」的触发口径不冲突。
 
-## 4. 事件目录
+### 3.21 `program.*`（程序实体与启动，D262 / 2026-12-08）
 
+**为什么单开一个域**：`file.*` 是"文件索引"域（**每文件**），`program.*` 是"程序实体与启动"域（**每程序根**），两者生命周期不同——`reader.*` 当初单开也是这条理由（§3.3.2 的"两个域"判据）。**不塞进 `app.*`**：那一组明文写着"不属于任何业务域，也不参与仓库上下文"，而启动程序**必须**带 `repoId`（要定位源、要落统计）。
+
+**建模前提**（`docs/spec/database-schema.md` §4.2.4）：程序根目录在 `files` 里有一条**代表行**（`media_type = 'program'`），程序专属字段在 `programs`（迁移 `0017`），运行明细在 `program_runs`。因此本域的 tag / 标记 / 相册成员**全部复用既有链路**（它们都按 `files.id` 关联）——这是"代表行 + 扩展表"建模的全部价值（规划 §4.2 方案 C）。
+
+| 命令 | 用途 | 请求 | 响应 | 迁移状态 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| `program.candidates` | 列出**尚未登记**的程序候选（读完即用，**不落库**） | `{ repoId, sourceId?, dirPrefix? }` | `{ ok, data: { candidates } }` | **已包装** | 探测**只读目录项、不读文件内容**。候选 = 有引擎指纹（`UnityPlayer.dll` / `*.xp3` / `nw.dll` …）或有非黑名单 exe（黑名单含 `UnityCrashHandler64.exe` / `notification_helper.exe` / `Config.exe` …，来自 `F:\YX` 实测语料）。已登记的程序根**整支跳过**。`nestedProgramHint` 是"这里还有个更像程序的子目录"的提示，**不自动下移** |
+| `program.register` | 把某目录登记为程序（建 `files` 代表行 + `programs` 行，**幂等**） | `{ repoId, args: { sourceId, dirRelativePath, exeRelativePath?, name? } }` | `{ ok, data: { fileId, created } }` | **已包装** | 幂等：重复登记返回原 `fileId` 且 `created = false`；用户已填的版本 / 简介 / 显示名**不覆盖**（`register_program` 只补空缺）。`exeRelativePath` 必须是**相对程序根**、不含 `..`、且真的是文件。路径**已被索引为其它媒体类型**时拒绝（`conflict`）——不把用户的图片目录"偷走"。登记后自动补 `program` 标记 |
+| `program.unregister` | 取消登记（**只删索引，不碰磁盘**） | `{ repoId, fileId }` | `{ ok, data: { removed } }` | **已包装** | 删的是 `files` 代表行；`delete_files` 沿 `purge_repo::DERIVED_TABLES` 把 `programs` / `program_runs` 一起带走。下一轮扫描因此**恢复递归索引**那个目录 |
+| `program.list` | 程序预览的取数口（键集游标分页，键与 `file.query` 同一套） | `{ repoId, cursor?, limit? }` | `{ ok, data: { items, nextCursor } }` | **已包装** | **不复用 `file.query`**：那个入口的语义是"按媒体类型筛文件"，而"只查程序"还要额外的语义。`items` 带图标状态 / 版本 / 运行统计快照，列表页**零聚合**渲染。缺 `programs` 扩展行的按"未配置"降级 |
+| `program.get` | 程序档案（含扩展字段 + 统计 + 启动项候选） | `{ repoId, fileId }` | `{ ok, data: ProgramDetail }` | **已包装** | `ProgramDetail` 里 **`marks` 与 `tags` 是两个字段**（裁决 2：标记是固定清单、tag 是自由命名，两块、各自独立读写、互不写入对方的表）。`launches` 的主 exe 恒为第一项 |
+| `program.update` | 改版本 / 简介 / 主 exe / 封面 / 显示名（**索引侧**） | `{ repoId, fileId, patch: { exeRelativePath?, version?, description?, displayName?, coverFileName?, clear?: string[] } }` | `{ ok, data: ProgramDetail }` | **已包装** | 三态在线上契约里都写得出来：**字段缺省 = 不动**、**`clear` 列出 = 清空**、**给值 = 写入**。手填版本会把 `versionSource` 钉成 `manual`（用户的判定权不被目录名打回）。改主 exe 时走与登记期同一道校验 |
+| `program.icon` | 取（或生成）图标，返回缓存文件**绝对路径** | `{ repoId, fileId, refresh? }` | `{ ok, data: { path, status, source } }` | **已包装** | 三档回落：① 主 exe 的**嵌入图标**（`SHGetFileInfoW` + `GetDIBits` → WebP）② 目录里的 `icon.ico` / `icon.png` / `cover.png` ③ **前端画文字封面**（`path: null`）。`status = -1` 表示"试过、失败了"，**不重复尝试**除非 `refresh: true`。缓存按 `file_id` 寻址（`path_for_program_icon`），**不是**内容哈希 |
+| `program.launch` | **启动**（§13.1 的三道安全边界都在这一条上） | `{ repoId, fileId, launchIndex? }` | `{ ok, data: { run, candidates, resolvedPath } }` | **已包装** | **发出即返回**（不阻塞等进程退出）：`run.runId` + `run.startedAt` 立刻可用，退出由 `program.exited` 回报。**三道边界**：① 只启动库里 `programs` 那一列的值（前端只传 `fileId` + `launchIndex`，**路径由后端从库取**）② `canonicalize` 后必须仍在程序根之下且目标是**文件** ③ `hp_media::hidden_command` + `Command::arg`（不拼 shell 串、不裸 `Command::new`）。未设主 exe 时**不是错误**：`run = null` + `candidates` 让面板就地展开候选。`spawn` 失败会**撤掉**那次运行（不是记 0 秒），否则用户看到"启动 1 次 / 0 秒"而进程根本没起来 |
+| `program.runStats` | 统计明细（最近 N 次 + 聚合） | `{ repoId, fileId }` | `{ ok, data: ProgramRunStats }` | **已包装** | `estimatedRunSeconds` **单列**（裁决 6 的附带要求）：界面据此说清"≈3.5 小时里有 0.5 小时是估的"，而不是只给一个混在一起的累计值。`recentRuns` 的未结算行 `endedAt = null` / `seconds = null`（**不得**当成 0 秒） |
+
+**六条磁盘类命令对程序行的拒绝**（规划 §13.1 ①）：`file.trash` / `file.rename` / `fsops.copy` / `fsops.move` / `file.reanalyze` / `file.backfill` 全部在**最前面**判 `media_type != 'program'`，命中即返回 `validation`（文案"这是程序目录（不是文件），请用系统资源管理器操作"）。**不能靠"面板不给按钮"保证**——MCP 与插件通道都能直调命令。判据只有一处（`MediaType::is_program` + `commands::program::reject_program_rows`），六条命令各调一次。
+
+**运行统计的口径**（裁决 6，规划 §5.3）：
+
+| 情形 | 口径 |
+| --- | --- |
+| 正常启动后进程退出 | `ended_at` = 退出时刻，`seconds` = 差值（后台线程 `child.wait()` 返回后落库） |
+| 应用退出时子进程仍在跑 | 结算到**应用退出那一刻**（`shutdown::run` 的 ③.5 步，用独立连接） |
+| **应用被强杀 / 崩溃** | 下次 `repo.open` 时发现未结算行 → 按该程序"已记录到的最长已结算会话"估一个值，置 `estimated = 1`。一条已结算会话都没有时回落为 0 |
+| 程序自身秒退 | 仍记一次启动、时长 ~0（用户需要看到"启动了但立刻退出"这个事实） |
+
+> **为什么不结算到"下次启动时刻"**：那会让"关机后隔三天再打开"变成一条 72 小时的会话，把统计彻底污染。"最长已记录会话"至少落在这个程序自己的量级上，且**恒不超过**实测上界——这个上界是刻意的。
+
+## 4. 事件目录
 | 事件 | 载荷 |
 | --- | --- |
 | `scan.progress` | `{ taskId, sourceId, processed, total, phase, pausable }`（**2026-09 追加 `pausable`**：整源扫描为 `true`；**单文件 `file.reanalyze` 复用同一条事件**但为 `false`（没有暂停点）→ 浮窗据此不渲染暂停按钮。单文件分析的进度帧是 `total = 0` = 总数未知 → 不定进度条） |
@@ -719,6 +749,8 @@ manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
 | `file.backfill.progress` | `{ taskId, processed, total }`（**2026-11-11 新增**（0043 阶段 2）：`total` 是本轮开始时待回填的行数、**整轮不变**；`processed` 含失败行。250 ms 节流 + 首帧与收尾帧一律放行。`total === 0` 时后端**一帧都不发**——没有待补的行就不该闪浮窗。发射点 `apps/desktop/src-tauri/src/commands/file.rs`，前端监听 `core/taskStore.ts`） |
 | `file.backfill.completed` | `{ taskId, filled, failed, cancelled, error }`（**2026-11-11 新增**：`filled` 是**真的写进库**的行数（扫描抢先写入的不计），`failed` 是读头失败的行数——这些行保持 `NULL`，下次开仓再试；`error` 只在整轮中止（库打不开 / 线程 panic）时非空，**「失败若干行」不算错误**；**2026-11-15 追记（D223）**：父目录在、文件不在的行不再计入 `failed`，而是记 `missing_status = 1` 并退出待回填队列——否则每开一次仓库都要重试一批永远读不到的行） |
 | `data.check` | `{ repoId, formatVersion, formatNormalized, mtimes, palettes, subtypeMarks, subtypeCleared, thumbStatus, missingMarked, removed, sourcesSkipped, error }`（**2026-12-04 新增（D256）**：`repo.open` 之后的启动期数据检查结果。**只在真的改写过东西（或检查失败）时发**——一行没改就一条都不发，否则每次开仓都弹一句「什么都没做」。`formatNormalized` 为假 = 格式版本戳已是最新、整段跳过；`sourcesSkipped` 是被跳过的**离线源**数（移动硬盘没插 / 网络盘没连），它们一行都没被动过。发射点 `apps/desktop/src-tauri/src/commands/repo.rs` 的 `report_startup_check`；前端监听 `core/taskStore.ts`，只出状态栏一行文案、**不弹浮窗**——它不是用户发起的任务） |
+| `program.launched` | `{ fileId, runId }`（**2026-12-08 新增（D262）**：`program.launch` 成功 `spawn` 之后发出。面板据此**立刻**把该程序标成"运行中"，不必等统计回读。载荷里**没有路径**——前端永远不需要它，也不需要知道） |
+| `program.exited` | `{ fileId, runId, seconds, estimated, code }`（**2026-12-08 新增（D262）**：后台线程 `child.wait()` 返回、结算落库之后发出，面板据此撤掉"运行中"标记。`seconds` 是本次会话秒数；`estimated` 为真时界面加 `≈` 前缀（结算已被抢先、或库打不开时如实报 `seconds = 0` + `estimated = true`——**宁可少记时长，也不要让"运行中"永远不撤**）。`code` 是进程退出码，拿不到为 `null`。**两条 `program.*` 事件都经 `emit_hp` / `emit_hp_checked`**，`check:event-names` 断言点分 → 冒号分） |
 | `file.missing` | `{ repoId, fileId }`（**2026-11-10 已接线**：磁盘上文件消失且索引里 `missing_status = 0` 时发，并发完即把 `missing_status` 置 1；已标记过的不重复发） |
 | `file.restored` | `{ repoId, fileId }`（**2026-11-10 已接线**：索引里 `missing_status != 0`、磁盘上文件又出现时发，并把标记清回 0） |
 | `album.sync.progress` | `{ taskId, albumId, added, removed, pinned }` |

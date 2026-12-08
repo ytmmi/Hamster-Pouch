@@ -290,6 +290,18 @@ fn main() {
             commands::reader::reader_annotations,
             commands::reader::reader_add_annotation,
             commands::reader::reader_delete_annotation,
+            // 程序实体与启动域（D262 / commands-events.md §3.21）。九条命令：
+            // 候选（只读目录项、不落库）/ 登记（幂等）/ 取消登记（只删索引）/
+            // 列表 / 详情 / 更新 / 图标（三档回落）/ 启动（三道安全边界）/ 统计。
+            commands::program::register::program_candidates,
+            commands::program::register::program_register,
+            commands::program::register::program_unregister,
+            commands::program::register::program_list,
+            commands::program::register::program_get,
+            commands::program::register::program_update,
+            commands::program::register::program_run_stats,
+            commands::program::icon::program_icon,
+            commands::program::launch::program_launch,
             commands::fsops::fsops_copy,
             commands::fsops::fsops_move,
             commands::plugin::plugin_list,

@@ -45,3 +45,25 @@ trash = "5.2.9"
 ureq = { version = "3", features = ["native-tls"] }
 # `assets_rev` 的内容指纹与下载校验（决策 4 / 决策 6）。
 sha2 = "0.10"
+
+[dev-dependencies]
+# 桥接层各命令族的单测要建临时目录（`commands/program/*` 的图标 / 启动路径用例）。
+# 版本与根 workspace 的 dev-dependency 一致（3.x，已在 Cargo.lock 里作为传递依赖存在），
+# 不是新增的第三方生态依赖。
+tempfile = "3"
+# 程序图标的**嵌入图标**提取（D262 / 规划 §5.4 第 ① 档）：Windows Shell 的
+# `SHGetFileInfoW` + `GetIconInfo` + `GetDIBits`。这不是新增的第三方生态依赖——
+# 它已经作为 tauri 的传递依赖存在于本 crate 的 Cargo.lock 里（`windows 0.62.2`），
+# 且本机 cargo registry 缓存中该版本与所需 feature 都在（离线可内化，符合 D20）。
+# feature 只开必需的四个：`Win32_Storage_FileSystem`（`SHGetFileInfoW` 的 feature 门是
+# 它 + WindowsAndMessaging，少了它整个函数被 cfg 掉）/ `Win32_Graphics_Gdi`
+# （GetDIBits、DeleteObject）/ `Win32_UI_Shell`（SHGetFileInfoW）/ 
+# `Win32_UI_WindowsAndMessaging`（GetIconInfo、DestroyIcon）。
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

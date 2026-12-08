@@ -18,6 +18,7 @@ mod lowres;
 mod palette;
 mod probe;
 mod process;
+mod program_icon;
 mod svg;
 mod tags;
 mod thumb_decode;
@@ -41,6 +42,7 @@ pub use palette::{
 };
 pub use probe::{MediaProbe, probe};
 pub use process::hidden_command;
+pub use program_icon::{encode_program_icon, open_dir_icon_image, program_icon_webp};
 pub use svg::{SVG_EXTS, is_svg, rasterize_svg};
 pub use tags::{AudioTags, read_audio_tags};
 pub use thumbnail::{

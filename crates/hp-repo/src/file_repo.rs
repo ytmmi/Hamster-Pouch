@@ -794,6 +794,10 @@ impl RepoDb {
     /// 统计待回填显示尺寸的图片行数（`width IS NULL`，缺陷 0043 阶段 2）。
     ///
     /// 回填任务的**总量口径**：`NULL` 就是"还没索引到尺寸"，与 `0` 无关。
+    ///
+    /// **只挑 `media_type = 'image'`**：这一条同时把程序行（`relative_path` 指向**目录**，
+    /// D262）挡在外面——程序行不该被"读文件头"，它连文件都不是。回填与派生数据的
+    /// 关系是"只对图片有意义"，因此这里不需要额外的 `!= 'program'` 判（多一道判也会漂移）。
     pub fn count_pending_dimensions(&self) -> HpResult<i64> {
         self.conn()
             .query_row(

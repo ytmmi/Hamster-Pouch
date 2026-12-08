@@ -10,6 +10,24 @@ use tauri::State;
 use crate::AppState;
 use crate::commands::shared::{ApiResponse, api_from_hp, with_repo_mut};
 
+/// **程序行直接拒绝**（D262 / 规划 §13.1 ①）：`fsops.*` 都是以"路径是个文件"为前提写的。
+///
+/// 程序行的路径是**目录**，一旦流进去：
+/// - `fsops.copy` 会做一次**递归复制**，把 8 GB 拷一遍而用户以为在复制一个"条目"；
+/// - `fsops.move` 会把整个目录搬走，连带源索引全废。
+///
+/// 因此两条命令都在**最前面**逐个判一遍。为什么不用 `?` 在循环外统一判：
+/// 一次请求可能混着文件与程序（用户框选了一片），此时应当**整体拒绝而不是部分执行**——
+/// 部分执行会让用户看到"复制了 3 个、剩 2 个没动"且不知道原因。
+fn reject_program_rows(db: &hp_repo::RepoDb, file_ids: &[String]) -> hp_core::HpResult<()> {
+    for id in file_ids {
+        if let Some(file) = db.get_file(id)? {
+            crate::commands::program::reject_program_rows(&file)?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 pub(crate) struct FsOpsResult {
     /// 操作历史记录 ID（必须返回）。
@@ -28,6 +46,7 @@ pub(crate) fn fsops_copy(
     state: State<AppState>,
 ) -> ApiResponse<FsOpsResult> {
     let outcome = with_repo_mut(&state, &repo_id, |db| {
+        reject_program_rows(db, &file_ids)?;
         let out = FsOpsService.copy_files(
             db,
             &repo_id,
@@ -57,6 +76,7 @@ pub(crate) fn fsops_move(
     state: State<AppState>,
 ) -> ApiResponse<FsOpsResult> {
     let outcome = with_repo_mut(&state, &repo_id, |db| {
+        reject_program_rows(db, &file_ids)?;
         let out = FsOpsService.move_files(
             db,
             &repo_id,

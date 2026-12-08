@@ -209,6 +209,11 @@ pub(crate) fn file_rename(
         let file = db
             .get_file(&file_id)?
             .ok_or_else(|| HpError::NotFound(format!("文件不存在: {file_id}")))?;
+        // **程序行直接拒绝**（D262 / 规划 §13.1 ①）：它的 `relative_path` 是**目录**，
+        // 走下面的 `std::fs::rename` 会把整个游戏目录改名（GB 级、且用户以为在改文件名）。
+        // 这道判必须挡在**一切磁盘操作之前**——不能靠"面板不给按钮"保证，
+        // MCP 与插件通道都能直调命令。
+        crate::commands::program::reject_program_rows(&file)?;
         let old_path = resolve_file_path(db, &file)?;
         let parent = old_path
             .parent()
@@ -248,6 +253,9 @@ pub(crate) fn file_trash(
             let Some(file) = db.get_file(id)? else {
                 continue;
             };
+            // **程序行直接拒绝**（D262 / 规划 §13.1 ①）：`trash::delete` 会把整个游戏目录
+            // 移进回收站（GB 级，且回收站未必装得下 → "删除失败"或更糟）。
+            crate::commands::program::reject_program_rows(&file)?;
             if let Ok(path) = resolve_file_path(db, &file)
                 && path.exists()
             {

@@ -94,7 +94,6 @@ fn generate_thumbnail(cache: hp_media::ThumbnailCache, job: ThumbJob) -> bool {
         MediaType::Text | MediaType::Pdf | MediaType::Program => false,
     }
 }
-
 /// Chromium 能**原生解码**的图片扩展名（小写、不含点）。
 ///
 /// 与前端 `apps/desktop/src/app_ui/shared/previewUrl.ts` 的 `NATIVE_RENDER_EXTS`

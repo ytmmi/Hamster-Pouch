@@ -487,6 +487,43 @@ impl RepoDb {
         Ok(Some(estimate))
     }
 
+    /// **撤掉**一条尚未结算的运行明细（启动失败时用）。
+    ///
+    /// 为什么不是"结算成 0 秒"：用户会看到"启动 1 次 · 累计 0 秒"，而进程**根本没起来**
+    /// （缺 DLL / 需要管理员 / 文件被杀软拦了）。那两次记录都不是事实——真相是"这次没启动"，
+    /// 因此把明细删掉、并把 `launch_count` 减回去。
+    ///
+    /// 已经结算过的行**不动**（`ended_at IS NOT NULL`）：那种情况是"起来了、跑完又退了"，
+    /// 只是我们的 `spawn` 没拿到 child（极少见），不该抹掉一次真实的运行。
+    pub fn abort_program_run(&mut self, run_id: &str) -> HpResult<bool> {
+        require_nonempty(run_id, "运行明细 ID")?;
+        let file_id: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT file_id FROM program_runs WHERE id = ?1 AND ended_at IS NULL",
+                params![run_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| store_err("查询待撤销运行", e))?;
+        let Some(file_id) = file_id else {
+            return Ok(false);
+        };
+        self.conn()
+            .execute("DELETE FROM program_runs WHERE id = ?1", params![run_id])
+            .map_err(|e| store_err("撤销程序运行", e))?;
+        // `launch_count` 与 `last_launched_at` 在 `start_program_run` 里已经加过，
+        // 这里退回去。`total_run_seconds` 没动过（时长只在结算时加）。
+        self.conn()
+            .execute(
+                "UPDATE programs SET launch_count = MAX(launch_count - 1, 0), updated_at = ?2 \
+                 WHERE file_id = ?1",
+                params![file_id, now_iso()],
+            )
+            .map_err(|e| store_err("回退程序启动次数", e))?;
+        Ok(true)
+    }
+
     /// 该程序的**估值秒数**（裁决 6）：`max(已结算会话的 seconds)`，一条都没有则为 0。
     ///
     /// **未结算的行不参与**（`seconds IS NULL` 的 `MAX` 会被 SQLite 忽略，

@@ -43,6 +43,25 @@ pub(crate) fn run(app: &tauri::AppHandle) {
     // ③ 任务登记表：让在跑的长任务尽快看到取消信号。
     state.tasks.cancel_current_for_shutdown();
 
+    // ③.5 仍在跑的程序会话：**结算到应用退出这一刻**（D262 / 规划 §5.3 第二行）。
+    //
+    // 不结算的话这条会话永远停在"运行中"，累计时长会越缺越多。
+    // 必须在**关库之前**做（它要写 `program_runs` / `programs`），且用**独立连接**
+    // （`RepoDb::open`）：命令线程共用的那把锁此刻可能被某个未返回的命令持有，
+    // 退出路径上不能等它。
+    //
+    // 被**强杀**的（这段根本没机会跑）由下次 `repo.open` 的
+    // `settle_orphan_sessions` 按估值口径补齐（`estimated = 1`）——两条路一起保证
+    // "每条会话最终都有值"，而不是永远悬着一个 `ended_at IS NULL` 的行。
+    if let Some(repo_path) = crate::commands::shared::current_repo_path(&state) {
+        let settled = crate::commands::program::launch::settle_running_sessions_on_exit(&repo_path);
+        if settled > 0 {
+            crate::commands::shared::diag_log(&format!(
+                "[shutdown] 结算了 {settled} 条仍在跑的程序会话"
+            ));
+        }
+    }
+
     // ④ 最后关库：连接 Drop 触发 WAL checkpoint。
     //    走 `shared` 的唯一入口，不在退出路径上另开一个加锁点（`check:db-boundary` 守着）。
     crate::commands::shared::close_all_databases(&state);

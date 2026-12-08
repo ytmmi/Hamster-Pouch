@@ -341,6 +341,24 @@ pub(crate) fn repo_open(
         );
         report_startup_check(&app, &repo_id, &check);
 
+        // **上次被强杀留下的程序会话**（D262 / 裁决 6）：按该程序"已记录到的最长
+        // 实测会话"估一个值并置 `estimated = 1`。
+        //
+        // 放在开仓路径上而不是退出路径上：被强杀的进程**没有机会**跑退出钩子，
+        // 因此"下次打开仓库"是唯一能碰到那些 `ended_at IS NULL` 行的地方。
+        // 也刻意放在 `report_startup_check` 之后：那条事件的载荷是"数据格式与完整性"
+        // 的报告，程序会话结算不属于它的口径（多塞一个字段会让每个调用方都看一个
+        // 不关心的数）。
+        // `with_repo_mut` 在本命令里是安全的：上面 `set_open_repo` 已经把句柄装好，
+        // 校验与取用发生在同一次持锁内。失败**不阻断开仓**（与 `run_startup_check` 同口径）。
+        if let Ok(settled @ 1..) = crate::commands::shared::with_repo_mut(&state, &repo_id, |db| {
+            crate::commands::program::launch::settle_orphan_sessions(db)
+        }) {
+            crate::commands::shared::diag_log(&format!(
+                "[program] 按估值结算了 {settled} 条上次未结算的程序会话"
+            ));
+        }
+
         // 实时监听（D9）：仓库一打开就把"已挂载源 → 文件变更事件"的线接上。
         crate::source_watch::service().sync(&app, Path::new(&row.repo_db_path), &repo_id);
         // 定期全量校验兜底（D9 的另一半）：实时监听漏掉的变化（进程没开的时段、

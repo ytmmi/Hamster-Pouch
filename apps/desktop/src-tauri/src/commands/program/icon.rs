@@ -1,0 +1,359 @@
+//! `program.icon`：程序图标的三档回落（规划 §5.4）。
+//!
+//! | 档 | 做法 | 成本 |
+//! | --- | --- | --- |
+//! | ① 主 exe 的**嵌入图标** | Windows Shell 的 `SHGetFileInfoW`（`SHGFI_ICON`）拿 HICON → 转 RGBA → 编码 WebP | 一个 `windows` crate feature；**离线可用**（版本在本地 registry 里） |
+//! | ② 目录里的**图片** | `icon.ico` / `icon.png` / `cover.png` / `folder.*` 按优先级找一个（`image` crate 已在工作区，`ico` 在它的 default-formats 里） | 零新依赖 |
+//! | ③ **文字封面** | 由前端画（首字 + 由名字派生的稳定色相，复用图书预览 `textCoverHue` 的 FNV-1a 思路） | 零成本 |
+//!
+//! 本模块负责 ①② 并把结果落到 `path_for_program_icon`（按 `file_id` 寻址，**不是**内容哈希
+//! ——程序没有内容哈希）。③ 完全在前端：后端返回 `path: null` 就是"请画文字封面"。
+//!
+//! ## 为什么不用 `IShellItemImageFactory`
+//!
+//! 规划里提的两个 API 都能用。选 `SHGetFileInfoW` 的理由是它**不需要 COM 初始化**：
+//! `IShellItemImageFactory` 要先 `CoInitializeEx` + `SHCreateItemFromParsingName`，
+//! 多两个可能失败的步骤，而这里只要一个 HICON。`SIIGBF_ICONONLY` 的"更高质量"
+//! 对本用途（128 px 的磁贴图标）没有可辨收益。
+//!
+//! ## 失败不重复尝试
+//!
+//! `icon_status = -1` 记"试过了、失败了"，不再重复尝试（除非用户点"刷新图标"，
+//! 那时传 `refresh: true`）。理由：一个没有嵌入图标的 exe 每打开一次面板就起一次
+//! Shell 查询，是白花的；而"刷新"是用户的显式要求，值得重试一次。
+//!
+//! ## 图像编解码全部走 `hp-media`
+//!
+//! 本文件**不直接依赖 `image` crate**：`hp-media` 已经持有它并导出了
+//! `program_icon_webp` / `open_dir_icon_image` 两个函数。理由与 D19 分区一致——
+//! "怎么解图、怎么编码"是媒体能力，桥接层只负责"什么时候要一张图标、放哪、
+//! 状态记什么"。这也让图标编码复用缩略图那条**已验证的** WebP 路径（含 libwebp 快路径）。
+
+use std::path::{Path, PathBuf};
+
+use crate::commands::shared::{api_from_hp, with_repo_mut};
+use serde::Serialize;
+use tauri::State;
+
+use super::super::shared::ApiResponse;
+use crate::AppState;
+
+/// `program.icon` 的应答。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProgramIconOutcome {
+    /// 缓存文件绝对路径；`null` = 三档都拿不到（前端画文字封面）。
+    pub path: Option<String>,
+    /// 与 `programs.icon_status` 同一口径：0 未生成 / 1 已生成 / -1 失败。
+    pub status: i64,
+    /// 这一张图标的**来源档位**（`cache` / `exe` / `dir` / `none`），只用于诊断。
+    pub source: String,
+}
+
+/// 图标缓存的目标边长（px）。128 与程序预览的缺省 `iconSize` 一致。
+const ICON_MAX_DIM: u32 = 128;
+
+/// 目录里找封面图时的**候选文件名**（按优先级，规划 §5.4 第 ② 档）。
+///
+/// 全部是小写字面量，比对时忽略大小写——`Icon.PNG` 与 `icon.png` 是同一件事。
+const DIR_ICON_NAMES: &[&str] = &[
+    "icon.ico",
+    "icon.png",
+    "icon.jpg",
+    "cover.png",
+    "cover.jpg",
+    "folder.png",
+    "folder.jpg",
+    "banner.png",
+];
+
+/// `program.icon`：取（或生成）程序图标，返回缓存文件绝对路径。
+#[tauri::command]
+pub(crate) fn program_icon(
+    repo_id: String,
+    file_id: String,
+    refresh: Option<bool>,
+    state: State<AppState>,
+) -> ApiResponse<ProgramIconOutcome> {
+    let refresh = refresh.unwrap_or(false);
+    let outcome = with_repo_mut(&state, &repo_id, |db| {
+        let file = db
+            .get_file(&file_id)?
+            .ok_or_else(|| hp_core::HpError::NotFound(format!("文件不存在: {file_id}")))?;
+        if !file.media_type.is_program() {
+            return Err(hp_core::HpError::InvalidArgument(format!(
+                "该条目不是程序: {file_id}",
+            )));
+        }
+        let ext = db.get_program(&file_id)?;
+        let cache = (*state.thumb_cache).clone();
+        let cached = cache.path_for_program_icon(&file_id);
+
+        // **已生成且文件还在** → 直接命中（重扫不变，`file_id` 是 UUID）。
+        if !refresh && cached.is_file() {
+            return Ok(ProgramIconOutcome {
+                path: Some(cached.to_string_lossy().to_string()),
+                status: 1,
+                source: "cache".into(),
+            });
+        }
+        // `icon_status = -1` 且用户没要求刷新 → 不再重复尝试。
+        if !refresh && ext.as_ref().is_some_and(|e| e.icon_status == -1) {
+            return Ok(ProgramIconOutcome {
+                path: None,
+                status: -1,
+                source: "none".into(),
+            });
+        }
+
+        let source = db
+            .get_source(file.source_id.as_str())?
+            .ok_or_else(|| hp_core::HpError::NotFound("媒体源不存在".into()))?;
+        let program_root = PathBuf::from(&source.local_path).join(&file.relative_path);
+
+        // ── ① 主 exe 的嵌入图标 ──
+        let exe_rel = ext
+            .as_ref()
+            .and_then(|e| e.exe_relative_path.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let Some(exe_rel) = exe_rel
+            && let Some(rgba) = embedded_icon_rgba(&program_root.join(exe_rel))
+            && hp_media::program_icon_webp(&rgba.0, rgba.1, rgba.2, &cached).is_ok()
+        {
+            db.set_program_icon_status(&file_id, 1)?;
+            return Ok(ProgramIconOutcome {
+                path: Some(cached.to_string_lossy().to_string()),
+                status: 1,
+                source: "exe".into(),
+            });
+        }
+
+        // ── ② 目录里的图片 ──
+        if let Some(found) = find_dir_icon(&program_root)
+            && let Some(img) = hp_media::open_dir_icon_image(&found, ICON_MAX_DIM)
+            && hp_media::encode_program_icon(&img, &cached).is_ok()
+        {
+            db.set_program_icon_status(&file_id, 1)?;
+            return Ok(ProgramIconOutcome {
+                path: Some(cached.to_string_lossy().to_string()),
+                status: 1,
+                source: "dir".into(),
+            });
+        }
+
+        // ── ③ 都没有：记 -1 并交给前端画文字封面 ──
+        db.set_program_icon_status(&file_id, -1)?;
+        Ok(ProgramIconOutcome {
+            path: None,
+            status: -1,
+            source: "none".into(),
+        })
+    });
+    api_from_hp(outcome)
+}
+
+/// 找目录里的封面图（按 [`DIR_ICON_NAMES`] 的优先级）。
+///
+/// 只看**直接子项**（不下探）：`Game_Data\icon.png` 是游戏资源，不是"这个程序的图标"。
+fn find_dir_icon(dir: &Path) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    // 先把目录项按小写名收集（只读一次目录），再按优先级挑——
+    // 逐条 `dir.join(name).is_file()` 会对每个候选发一次 stat。
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| {
+            e.metadata()
+                .ok()
+                .filter(|m| m.is_file())
+                .map(|_| e.file_name().to_string_lossy().to_string())
+        })
+        .collect();
+    names.sort_by_key(|n| n.to_ascii_lowercase());
+    for want in DIR_ICON_NAMES {
+        if let Some(hit) = names.iter().find(|n| n.eq_ignore_ascii_case(want)) {
+            return Some(dir.join(hit));
+        }
+    }
+    None
+}
+
+// ============================== Windows Shell 图标提取 ==============================
+
+/// `HICON` → RGBA（`None` = 拿不到）。抽成独立函数是为了让 `embedded_icon_rgba`
+/// 只负责"取 HICON + 销毁"，像素搬运自成一段。
+#[cfg(windows)]
+fn hicon_to_rgba(
+    hicon: windows::Win32::UI::WindowsAndMessaging::HICON,
+) -> Option<(Vec<u8>, u32, u32)> {
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDIBits,
+        GetObjectW, HBITMAP, HDC,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
+
+    let mut ii = ICONINFO::default();
+    // SAFETY: `hicon` 由调用方的 `SHGetFileInfoW` 产出且尚未销毁；`GetIconInfo` 只写 `ii`。
+    if unsafe { GetIconInfo(hicon, &mut ii) }.is_err() {
+        return None;
+    }
+    // `GetIconInfo` 会**新建**两个位图，用完必须删（否则每次取图标漏两个 GDI 句柄）。
+    struct BitmapGuard(HBITMAP);
+    impl Drop for BitmapGuard {
+        fn drop(&mut self) {
+            if !self.0.is_invalid() {
+                // SAFETY: 这个句柄由 `GetIconInfo` 创建，且只被这里释放一次。
+                unsafe {
+                    let _ = DeleteObject(self.0.into());
+                }
+            }
+        }
+    }
+    let _color = BitmapGuard(ii.hbmColor);
+    let _mask = BitmapGuard(ii.hbmMask);
+
+    let mut bmp = BITMAP::default();
+    // SAFETY: `ii.hbmColor` 有效；`GetObjectW` 只写 `bmp`。
+    let got = unsafe {
+        GetObjectW(
+            ii.hbmColor.into(),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bmp as *mut _ as *mut _),
+        )
+    };
+    if got == 0 || bmp.bmWidth <= 0 || bmp.bmHeight <= 0 {
+        return None;
+    }
+    let (w, h) = (bmp.bmWidth as u32, bmp.bmHeight as u32);
+    let mut header = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: bmp.bmWidth,
+            // 负高度 = 自上而下（与 RGBA 的行序一致，省一次翻转）。
+            biHeight: -bmp.bmHeight,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    // SAFETY: `buf` 至少 `w*h*4` 字节；`header` 描述的就是这个尺寸；
+    // `ii.hbmColor` 在 `_color` 的生命周期内有效；NULL HDC 是 `GetDIBits` 允许的只读用法。
+    let lines = unsafe {
+        GetDIBits(
+            HDC(std::ptr::null_mut()),
+            ii.hbmColor,
+            0,
+            h,
+            Some(buf.as_mut_ptr() as *mut _),
+            &mut header,
+            DIB_RGB_COLORS,
+        )
+    };
+    if lines == 0 {
+        return None;
+    }
+    // BGRA → RGBA。整张全透明（alpha 全 0）说明这个图标没带 alpha 通道
+    // （`SHGFI_LARGEICON` 的常见形态），此时当作"没有图标"——让第 ②③ 档接手，
+    // 比画一个全黑的方块好。
+    let mut has_alpha = false;
+    for px in buf.as_chunks_mut::<4>().0 {
+        px.swap(0, 2);
+        if px[3] != 0 {
+            has_alpha = true;
+        }
+    }
+    has_alpha.then_some((buf, w, h))
+}
+
+/// 从 exe 里取**嵌入图标**的像素：`(RGBA, 宽, 高)`；`None` = 拿不到 → 回落到第 ②③ 档。
+///
+/// 非 Windows 平台恒返回 `None`——本项目目标平台是 Windows，但不给别的平台留一个
+/// "编译不过"的分支。
+#[cfg(windows)]
+fn embedded_icon_rgba(exe: &Path) -> Option<(Vec<u8>, u32, u32)> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
+    use windows::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
+    use windows::Win32::UI::WindowsAndMessaging::DestroyIcon;
+
+    // 路径 → 宽字符 + NUL 结尾（`SHGetFileInfoW` 要求以 NUL 结束）。
+    let wide: Vec<u16> = exe
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut info = SHFILEINFOW::default();
+    // SAFETY: `wide` 以 NUL 结尾且在本调用期间存活；`info` 是栈上的有效结构体；
+    // `SHGetFileInfoW` 只写 `info`，不保留指针。
+    let ok = unsafe {
+        SHGetFileInfoW(
+            windows::core::PCWSTR(wide.as_ptr()),
+            FILE_ATTRIBUTE_NORMAL,
+            Some(&mut info),
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        )
+    };
+    if ok == 0 || info.hIcon.is_invalid() {
+        return None;
+    }
+    let rgba = hicon_to_rgba(info.hIcon);
+    // HICON 由 Shell 分配，必须显式销毁。
+    // SAFETY: `info.hIcon` 来自上面成功的 `SHGetFileInfoW`，且尚未销毁。
+    unsafe {
+        let _ = DestroyIcon(info.hIcon);
+    }
+    rgba
+}
+
+#[cfg(not(windows))]
+fn embedded_icon_rgba(_exe: &Path) -> Option<(Vec<u8>, u32, u32)> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dir_icon_lookup_honours_priority_and_case() {
+        let dir = tempfile::tempdir().expect("临时目录");
+        let p = dir.path();
+        std::fs::write(p.join("readme.txt"), b"x").unwrap();
+        std::fs::write(p.join("cover.png"), b"not really a png").unwrap();
+        let got = find_dir_icon(p).expect("应命中 cover.png");
+        assert_eq!(got.file_name().unwrap(), "cover.png");
+
+        // 有 `icon.ico` 时它优先于 cover（候选表里的顺序）。
+        std::fs::write(p.join("ICON.ICO"), b"x").unwrap();
+        let got = find_dir_icon(p).expect("应命中 icon");
+        assert!(
+            got.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .eq_ignore_ascii_case("icon.ico"),
+            "icon.ico 必须优先于 cover.png，实际 {:?}",
+            got.file_name()
+        );
+    }
+
+    #[test]
+    fn dir_icon_lookup_does_not_descend() {
+        // `Game_Data/icon.png` 是游戏资源，不是"这个程序的图标"。
+        let dir = tempfile::tempdir().expect("临时目录");
+        let sub = dir.path().join("Game_Data");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("icon.png"), b"x").unwrap();
+        assert!(find_dir_icon(dir.path()).is_none());
+    }
+
+    #[test]
+    fn empty_directory_has_no_dir_icon() {
+        // 空目录 → 没有任何目录图；前端据此画文字封面（第 ③ 档）。
+        let dir = tempfile::tempdir().expect("临时目录");
+        assert!(find_dir_icon(dir.path()).is_none());
+    }
+}

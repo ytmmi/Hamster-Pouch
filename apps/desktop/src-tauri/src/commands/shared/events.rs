@@ -2,6 +2,7 @@
 
 use super::paths::app_data_root;
 use super::prelude::*;
+use serde::Serialize;
 
 /// 逻辑事件名 → **线上事件名**：`.` 映射为 `:`。
 ///
@@ -45,3 +46,26 @@ pub(crate) trait EmitHp<R: tauri::Runtime>: Emitter<R> {
 }
 
 impl<R: tauri::Runtime, T: Emitter<R>> EmitHp<R> for T {}
+
+/// 发一条事件并**返回是否成功**（不是"失败就 panic"，也不是"静默吞掉"）。
+///
+/// `emit_hp` 对失败的处理是"留痕后继续"——这对扫描进度这类**持续刷新**的事件是对的
+/// （丢一帧没有后果）。而 `program.launched` / `program.exited` 是**一次性**的通知：
+/// 丢了之后面板上的"运行中"永远不会被撤掉，用户只能重开面板。
+///
+/// 因此需要这一条：让调用方拿到结果，至少在日志里能区分"发了"与"没发出去"。
+/// 仍然**不 panic**——事件发不出去（窗口已关）不该让命令本身失败。
+pub(crate) fn emit_hp_checked<R: tauri::Runtime, S: Serialize + Clone>(
+    app: &impl Emitter<R>,
+    logical: &str,
+    payload: S,
+) -> bool {
+    let name = wire_event(logical);
+    match app.emit(&name, payload) {
+        Ok(()) => true,
+        Err(e) => {
+            diag_log(&format!("[event] 发送失败 {logical}（线上名 {name}）: {e}"));
+            false
+        }
+    }
+}
