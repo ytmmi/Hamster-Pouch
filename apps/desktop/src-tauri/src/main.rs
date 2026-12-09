@@ -303,6 +303,7 @@ fn main() {
             commands::program::icon::program_icon,
             commands::program::launch::program_launch,
             commands::program::launch::program_reveal,
+            commands::program::scoped_scan::program_scoped_scan,
             commands::fsops::fsops_copy,
             commands::fsops::fsops_move,
             commands::plugin::plugin_list,

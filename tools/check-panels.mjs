@@ -41,6 +41,7 @@ import runMusic from "./panels/music.mjs";
 import runBlueprintLayout from "./panels/blueprint-layout.mjs";
 import runProgramPreview from "./panels/program-preview.mjs";
 import runProgramProfile from "./panels/program-profile.mjs";
+import runSourceMenu from "./panels/source-menu.mjs";
 
 await runRegistry();
 await runViewerInfoBar();
@@ -57,5 +58,6 @@ await runMusic();
 await runBlueprintLayout();
 await runProgramPreview();
 await runProgramProfile();
+await runSourceMenu();
 
 summarize();

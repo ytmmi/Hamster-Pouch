@@ -1,10 +1,19 @@
 /**
  * 繁體中文。
+ *
+ * ## 為什麼源域在另一個檔案（D264）
+ *
+ * `zh-CN.ts` 在 D264 加了程式檔的十條文案之後越過了 1200 行的硬門禁
+ * （`tools/check-line-count.mjs`）。源域的鍵自成一块，因此整塊搬進
+ * `zh-TW.source.ts`——**鍵名與文案一字未改**，只是位置變了。
  */
 
 import type { DictZhCN } from "./zh-CN";
+import { zhTWSource } from "./zh-TW.source";
 
 export const zhTW: Record<keyof DictZhCN, string> = {
+  ...zhTWSource,
+
   "app.name": "倉鼠頰",
 
   "menubar.settings": "設定",
@@ -184,14 +193,6 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "repo.delete": "刪除倉庫",
   "repo.setDefault": "設為預設倉庫",
   "repo.deleteConfirm": "確定刪除該倉庫？僅刪除索引與註冊，不刪除真實源檔案。",
-  "source.add": "新增源",
-  "source.pickFolderTitle": "選擇源資料夾",
-  "source.list": "已新增的源",
-  "source.noSource": "尚無源",
-  "source.copyAsAlbum": "建立為相簿（僅目前物件）",
-  "source.createSyncAlbum": "建立為同步相簿",
-  "source.exclude": "排除",
-  "source.unexclude": "取消排除",
   "album.add": "新增相簿",
   "album.list": "已新增的相簿",
   "album.name": "相簿名稱",
@@ -311,45 +312,6 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "repo.defaultSet": "已設為預設倉庫",
   "repo.defaultFailed": "設定預設倉庫失敗：{err}",
 
-  "source.treeFailed": "源目錄樹載入失敗：{err}",
-  "source.scanCompleted": "掃描完成：索引 {indexed} / 變更 {changed} / 缺失 {missing} / 清理 {removed}",
-  "source.scanError": "掃描錯誤：{err}",
-  "source.mountFailed": "掛載失敗：{err}",
-  "source.unmountFailed": "卸載失敗：{err}",
-  "source.scanStarted": "掃描已啟動",
-  "source.autoScanStarted": "源路徑已失效，正在掃描以清理舊索引",
-  "source.relocate": "重新定位源路徑",
-  "source.relocatePickTitle": "選擇源的新位置",
-  "source.relocateConfirmTitle": "重新定位源「{name}」？",
-  "source.relocateConfirmBody": "把該源指向新的資料夾位置。",
-  "source.relocateConfirmWarn": "源目錄已失效。重新定位後，掃描會按內容把仍在磁碟上的檔案接回原索引，因此標籤、評分與相簿成員都不會遺失。",
-  "source.relocated": "已重新定位源「{name}」（保留 {count} 條索引）",
-  "source.relocateFailed": "重新定位失敗：{err}",
-  "source.scanStartFailed": "啟動掃描失敗：{err}",
-  "source.added": "已新增源：{name}",
-  "source.alreadyAdded": "該資料夾已新增為源：{name}",
-  "source.pickFailed": "選擇資料夾失敗：{err}",
-  "source.renamed": "源已重新命名：{name}",
-  "source.renameFailed": "重新命名失敗：{err}",
-  "source.renameEmpty": "別名不能為空",
-  "source.copiedAsAlbum": "已複製為相簿：{name}",
-  "source.copyAsAlbumFailed": "複製為相簿失敗：{err}",
-  "source.createdAsAlbum": "已建立為相簿：{name}",
-  "source.createAsAlbumFailed": "建立為相簿失敗：{err}",
-  "source.createdAsSyncAlbum": "已建立為同步相簿：{name}",
-  "source.createSyncAlbumFailed": "建立為同步相簿失敗：{err}",
-  "source.excludeConfirmTitle": "排除子資料夾：{name}",
-  "source.excludeConfirmBody": "該資料夾及其全部子資料夾會從目錄樹與媒體庫檢視中隱藏，只保留索引（路徑、類型、大小、時間、標記），不再產生縮圖等衍生產物。",
-  "source.excludeConfirmWarn": "索引、標籤、評分、色彩參考與相簿成員全部保留，隨時可以取消排除還原；但已產生的縮圖、預覽等大檔案會被刪除（磁碟上的原始檔案不動），取消排除後由下一次掃描重建。",
-  "source.excluded": "已排除：{name}",
-  "source.excludeFailed": "排除失敗：{err}",
-  "source.unexcludeTitle": "取消排除",
-  "source.unexcludeHint": "勾選要還原的子資料夾；還原後它們立刻回到目錄樹與媒體庫，縮圖等衍生產物在下一次掃描時重建。",
-  "source.unexcludeSelected": "還原選取",
-  "source.unexcludeAll": "全部還原",
-  "source.unexcludeNothing": "沒有勾選任何資料夾",
-  "source.unexcluded": "已還原 {count} 個資料夾",
-  "source.unexcludeFailed": "取消排除失敗：{err}",
 
   // 圖書預覽面板（文字類檔案：txt / md / epub）
   "book.settings.view": "檢視",

@@ -30,6 +30,9 @@ import type {
   ProgramCandidatesCompletedPayload,
   ProgramCandidatesErrorPayload,
   ProgramCandidatesProgressPayload,
+  ProgramScanCompletedPayload,
+  ProgramScanErrorPayload,
+  ProgramScanProgressPayload,
   ScanCompletedPayload,
   ScanErrorPayload,
   ScanProgressPayload,
@@ -302,6 +305,64 @@ export function startTaskEvents(): () => void {
       const a = actions;
       if (!a) return;
       a.status(a.t("program.candidates.failed", { err: p.error }), "error");
+    }),
+
+    // ── 程序目录的按需扫描（D264）──
+    // 「扫描媒体 / 扫描文档 / 扫描全量」走**自己的**事件族
+    // （`program.scan.*`），不复用 `scan.*`——那条族是整源扫描的，
+    // 前端分不清这次扫的是整源还是一棵子树（收尾动作也不同：
+    // 按需扫描后要刷的是**程序目录内部**那几棵树）。
+    //
+    // 进度帧的"总量"口径是**这一棵子树**的文件数（遍历阶段为 0 = 未知）。
+    listenHp<ProgramScanProgressPayload>("program.scan.progress", (e) => {
+      const p = e.payload;
+      const walking = p.phase === "walking";
+      setTask({
+        titleKey: "source.programScan.title",
+        taskId: p.taskId,
+        sourceId: p.sourceId,
+        // 副标题：被扫的程序目录名（**不**是源名——浮窗标题已经说了"程序目录"）。
+        // 首帧之前面板已经挂好了浮窗（那时 `taskId` 还是空的），因此这里**不**按
+        // `sourceId` 对齐，直接用事件带来的目录路径末段。
+        subtitle: p.dirRelativePath.split("/").filter(Boolean).pop() ?? null,
+        messageKey: walking ? "scan.walking" : "scan.indexing",
+        messageParams: walking
+          ? { count: p.processed }
+          : { processed: p.processed, total: p.total },
+        processed: p.processed,
+        total: p.total,
+        current: p.current ?? null,
+        cancellable: true,
+        // 按需扫描**没有暂停点**（只扫一棵子树，没有"停在两个文件之间"的边界）。
+        pausable: false,
+        updatedAt: now(),
+      });
+    }),
+    listenHp<ProgramScanCompletedPayload>("program.scan.completed", (e) => {
+      const p = e.payload;
+      setTask(null);
+      const a = actions;
+      if (!a) return;
+      if (p.cancelled) {
+        a.status(a.t("scan.cancelled"), "info");
+      } else {
+        a.status(
+          a.t("source.programScanCompleted", {
+            indexed: p.indexed,
+            changed: p.changed,
+          }),
+          "ok",
+        );
+      }
+      // 程序内部现在有索引行了：各面板都要重新取数。
+      a.refresh();
+    }),
+    listenHp<ProgramScanErrorPayload>("program.scan.error", (e) => {
+      const p = e.payload;
+      setTask(null);
+      const a = actions;
+      if (!a) return;
+      a.status(a.t("source.programScanFailed", { err: p.error }), "error");
     }),
 
     // ── 实时文件变更（D9 / D238）──

@@ -28,6 +28,21 @@ pub fn is_excluded_path(relative_path: &str, prefixes: &[String]) -> bool {
         .any(|prefix| is_under_prefix(relative_path, prefix))
 }
 
+/// 判断相对路径是否落在**任意一个**前缀之下（`a/b` 命中 `a/b` 自己与 `a/b/...` 全部后代）。
+///
+/// **为什么另起一个名字而不复用 [`is_excluded_path`]**：那条判据的**语义**确实一样，
+/// 但**名字**说的是"被排除"——而本函数的调用方问的是"是不是某个已登记程序根的
+/// 子路径"（源目录树的 `is_program` 标记、D264）。复用会让两处读起来像同一件事，
+/// 而它们分属不同的域（排除是**视图级软隐藏**，程序根是**身份**）。
+///
+/// 语义相同这件事由单测**逐条钉住**（`single_and_multi_prefix_agree`），
+/// 因此两份函数不会漂移。
+pub fn is_under_any_prefix(relative_path: &str, prefixes: &[String]) -> bool {
+    prefixes
+        .iter()
+        .any(|prefix| is_under_prefix(relative_path, prefix))
+}
+
 /// 过滤掉被排除的相对路径（目录树构建前使用；纯函数，便于单测）。
 pub fn retain_visible_paths(paths: Vec<String>, prefixes: &[String]) -> Vec<String> {
     if prefixes.is_empty() {
@@ -94,5 +109,21 @@ mod tests {
         assert!(is_under_prefix("a/b", "a/b"));
         assert!(is_under_prefix("a/b/c", "a/b"));
         assert!(!is_under_prefix("a/bc", "a/b"));
+    }
+
+    /// **程序根**那条判据（`is_under_any_prefix`）与**排除**那条（`is_excluded_path`）
+    /// 必须逐条一致——它们是**同一条前缀语义**，只是分属不同的域。
+    #[test]
+    fn single_and_multi_prefix_agree() {
+        let prefixes = vec!["a/b".to_string(), "c".to_string()];
+        for path in ["a/b", "a/b/c", "a/b/c/d", "a/bc", "c", "c/d", "d", ""] {
+            assert_eq!(
+                is_under_any_prefix(path, &prefixes),
+                is_excluded_path(path, &prefixes),
+                "{path} 的两条判据必须一致"
+            );
+        }
+        // 空前缀集 = 一律不命中。
+        assert!(!is_under_any_prefix("a/b", &[]));
     }
 }

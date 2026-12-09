@@ -1,8 +1,18 @@
 /**
  * 简体中文（默认语言）。
+ *
+ * ## 为什么源域在另一个文件（D264）
+ *
+ * `zh-CN.ts` 在 D264 加了程序档的十条文案之后越过了 1200 行的硬门禁
+ * （`tools/check-line-count.mjs`）。源域的键自成一块，因此整块搬进
+ * `zh-CN.source.ts`——**键名与文案一字未改**，只是位置变了。
  */
 
+import { zhCNSource } from "./zh-CN.source";
+
 export const zhCN = {
+  ...zhCNSource,
+
   "app.name": "仓鼠颊",
 
   // 顶部功能条
@@ -188,14 +198,6 @@ export const zhCN = {
   "repo.delete": "删除仓库",
   "repo.setDefault": "设为默认仓库",
   "repo.deleteConfirm": "确定删除该仓库？仅删除索引与注册，不删除真实源文件。",
-  "source.add": "添加源",
-  "source.pickFolderTitle": "选择源文件夹",
-  "source.list": "已添加的源",
-  "source.noSource": "暂无源",
-  "source.copyAsAlbum": "创建为相册（仅当前对象）",
-  "source.createSyncAlbum": "创建为同步相册",
-  "source.exclude": "排除",
-  "source.unexclude": "取消排除",
   "album.add": "添加相册",
   "album.list": "已添加的相册",
   "album.name": "相册名称",
@@ -318,46 +320,6 @@ export const zhCN = {
   "repo.defaultSet": "已设为默认仓库",
   "repo.defaultFailed": "设置默认仓库失败：{err}",
 
-  // 源
-  "source.treeFailed": "源目录树加载失败：{err}",
-  "source.scanCompleted": "扫描完成：索引 {indexed} / 变更 {changed} / 缺失 {missing} / 清理 {removed}",
-  "source.scanError": "扫描错误：{err}",
-  "source.mountFailed": "挂载失败：{err}",
-  "source.unmountFailed": "卸载失败：{err}",
-  "source.scanStarted": "扫描已启动",
-  "source.autoScanStarted": "源路径已失效，正在扫描以清理旧索引",
-  "source.relocate": "重新定位源路径",
-  "source.relocatePickTitle": "选择源的新位置",
-  "source.relocateConfirmTitle": "重新定位源「{name}」？",
-  "source.relocateConfirmBody": "把该源指向新的文件夹位置。",
-  "source.relocateConfirmWarn": "源目录已失效。重新定位后，扫描会按内容把仍在磁盘上的文件接回原索引，因此标签、评分与相册成员都不会丢失。",
-  "source.relocated": "已重新定位源「{name}」（保留 {count} 条索引）",
-  "source.relocateFailed": "重新定位失败：{err}",
-  "source.scanStartFailed": "启动扫描失败：{err}",
-  "source.added": "已添加源：{name}",
-  "source.alreadyAdded": "该文件夹已添加为源：{name}",
-  "source.pickFailed": "选取文件夹失败：{err}",
-  "source.renamed": "源已重命名：{name}",
-  "source.renameFailed": "重命名失败：{err}",
-  "source.renameEmpty": "别名不能为空",
-  "source.copiedAsAlbum": "已复制为相册：{name}",
-  "source.copyAsAlbumFailed": "复制为相册失败：{err}",
-  "source.createdAsAlbum": "已创建为相册：{name}",
-  "source.createAsAlbumFailed": "创建为相册失败：{err}",
-  "source.createdAsSyncAlbum": "已创建为同步相册：{name}",
-  "source.createSyncAlbumFailed": "创建为同步相册失败：{err}",
-  "source.excludeConfirmTitle": "排除子文件夹：{name}",
-  "source.excludeConfirmBody": "该文件夹及其全部子文件夹会从目录树与媒体库视图中隐藏，只保留索引（路径、类型、大小、时间、标记），不再生成缩略图等衍生产物。",
-  "source.excludeConfirmWarn": "索引、标签、评分、颜色参考与相册成员全部保留，随时可以取消排除还原；但已生成的缩略图、预览等大文件会被删除（磁盘上的原文件不动），取消排除后由下一次扫描重建。",
-  "source.excluded": "已排除：{name}",
-  "source.excludeFailed": "排除失败：{err}",
-  "source.unexcludeTitle": "取消排除",
-  "source.unexcludeHint": "勾选要还原的子文件夹；还原后它们立刻回到目录树与媒体库，缩略图等衍生产物在下一次扫描时重建。",
-  "source.unexcludeSelected": "恢复选中",
-  "source.unexcludeAll": "全部恢复",
-  "source.unexcludeNothing": "没有勾选任何文件夹",
-  "source.unexcluded": "已还原 {count} 个文件夹",
-  "source.unexcludeFailed": "取消排除失败：{err}",
 
   // 图书预览面板（"书"：txt / md / epub / pdf）
   "book.settings.view": "视图",

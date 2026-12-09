@@ -22,6 +22,8 @@ import type {
   ProgramRegisterArgs,
   ProgramRegisterResult,
   ProgramRunStats,
+  ProgramScopedScanArgs,
+  ProgramScopedScanResult,
   ProgramUnregisterResult,
   ProgramUpdatePatch,
 } from "../types";
@@ -141,4 +143,30 @@ export function programRunStats(repoId: string, fileId: string): Promise<Program
  */
 export function programReveal(repoId: string, fileId: string): Promise<void> {
   return invokeApi<void>("program_reveal", { repoId, fileId });
+}
+
+/**
+ * **按需扫描一个程序目录的内部**（D264 /「扫描媒体」「扫描文档」「扫描全量」）。
+ *
+ * **异步长任务**：进度走 `program.scan.progress`，收尾走 `program.scan.completed`
+ * / `program.scan.error`（**不复用** `scan.*`——那条族是整源扫描的，前端分不清
+ * 这次扫的是整源还是一棵子树）。本函数在后台跑完时**返回本轮统计**。
+ *
+ * `scope` 的取值域是 `media` / `document` / `all`（**不接受 `none``**：
+ * 那不需要一次扫描，直接改那一列即可）。后端会把这个范围记进
+ * `programs.scan_scope`，因此之后的整源扫描也按它索引这个程序目录的内部。
+ */
+export function programScopedScan(
+  repoId: string,
+  sourceId: string,
+  args: ProgramScopedScanArgs,
+): Promise<ProgramScopedScanResult> {
+  return invokeApi<ProgramScopedScanResult>("program_scoped_scan", {
+    repoId,
+    sourceId,
+    args: {
+      dirRelativePath: args.dirRelativePath,
+      scope: args.scope,
+    },
+  });
 }

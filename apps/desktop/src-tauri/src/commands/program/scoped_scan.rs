@@ -1,9 +1,10 @@
-//! **按需扫描程序目录内部**的桥接层接线（D263 / 用户口径：「扫描媒体」/「扫描文档」/「扫描全量」）。
+//! **按需扫描程序目录内部**的桥接层接线（D264 / 用户口径：「扫描媒体」/「扫描文档」/「扫描全量」）。
 //!
 //! ## 这一层现在做到哪一步
 //!
-//! **本阶段（Stage 2）只提供"能力 + 桥接层管线"，不提供 Tauri 命令**。
-//! 前端接线是 **Stage 4** 的事（源面板右键菜单）。
+//! **Stage 2（D263）只提供"能力 + 桥接层管线"，不提供 Tauri 命令**；
+//! **Stage 4（D264）把命令接上**：源面板的右键菜单按节点分档，
+//! 程序目录给「扫描媒体 / 扫描文档 / 扫描全量 / 取消登记」。
 //!
 //! 之所以**先把桥接层做出来**：这一层要处理的东西（独立连接、任务闸门、
 //! 取消标志、进度事件、写库口径）**与"有没有前端按钮"无关**，而且是最容易
@@ -27,17 +28,12 @@
 //! 里有几万张图），握着**主仓库锁**期间界面上每一条别的命令都会排队等它。
 //! 后台线程自己开一条连接（`RepoDb::open`），主锁全程不占。
 //!
-//! ## 为什么这一层现在**没有** `#[tauri::command]`
+//! ## 终止事件由**本模块**发（D264）
 //!
-//! **本阶段（Stage 2）只交付"能力 + 桥接层管线"**，前端接线是 Stage 4 的事
-//! （源面板右键的三个菜单项）。
-//!
-//! 因此本模块的公开项暂时**没有调用方**——`dead_code` 警告是**预期**的，
-//! 但门禁要求 clippy **零 warning**，所以这里定向豁免并写明理由。
-//! **豁免范围严格限定到本模块**：Stage 4 接上之后应当**删掉这行豁免**
-//! （否则真的写错的东西也会被咽下去——那是"永远绿"的门禁失效形态）。
-
-#![allow(dead_code)]
+//! Stage 2 的注释写着「终止事件由调用方（Stage 4 的命令）发」——**现在就是那个调用方**。
+//! 事件族是 `program.scan.completed` / `program.scan.error`（**不复用** `scan.completed`
+//! / `scan.error`：那条族已被整源扫描占用，前端分不清这次是整源扫描还是按需扫描，
+//! 而两者的**收尾动作**不同——按需扫描后要刷的是**程序目录内部**那几棵树）。
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -45,6 +41,7 @@ use std::time::{Duration, Instant};
 use hp_core::{HpError, HpResult, ProgramScanScope};
 use hp_repo::RepoDb;
 use hp_scanner::{ScanOptions, ScanOutcome, ScanPhase, ScanProgress};
+use tauri::State;
 
 use crate::AppState;
 use crate::commands::shared::EmitHp;
@@ -79,10 +76,111 @@ pub(crate) fn parse_scope(raw: &str) -> HpResult<ProgramScanScope> {
     }
 }
 
-/// 起一条**按需扫描**任务并**等它跑完**（后台线程，进度与取消照发）。
+/// `program.scopedScan` 的请求体（前端只传**范围**与**目录**，源与仓库由外层给）。
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProgramScopedScanArgs {
+    /// 程序根目录相对源根的路径（`/` 分隔）。
+    pub(crate) dir_relative_path: String,
+    /// 内容范围：`media` / `document` / `all`（**不接受 `none``**）。
+    pub(crate) scope: String,
+}
+
+/// `program.scopedScan`：按需扫描**一个程序目录**的内部（媒体 / 文档 / 全量）。
 ///
-/// Stage 4 的 Tauri 命令直接调这个即可（返回 `taskId` 或直接返回统计都行——
-/// 本层已经把两样都备好了：`task_id` 供事件关联，统计供命令应答）。
+/// **异步长任务**：进度走 `program.scan.progress`，收尾走 `program.scan.completed`
+/// / `program.scan.error`（**恰好一条**，含 panic 收敛）。命令本身**等后台跑完**
+/// 并返回统计（与 `program.candidates` 同一取舍：结果是一次性的小数据，
+/// 让前端多走一趟"收到事件 → 再发一条命令取结果"没有收益）。
+///
+/// **顺带把范围记进 `programs.scan_scope`**：用户点过「扫描媒体」之后，
+/// 之后的整源扫描也按这个范围索引这个程序目录的内部——不然"我明明选了扫描媒体，
+/// 下次整源扫描却还是空的"会变成一个说不清的怪现象。
+#[tauri::command]
+pub(crate) async fn program_scoped_scan(
+    repo_id: String,
+    source_id: String,
+    args: ProgramScopedScanArgs,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> crate::commands::shared::ApiAsync<hp_dto::ProgramScopedScanResult> {
+    let outcome = run_scoped_scan_command(&state, &app, &repo_id, &source_id, args).await;
+    crate::commands::shared::api_async(crate::commands::shared::api_from_hp(outcome))
+}
+
+/// 命令的**真实主体**（`async` 函数，因此可以用 `?` 与 `.await`）。
+///
+/// 拆出来的唯一理由是**类型**：`#[tauri::command]` 的返回类型是
+/// `ApiAsync<T> = Result<ApiResponse<T>, Box<ApiResponse<T>>>`，在它里面直接写
+/// `?` 会把 `HpError` 往 `Box<ApiResponse<T>>` 上转（转不了）。于是主体放在
+/// 一个返回 `HpResult<T>` 的 `async` 函数里，命令层只做"包装"。
+async fn run_scoped_scan_command(
+    state: &AppState,
+    app: &tauri::AppHandle,
+    repo_id: &str,
+    source_id: &str,
+    args: ProgramScopedScanArgs,
+) -> HpResult<hp_dto::ProgramScopedScanResult> {
+    // 起任务之前把仓库绑定校验掉（旧 repoId 不该等到后台线程里才查空，D200）。
+    ensure_repo_binding(state, repo_id)?;
+    let scope = parse_scope(&args.scope)?;
+    let dir_rel = args
+        .dir_relative_path
+        .trim()
+        .trim_matches('/')
+        .replace('\\', "/");
+    if dir_rel.is_empty() {
+        return Err(HpError::InvalidArgument(
+            "按需扫描必须指定一个程序目录（不能是源根）".into(),
+        ));
+    }
+    // **范围先落库**（`programs.scan_scope`）：即使扫描被取消，用户选的范围
+    // 也已经记下来了——"下次整源扫描按这个范围来"是用户的意图，与这一轮
+    // 扫完多少无关。落库失败不算致命（下面的扫描照跑），因此这里只留诊断日志。
+    persist_scan_scope(state, repo_id, source_id, &dir_rel, scope);
+    let (task_id, outcome) =
+        start_program_scoped_scan(state, app, repo_id, source_id.to_string(), dir_rel, scope)
+            .await?;
+    Ok(hp_dto::ProgramScopedScanResult {
+        task_id,
+        indexed: outcome.indexed,
+        changed: outcome.changed,
+        skipped: outcome.skipped,
+        cancelled: outcome.cancelled,
+    })
+}
+
+/// 把用户选定的范围写进 `programs.scan_scope`（**失败不阻断**扫描）。
+///
+/// 落点是 `programs` 表（迁移 `repo/0018`）：那一列不进任何 JOIN，加它零风险
+/// （规划 §10.1 的 JOIN 偏移契约）。
+///
+/// **为什么失败不阻断**：这一列是**用户偏好**，不是数据完整性约束；
+/// 写不进去（例如程序行被并发删了）不该让一次已经能跑的扫描失败。
+fn persist_scan_scope(
+    state: &AppState,
+    repo_id: &str,
+    source_id: &str,
+    dir_rel: &str,
+    scope: ProgramScanScope,
+) {
+    let outcome = crate::commands::shared::with_repo_mut(state, repo_id, |db| {
+        let Some(file) = db.get_file_by_path(source_id, dir_rel)? else {
+            return Ok(());
+        };
+        if !file.media_type.is_program() {
+            return Ok(());
+        }
+        db.set_program_scan_scope(file.id.as_str(), scope)
+    });
+    if let Err(e) = outcome {
+        crate::commands::shared::diag_log(&format!(
+            "[program] 写入内容范围失败 {source_id}/{dir_rel}: {e}"
+        ));
+    }
+}
+
+/// 起一条**按需扫描**任务并**等它跑完**（后台线程，进度与取消照发）。
 ///
 /// `repo_id` 在这里**不是摆设**：它经 [`ensure_repo_binding`] 校验当前打开的仓库
 /// 与前端给的是同一个（旧 repoId 必须**立刻**报 not_found，不能等到后台线程里
@@ -113,6 +211,8 @@ pub(crate) async fn start_program_scoped_scan(
     let body_app = app.clone();
     let body_source = source_id.clone();
     let body_dir = dir_rel.clone();
+    let event_source = source_id.clone();
+    let event_dir = dir_rel.clone();
     // 线程闭包要 `'static`：`state` 是借用，先持有它的一份克隆（`AppState` 内部全是
     // `Arc`，克隆很便宜——与 `start_source_scan` 同一手法）。
     let body_state = state.clone();
@@ -133,11 +233,45 @@ pub(crate) async fn start_program_scoped_scan(
                 &body_state,
             )
         },
-        |_app_handle, _task_id, _result| {
-            // **终止事件由调用方（Stage 4 的命令）发**：`scan.completed` / `scan.error`
-            // 已经由 `source.scan` 占用，本层复用同一族事件名会让前端分不清
-            // 这次是整源扫描还是按需扫描。Stage 4 若要独立事件族，
-            // 在这里补发即可（`result` 三态与 `source.scan` 同款）。
+        move |app_handle, task_id, result| {
+            // **终止事件由本模块发**（Stage 2 留下的就是这一块）：`scan.completed` /
+            // `scan.error` 已经由 `source.scan` 占用，本层复用同一族事件名会让前端
+            // 分不清这次是整源扫描还是按需扫描。因此另起一族
+            // `program.scan.completed` / `program.scan.error`。
+            let task_id = task_id.to_string();
+            match result {
+                Ok(Ok(outcome)) => app_handle.emit_hp(
+                    "program.scan.completed",
+                    hp_dto::ProgramScanCompletedPayload {
+                        task_id,
+                        source_id: event_source.clone(),
+                        dir_relative_path: event_dir.clone(),
+                        scope: scope.as_str().to_string(),
+                        indexed: outcome.indexed,
+                        changed: outcome.changed,
+                        skipped: outcome.skipped,
+                        cancelled: outcome.cancelled,
+                    },
+                ),
+                Ok(Err(e)) => app_handle.emit_hp(
+                    "program.scan.error",
+                    hp_dto::ProgramScanErrorPayload {
+                        task_id,
+                        source_id: event_source.clone(),
+                        dir_relative_path: event_dir.clone(),
+                        error: e.to_string(),
+                    },
+                ),
+                Err(_) => app_handle.emit_hp(
+                    "program.scan.error",
+                    hp_dto::ProgramScanErrorPayload {
+                        task_id,
+                        source_id: event_source.clone(),
+                        dir_relative_path: event_dir.clone(),
+                        error: "按需扫描线程异常终止".into(),
+                    },
+                ),
+            }
         },
     )?;
     let result = handle
@@ -191,15 +325,15 @@ fn run_scoped_scan(
         last_phase = Some(p.phase);
         last_emit = Instant::now();
         app.emit_hp(
-            "scan.progress",
-            hp_dto::ScanProgressPayload {
+            "program.scan.progress",
+            hp_dto::ProgramScanProgressPayload {
                 task_id: task_id.clone(),
                 source_id: source_id.to_string(),
+                dir_relative_path: dir_rel.to_string(),
                 processed: p.processed,
                 total: p.total,
                 phase: phase.to_string(),
                 current: p.current.clone(),
-                pausable: false,
             },
         );
     };

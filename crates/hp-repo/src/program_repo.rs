@@ -444,6 +444,33 @@ impl RepoDb {
         Ok(rows)
     }
 
+    /// 已登记的程序根的 `(相对路径, 程序行 id)`（**源目录树**的"这是程序"标记用）。
+    ///
+    /// 与 [`Self::program_root_prefixes`] 同源、同过滤条件（`missing_status = 0`），
+    /// 区别只在于**多带一列 id**——目录树要据此告诉前端"这个节点是程序"，
+    /// 而「取消登记」那条命令要的**恰恰是程序行的 id**（`program.unregister` 的入参）。
+    ///
+    /// 一次查询取两列（不是两次查询）：目录树里每个节点都要比对这张表，
+    /// 两次查询会让 IO 翻倍。
+    pub fn program_root_entries(&self, source_id: &str) -> HpResult<Vec<(String, String)>> {
+        require_nonempty(source_id, "媒体源 ID")?;
+        let mut stmt = self
+            .conn()
+            .prepare(
+                "SELECT relative_path, id FROM files \
+                 WHERE source_id = ?1 AND media_type = 'program' AND missing_status = 0",
+            )
+            .map_err(|e| store_err("查询程序根", e))?;
+        let rows = stmt
+            .query_map(params![source_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| store_err("读取程序根", e))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| store_err("解析程序根", e))?;
+        Ok(rows)
+    }
+
     // ───────────────────────── program_runs ─────────────────────────
 
     /// 落一条"开始运行"明细；返回 `runId`。
@@ -916,6 +943,25 @@ mod tests {
         // 一起带走——这就是两张新表必须登记在那张清单里的直接收益。
         assert_eq!(db.delete_files(&[file_id]).expect("删代表行"), 1);
         assert!(db.program_root_prefixes("s1").unwrap().is_empty());
+    }
+
+    /// D264：目录树要用的那份清单**多带一列 id**（「取消登记」命令要的正是它），
+    /// 且与 `program_root_prefixes` **同一批行**——两份清单若漂移，
+    /// 界面就会给一个没有 id 的程序节点显示「取消登记」。
+    #[test]
+    fn program_root_entries_carry_the_file_id_alongside_the_path() {
+        let (mut db, file_id, _dir) = db_with_program();
+        let entries = db.program_root_entries("s1").expect("取程序根");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].0, "Games/Alice");
+        assert_eq!(entries[0].1, file_id, "id 必须是程序行的 id");
+        // 与只取路径的那份**逐条一致**（同一处判据、同一批行）。
+        let paths: Vec<String> = db.program_root_prefixes("s1").expect("取程序根");
+        let from_entries: Vec<String> = entries.into_iter().map(|(p, _)| p).collect();
+        assert_eq!(from_entries, paths);
+        // 取消登记后两份都空。
+        db.delete_files(&[file_id]).expect("删代表行");
+        assert!(db.program_root_entries("s1").unwrap().is_empty());
     }
 
     #[test]

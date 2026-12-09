@@ -1,10 +1,20 @@
 /**
  * English.
+ *
+ * ## Why the source tier lives in another file (D264)
+ *
+ * `zh-CN.ts` crossed the 1200-line hard limit (`tools/check-line-count.mjs`) once
+ * D264 added the ten program-tier strings. The `source.*` keys form one
+ * self-contained block, so they moved to `en.source.ts` — **the keys and the
+ * wording are unchanged**, only their location moved.
  */
 
 import type { DictZhCN } from "./zh-CN";
+import { enSource } from "./en.source";
 
 export const en: Record<keyof DictZhCN, string> = {
+  ...enSource,
+
   "app.name": "Hamster Pouch",
 
   "menubar.settings": "Settings",
@@ -184,14 +194,6 @@ export const en: Record<keyof DictZhCN, string> = {
   "repo.delete": "Delete repository",
   "repo.setDefault": "Set as default repository",
   "repo.deleteConfirm": "Delete this repository? Only index and registration are removed; source files are kept.",
-  "source.add": "Add Source",
-  "source.pickFolderTitle": "Choose a source folder",
-  "source.list": "Added Sources",
-  "source.noSource": "No sources",
-  "source.copyAsAlbum": "Create as album (current object only)",
-  "source.createSyncAlbum": "Create as synced album",
-  "source.exclude": "Exclude",
-  "source.unexclude": "Unexclude",
   "album.add": "Add Album",
   "album.list": "Added Albums",
   "album.name": "Album name",
@@ -313,45 +315,6 @@ export const en: Record<keyof DictZhCN, string> = {
   "repo.defaultSet": "Set as default repository",
   "repo.defaultFailed": "Failed to set default repository: {err}",
 
-  "source.treeFailed": "Failed to load source tree: {err}",
-  "source.scanCompleted": "Scan complete: indexed {indexed} / changed {changed} / missing {missing} / removed {removed}",
-  "source.scanError": "Scan error: {err}",
-  "source.mountFailed": "Failed to mount: {err}",
-  "source.unmountFailed": "Failed to unmount: {err}",
-  "source.scanStarted": "Scan started",
-  "source.autoScanStarted": "Source path is invalid; scanning to clean up stale index rows",
-  "source.relocate": "Relocate source path",
-  "source.relocatePickTitle": "Choose the source's new location",
-  "source.relocateConfirmTitle": "Relocate source \"{name}\"?",
-  "source.relocateConfirmBody": "Point this source at a new folder location.",
-  "source.relocateConfirmWarn": "The source directory is no longer there. After relocating, the scan re-attaches files that are still on disk to their original index rows by content, so tags, ratings and album membership are kept.",
-  "source.relocated": "Relocated source \"{name}\" ({count} index rows kept)",
-  "source.relocateFailed": "Relocate failed: {err}",
-  "source.scanStartFailed": "Failed to start scan: {err}",
-  "source.added": "Source added: {name}",
-  "source.alreadyAdded": "Folder already added as a source: {name}",
-  "source.pickFailed": "Failed to pick folder: {err}",
-  "source.renamed": "Source renamed: {name}",
-  "source.renameFailed": "Rename failed: {err}",
-  "source.renameEmpty": "Alias cannot be empty",
-  "source.copiedAsAlbum": "Copied as album: {name}",
-  "source.copyAsAlbumFailed": "Failed to copy as album: {err}",
-  "source.createdAsAlbum": "Created as album: {name}",
-  "source.createAsAlbumFailed": "Failed to create as album: {err}",
-  "source.createdAsSyncAlbum": "Created as synced album: {name}",
-  "source.createSyncAlbumFailed": "Failed to create as synced album: {err}",
-  "source.excludeConfirmTitle": "Exclude subfolder: {name}",
-  "source.excludeConfirmBody": "This folder and all its subfolders will be hidden from the source tree and the media library. They stay indexed (path, type, size, time, marks) but no longer produce thumbnails or other derived files.",
-  "source.excludeConfirmWarn": "Index entries, tags, ratings, color references and album membership are all kept, and you can unexclude at any time. Thumbnails and previews already generated are deleted (the files on disk are untouched) and rebuilt by the next scan after you restore the folder.",
-  "source.excluded": "Excluded: {name}",
-  "source.excludeFailed": "Failed to exclude: {err}",
-  "source.unexcludeTitle": "Unexclude",
-  "source.unexcludeHint": "Tick the subfolders to restore; they return to the source tree and the media library immediately, and thumbnails are rebuilt by the next scan.",
-  "source.unexcludeSelected": "Restore selected",
-  "source.unexcludeAll": "Restore all",
-  "source.unexcludeNothing": "No folder selected",
-  "source.unexcluded": "Restored {count} folder(s)",
-  "source.unexcludeFailed": "Failed to unexclude: {err}",
 
   // Book preview panel (text files: txt / md / epub)
   "book.settings.view": "View",

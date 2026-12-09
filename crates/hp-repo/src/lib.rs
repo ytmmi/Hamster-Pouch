@@ -28,7 +28,9 @@ pub use annotation_repo::NewAnnotation;
 pub use file_repo::{
     FILE_QUERY_MAX_LIMIT, FileQueryCursor, FileQueryFilter, ScanPrepareRow, SourceFileLocation,
 };
-pub use hp_pathrule::{is_excluded_path, retain_visible_paths};
+pub use hp_pathrule::{
+    is_excluded_path, is_under_any_prefix, is_under_prefix, retain_visible_paths,
+};
 pub use ops_repo::OpsHistoryRow;
 pub use program_repo::{NewProgram, ProgramPatch, ProgramRow, ProgramRunRow, ProgramRunSummary};
 pub use purge_repo::{PurgePhase, PurgeResult, SourceDataCounts};

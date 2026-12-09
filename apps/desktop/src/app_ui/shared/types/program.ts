@@ -21,6 +21,11 @@ import type {
   ProgramListResult,
   ProgramRegisterResult,
   ProgramRunStats,
+  ProgramScopedScanArgs,
+  ProgramScopedScanResult,
+  ProgramScanCompletedPayload,
+  ProgramScanErrorPayload,
+  ProgramScanProgressPayload,
   ProgramUnregisterResult,
 } from "@hamster-pouch/shared-types";
 
@@ -36,6 +41,11 @@ export type {
   ProgramListResult,
   ProgramRegisterResult,
   ProgramRunStats,
+  ProgramScopedScanArgs,
+  ProgramScopedScanResult,
+  ProgramScanCompletedPayload,
+  ProgramScanErrorPayload,
+  ProgramScanProgressPayload,
   ProgramUnregisterResult,
 };
 

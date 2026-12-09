@@ -400,6 +400,16 @@ apps/desktop/src/app_ui/
                       #   层级判定（`containsMedia` / `isDescendantOf`）、落点分派（`edgeFromEvent`：
                       #   上/下 1/3 = 插入边、中间 = 成为子相册，D132）。零 JSX——AlbumPanel 只负责
                       #   渲染与事件绑定（1096 → 948 行）
+    sourceMenu.ts     # 源面板右键菜单**分档**的纯逻辑（D264）：`sourceMenuKind`（源根 / 普通目录 /
+                      #   程序目录三档，判据只有后端给的 `is_program` 一条）+ `programMenuItems`
+                      #   （各档给哪些菜单项）+ `SCAN_SCOPE_BY_MENU_KEY`（三条按需扫描 → 内容范围）。
+                      #   **零依赖**（不 import React / Tauri）——门禁 `tools/panels/source-menu.mjs`
+                      #   按**行为**直接驱动它（Node 的 TS 剥离加载器处理不了 JSX，因此判据必须
+                      #   住在 `.ts` 里）
+    sourceMenuItems.tsx # 源面板右键菜单**程序那一组**的渲染（D264）：`ProgramMenuItems`。形状由
+                      #   `sourceMenu.ts` 给出，动作由调用方（`SourcePanel.tsx`）经
+                      #   `ProgramMenuActions` 交进来——那里已经有 `api` / `status` / `askConfirm`
+                      #   的接线，重复一份只会让两条路径漂移
     shared/           # 面板间共用的展示件（D210/D211）：icons.tsx —— `ChevronIcon` / `FolderIcon` /
                       #   `VolumeIcon`（三态喇叭，`size` 与 `muteMark` 由调用方定），原先相册树、
                       #   媒体源树（SourcePanel）与打标菜单各复制一份同样的 SVG，两个播放面板也各有一套喇叭；
@@ -856,6 +866,12 @@ apps/desktop/src/app_ui/
                             #   查不到即占位符——**永不回落 repoId**，内部主键不是显示值）
   dialogs/            # 独立窗口对话框
   i18n/               # 多语言（zh-CN / zh-TW / en；键集一致，支持 {name} 插值）
+                      #   **D264 起源域拆成三份**（`zh-CN.source.ts` / `zh-TW.source.ts` /
+                      #   `en.source.ts`）：`zh-CN.ts` 在程序档的十条文案之后越过了 1200 行的
+                      #   硬门禁，而源域的 60 个键**本来就自成一块**。键集一致性**仍由 TS 类型
+                      #   强制**——`zh-CN.source.ts` 是 `as const` + `typeof`（键集的**真相**），
+                      #   另两语是 `Record<keyof DictZhCNSource, string>`（少一个键 / 多一个键都
+                      #   会报错）。搬的是**位置**，不是**内容**：键名与文案一字未改
 
 apps/desktop/src/test_ui/
   TestUiApp.tsx       # 功能测试 UI 入口
@@ -1086,6 +1102,12 @@ HamsterPouch/
                               #     转换、一个是光栅化器），合并只会让 hp-book 平白背上 hayro 那棵依赖树
     hp-dto/                   # 跨层 DTO（前端 shared-types 由这些类型生成；`src/lib.rs` 按域分组、
                               #   `src/bin/generate.rs` 负责导出）。桥接层必须直接用这里的类型
+                              #   **D264 起程序域单独成文件**（`src/program.rs`）：`lib.rs` 在按需扫描的
+                              #   五个类型之后越过了 1200 行的硬门禁，而程序域**自成一块**
+                              #   （候选 / 登记 / 档案 / 启动 / 按需扫描）。搬的是**位置**，不是
+                              #   **内容**——类型与字段一字未改，生成的 TS 也逐字相同
+                              #   （`generate.rs` 的导出清单按 `hp_dto::X` 的路径引用，与它们住在
+                              #   哪个文件无关）
     # hp-core/examples/check-blueprint.rs：蓝图体检小工具（stdin 读 JSON，打印解析/硬错误/软告警），
     #   不属于产品运行路径；`check-line-count` 只扫 `src`，因此它不受 1200 行门禁约束。
     # hp-book/examples/book_open_bench.rs：**打开图书的耗时基准**（2026-10-19 / D116-R4）。

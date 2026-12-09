@@ -51,6 +51,20 @@ pub(crate) struct SourceTreeNode {
     local_path: Option<String>,
     source_id: Option<String>,
     file_count: i64,
+    /// **这个目录是不是已登记的程序根**（D264）。
+    ///
+    /// 源面板的右键菜单因此才能**分档**：程序目录给「扫描媒体 / 扫描文档 / 扫描全量 /
+    /// 取消登记」，普通目录给「登记为程序 / 排除 …」。判据只有一条——
+    /// **该路径是不是某个已登记程序根**（`files.media_type = 'program'`），
+    /// 前缀语义与扫描器的剪枝判据逐字一致（`a/b` 命中 `a/b` 自身与 `a/b/...`）。
+    ///
+    /// **源根恒为 `false`**：源根是源本身，不是某个程序（程序的根一定在源内）。
+    is_program: bool,
+    /// 该程序行的 `files.id`（**只有程序目录有**）。
+    ///
+    /// 「取消登记」这条命令要的**恰恰是程序行的 id**（`program.unregister` 的入参），
+    /// 因此后端在这里一并给出——前端因此**不必**再发一条命令去查 id。
+    program_file_id: Option<String>,
     children: Vec<SourceTreeNode>,
 }
 
@@ -461,6 +475,10 @@ pub(crate) fn source_tree(
                 .clone()
                 .filter(|a| !a.trim().is_empty())
                 .unwrap_or_else(|| last_path_segment(&source.local_path));
+            // **已登记程序根**（D264）：源面板的右键菜单据此分档
+            // （程序目录给「扫描媒体 / 扫描文档 / 扫描全量 / 取消登记」，
+            // 普通目录给「登记为程序」）。
+            let program_roots = db.program_root_entries(source.id.as_str())?;
             out.push(SourceTreeNode {
                 key: format!("src:{source_id}"),
                 name,
@@ -468,7 +486,10 @@ pub(crate) fn source_tree(
                 local_path: Some(source.local_path.clone()),
                 source_id: Some(source_id.clone()),
                 file_count: tree.file_count,
-                children: tree_nodes_to_items(tree.children, &source_id),
+                // 源根本身**不是**程序（程序的根一定在源内一层）。
+                is_program: false,
+                program_file_id: None,
+                children: tree_nodes_to_items(tree.children, &source_id, &program_roots),
             });
         }
         Ok(out)
@@ -588,19 +609,51 @@ fn exclusion_to_item(row: hp_repo::SourceExclusion) -> SourceExclusionItem {
 }
 
 /// 将 hp-store 目录树节点转换为可序列化的 `SourceTreeNode`。
-fn tree_nodes_to_items(nodes: Vec<hp_repo::TreeNode>, source_id: &str) -> Vec<SourceTreeNode> {
+///
+/// `program_roots` 是该源下**已登记程序根**的 `(相对路径, 程序行 id)`（D264）：
+/// 命中它的目录打上 `is_program = true`（并带上 id，供「取消登记」用），
+/// 前端据此给**不同的右键菜单**。
+///
+/// **前缀语义**（`hp_repo::is_under_any_prefix`）：程序根 `a/b` 命中 `a/b` 自身
+/// 与 `a/b/...` 全部后代——与扫描器的剪枝判据逐字一致（同一份程序根清单）。
+///
+/// **id 落在"程序根本身"这一支的每个节点上**：后代目录虽然**不是**程序行
+/// （`program.unregister` 只接受程序行的 id），但它们**属于**这个程序——
+/// 菜单上的「取消登记」要能取消**拥有**这个目录的那个程序，因此后代节点
+/// 也带上**同一个**程序行 id（前端据此不必再查库）。
+fn tree_nodes_to_items(
+    nodes: Vec<hp_repo::TreeNode>,
+    source_id: &str,
+    program_roots: &[(String, String)],
+) -> Vec<SourceTreeNode> {
+    let program_paths: Vec<String> = program_roots.iter().map(|(p, _)| p.clone()).collect();
     nodes
         .into_iter()
         .map(|node| {
             let relative_path = node.relative_path;
+            // **最具体**的那个程序根（`a/b/c` 比 `a/b` 更具体）——与扫描器
+            // "取最长的命中前缀"同款口径（规划 §13 的程序根边界判定）。
+            //
+            // 判据用 `is_under_prefix`（**单前缀**版）而不是
+            // `is_under_any_prefix`（多前缀版）：后者只接受 `&[String]`，
+            // 单个前缀要先造一个 `Vec`（一次 clone）才喂得进去——
+            // 那是**为了凑 API 而 clone**，clippy 会报 `cloned_ref_to_slice_refs`。
+            // 两条判据逐字一致（`hp-pathrule` 的单测钉住）。
+            let program_file_id = program_roots
+                .iter()
+                .filter(|(p, _)| hp_repo::is_under_prefix(&relative_path, p))
+                .max_by_key(|(p, _)| p.len())
+                .map(|(_, id)| id.clone());
             SourceTreeNode {
                 key: format!("dir:{source_id}/{relative_path}"),
                 name: node.name,
-                relative_path: Some(relative_path),
+                relative_path: Some(relative_path.clone()),
                 local_path: None,
                 source_id: None,
                 file_count: node.file_count,
-                children: tree_nodes_to_items(node.children, source_id),
+                is_program: hp_repo::is_under_any_prefix(&relative_path, &program_paths),
+                program_file_id,
+                children: tree_nodes_to_items(node.children, source_id, program_roots),
             }
         })
         .collect()
@@ -893,3 +946,119 @@ pub(crate) use hp_dto::SourceRelocateResult;
 use hp_dto::SourceUnmountCompletedPayload as UnmountCompletedEvent;
 use hp_dto::SourceUnmountErrorPayload as UnmountErrorEvent;
 use hp_dto::SourceUnmountProgressPayload as UnmountProgressEvent;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// D264：目录树的「这是程序目录」标记必须**只**打在已登记的程序根那一支。
+    ///
+    /// 判据是**前缀比对**（`a/b` 命中 `a/b` 自身与 `a/b/...`），与扫描器的剪枝判据
+    /// 逐字一致——两处若漂移，界面会给一个"其实没登记"的目录显示程序菜单。
+    #[test]
+    fn program_flag_marks_only_the_registered_subtree() {
+        let program_roots = vec![
+            ("SLG/多娜多娜".to_string(), "f-program".to_string()),
+            ("RPG/别的游戏".to_string(), "f-other".to_string()),
+        ];
+        let nodes = vec![hp_repo::TreeNode {
+            name: "SLG".into(),
+            relative_path: "SLG".into(),
+            file_count: 3,
+            children: vec![
+                hp_repo::TreeNode {
+                    name: "多娜多娜".into(),
+                    relative_path: "SLG/多娜多娜".into(),
+                    file_count: 2,
+                    children: vec![hp_repo::TreeNode {
+                        name: "ver1.1".into(),
+                        relative_path: "SLG/多娜多娜/ver1.1".into(),
+                        file_count: 1,
+                        children: vec![],
+                    }],
+                },
+                // 同前缀但**不同**层级：`a/bc` 不是 `a/b` 的后代。
+                hp_repo::TreeNode {
+                    name: "多娜多娜ver1.1".into(),
+                    relative_path: "SLG/多娜多娜ver1.1".into(),
+                    file_count: 1,
+                    children: vec![],
+                },
+            ],
+        }];
+        let items = tree_nodes_to_items(nodes, "s1", &program_roots);
+
+        let slg = &items[0];
+        assert!(!slg.is_program, "程序根的**上级**不是程序");
+        assert!(slg.program_file_id.is_none());
+
+        let program_root = &slg.children[0];
+        assert!(program_root.is_program, "程序根本身是程序");
+        assert_eq!(
+            program_root.program_file_id.as_deref(),
+            Some("f-program"),
+            "程序根本身要带上程序行 id（「取消登记」命令要它）"
+        );
+
+        let inner = &program_root.children[0];
+        assert!(inner.is_program, "程序根的后代也在这一支里");
+        assert_eq!(
+            inner.program_file_id.as_deref(),
+            Some("f-program"),
+            "后代带上**拥有**它的那个程序行 id（「取消登记」要取消的是那个程序）"
+        );
+
+        let sibling = &slg.children[1];
+        assert!(
+            !sibling.is_program,
+            "同前缀不同层级（`SLG/多娜多娜ver1.1`）不是程序根的后代"
+        );
+        assert!(sibling.program_file_id.is_none());
+    }
+
+    /// D264：**嵌套登记**时取**最具体**的那个程序根。
+    ///
+    /// 外层 `a` 与内层 `a/b` 同时登记时，`a/b` 那一支属于**内层**程序——
+    /// 「取消登记」要取消的是**内层**那个（外层还留着）。
+    #[test]
+    fn nested_program_roots_pick_the_most_specific_one() {
+        let program_roots = vec![
+            ("Games".to_string(), "f-outer".to_string()),
+            ("Games/Alice".to_string(), "f-inner".to_string()),
+        ];
+        let nodes = vec![hp_repo::TreeNode {
+            name: "Games".into(),
+            relative_path: "Games".into(),
+            file_count: 2,
+            children: vec![hp_repo::TreeNode {
+                name: "Alice".into(),
+                relative_path: "Games/Alice".into(),
+                file_count: 1,
+                children: vec![],
+            }],
+        }];
+        let items = tree_nodes_to_items(nodes, "s1", &program_roots);
+        assert_eq!(items[0].program_file_id.as_deref(), Some("f-outer"));
+        assert_eq!(
+            items[0].children[0].program_file_id.as_deref(),
+            Some("f-inner"),
+            "内层程序那一支属于**内层**程序"
+        );
+    }
+
+    /// D264：**没有登记任何程序**时，整棵树都不带程序标记。
+    ///
+    /// 这条守住"菜单分档不会被空清单误触发"——普通目录仍是普通目录。
+    #[test]
+    fn no_program_roots_means_no_program_flag() {
+        let nodes = vec![hp_repo::TreeNode {
+            name: "SLG".into(),
+            relative_path: "SLG".into(),
+            file_count: 1,
+            children: vec![],
+        }];
+        let items = tree_nodes_to_items(nodes, "s1", &[]);
+        assert!(!items[0].is_program);
+        assert!(items[0].program_file_id.is_none());
+    }
+}

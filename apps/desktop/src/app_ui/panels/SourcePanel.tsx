@@ -18,6 +18,8 @@ import { usePanelMarks } from "../core/panelMarksStore";
 import { useClickScan, useSourceHealth } from "../core/useSourceHealth";
 import { needsRelocateHint } from "../core/sourceHealthStore";
 import { MarkMenuTree } from "./markMenu";
+import { sourceMenuKind } from "./sourceMenu";
+import { ProgramMenuItems } from "./sourceMenuItems";
 import { marksOf } from "../shared/panelMarks";
 import type { SourceExclusionItem, SourceTreeNode } from "../shared/types";
 import { ChevronIcon, FolderIcon } from "./shared/icons";
@@ -73,6 +75,19 @@ interface ContextMenuState {
   relativePath: string | null;
   /** 右键目标显示名（用于「复制为相册」的相册名）。 */
   name: string;
+  /**
+   * 这个目标**是不是已登记的程序目录**（D264）。
+   *
+   * 后端在 `source.tree` 里给的标记（判据与扫描器的剪枝判据一致）——
+   * 前端**不自己猜**，否则界面会跟库的登记状态分叉。
+   */
+  isProgram: boolean;
+  /**
+   * 该程序行的 `files.id`（**只有程序根本身有**；后端在树里一并给出）。
+   *
+   * 「取消登记」命令要的**恰恰是程序行的 id**，因此前端不必再发一条命令去查。
+   */
+  programFileId: string | null;
 }
 
 /** 递归移除指定 source_id 的节点（卸载后本地即时更新）。 */
@@ -154,6 +169,20 @@ export function SourcePanel(): JSX.Element {
     relativePath === null ? `src:${sourceId}` : `dir:${sourceId}/${relativePath}`;
 
   /**
+   * 右键目标的**档位**（D264）：源根 / 普通目录 / 程序目录。
+   *
+   * 分档判据只有一条：**这个节点是不是已登记的程序目录**（后端给的 `is_program`）。
+   * 判据本身在 `panels/sourceMenu.ts`（纯函数，可被门禁按行为断言）。
+   */
+  const menuKind =
+    menu === null
+      ? "sourceRoot"
+      : sourceMenuKind({
+          relativePath: menu.relativePath,
+          isProgram: menu.isProgram,
+        });
+
+  /**
    * 点任意处关闭右键菜单：交给 `menu/useDismissableLayer`（**唯一实现**）。
    *
    * 按下即收、在别处按下右键同样收、拖拽/滚轮手势不误收——与相册面板同一份判据，
@@ -215,6 +244,9 @@ export function SourcePanel(): JSX.Element {
                 relative_path: null,
                 source_id: s.id,
                 file_count: 0,
+                // 源根恒不是程序目录（D264）。
+                is_program: false,
+                program_file_id: null,
                 children: [],
               },
             ],
@@ -457,6 +489,118 @@ export function SourcePanel(): JSX.Element {
   };
 
   /**
+   * **登记为程序**（D264 / 规划 §9.2 的快捷入口）。
+   *
+   * 主入口仍是程序预览面板的「添加程序」抽屉；这里是"我就在这个目录树上，
+   * 指着这个文件夹"的快捷方式——**不带主 exe**（用户可以在程序档案里补）。
+   *
+   * 登记后要**重新取目录树**：新节点变成程序目录，右键菜单随之换一套。
+   */
+  const registerProgram = async (sourceId: string, relativePath: string, name: string) => {
+    if (!app.repoId) return;
+    try {
+      await api.programRegister({
+        repoId: app.repoId,
+        sourceId,
+        dirRelativePath: relativePath,
+      });
+      app.status(t("source.registeredAsProgram", { name }), "ok");
+      await load();
+      app.refresh();
+    } catch (e) {
+      app.status(t("source.registerProgramFailed", { err: errorTextOf(app.t, e) }), "error");
+    }
+  };
+
+  /**
+   * **取消登记**（D264）：删掉索引行，**不碰磁盘**。
+   *
+   * 与程序预览面板那一条**同一个命令**（`program.unregister`），但入口不同：
+   * 这里是"我在源树上指着它"——因此要程序行的 id。
+   * 后端在 `source.tree` 里已经把 id 给了（`program_file_id`），前端不必再查。
+   */
+  const unregisterProgram = async (fileId: string, name: string) => {
+    if (!app.repoId) return;
+    const confirmed = await app.askConfirm({
+      title: t("source.unregisterProgram"),
+      message: t("program.unregister.confirm"),
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await api.programUnregister(app.repoId, fileId);
+      app.status(t("source.unregisteredProgram", { name }), "info");
+      await load();
+      app.refresh();
+    } catch (e) {
+      app.status(t("source.unregisterProgramFailed", { err: errorTextOf(app.t, e) }), "error");
+    }
+  };
+
+  /**
+   * **按需扫描程序目录内部**（D264 /「扫描媒体」「扫描文档」「扫描全量」）。
+   *
+   * **长任务**：进度走 `program.scan.progress`，收尾走 `program.scan.completed`
+   * / `program.scan.error`（`core/taskStore.ts` 统一订阅，浮窗与取消同源扫描同款）。
+   *
+   * 命令**等后台跑完**并返回统计，因此这里拿到结果时扫描已经结束——
+   * 但**浮窗的收尾由事件负责**（命令失败时事件也会发，两条通路说同一件事）。
+   */
+  const scanProgram = async (
+    sourceId: string,
+    relativePath: string,
+    name: string,
+    scope: "media" | "document" | "all",
+  ) => {
+    if (!app.repoId) return;
+    if (getTask()) {
+      app.status(t("task.busy"), "info");
+      return;
+    }
+    // **立刻挂浮窗**（后端第一帧进度到达前也要有反馈）。
+    //
+    // `taskId` 此刻还不知道（命令**等**后台跑完才返回）；浮窗按 `taskId` 空值禁用
+    // 控制按钮，第一帧进度事件（带 taskId）到达后即可按任务取消——与整源扫描同款。
+    setTask({
+      titleKey: "source.programScan.title",
+      taskId: "",
+      sourceId,
+      subtitle: name,
+      messageKey: "scan.walking",
+      messageParams: { count: 0 },
+      processed: 0,
+      total: 0,
+      current: null,
+      cancellable: true,
+      // 按需扫描**没有暂停点**（只扫一棵子树，没有"停在两个文件之间"的边界）。
+      pausable: false,
+      updatedAt: Date.now(),
+    });
+    try {
+      const result = await api.programScopedScan(app.repoId, sourceId, {
+        dirRelativePath: relativePath,
+        scope,
+      });
+      if (result.cancelled) {
+        app.status(t("scan.cancelled"), "info");
+      } else {
+        app.status(
+          t("source.programScanCompleted", {
+            indexed: result.indexed,
+            changed: result.changed,
+          }),
+          "ok",
+        );
+      }
+      // 程序内部现在有索引行了：目录树与各面板都要重新取数。
+      await load();
+      app.refresh();
+    } catch (e) {
+      app.status(t("source.programScanFailed", { err: errorTextOf(app.t, e) }), "error");
+    }
+  };
+
+  /**
    * 发起扫描。进度与完成事件由应用层集中订阅并渲染居中浮窗
    * （见 `core/TaskOverlay.tsx`），面板只负责发起与提示。
    */
@@ -633,6 +777,9 @@ export function SourcePanel(): JSX.Element {
                   sourceId: node.source_id!,
                   relativePath: null,
                   name: node.name,
+                  // 源根恒不是程序目录（程序的根一定在源内一层）。
+                  isProgram: false,
+                  programFileId: null,
                 });
               } else {
                 // 子文件夹节点：右键也打开同一菜单，sourceId 取所属源
@@ -644,6 +791,9 @@ export function SourcePanel(): JSX.Element {
                   sourceId: ownerSourceId,
                   relativePath: node.relative_path,
                   name: node.name,
+                  // **后端给的"这是程序目录"标记**（D264）：菜单据此分档。
+                  isProgram: node.is_program,
+                  programFileId: node.program_file_id,
                 });
               }
             }}
@@ -864,23 +1014,69 @@ export function SourcePanel(): JSX.Element {
               ) : (
                 <>
                   <div className="menu-sep" />
-                  {/* 子文件夹的「排除」＝软化版的卸载：隐藏而不删数据，随时可还原（D149） */}
-                  <button
-                    className="menu-item"
-                    onClick={() => {
-                      const relativePath = menu.relativePath;
-                      // 菜单只在子文件夹上渲染这一项；TS 在回调里丢掉了收窄，这里补一次判定
-                      if (relativePath === null) {
+                  {/* 程序档（D264）：程序目录给「扫描媒体 / 扫描文档 / 扫描全量 /
+                      取消登记」，普通目录给「登记为程序」。
+                      **「排除」只在普通目录上出现**——把程序目录藏起来会让
+                      「取消登记」再也点不到（那个入口就在这个菜单里）。 */}
+                  <ProgramMenuItems
+                    kind={menuKind}
+                    t={t}
+                    actions={{
+                      onRegister: () => {
+                        const relativePath = menu.relativePath;
+                        if (relativePath === null) {
+                          setMenu(null);
+                          return;
+                        }
+                        const name = menu.name;
                         setMenu(null);
-                        return;
-                      }
-                      const name = menu.name;
-                      setMenu(null);
-                      void excludeDir(menu.sourceId, relativePath, name);
+                        void registerProgram(menu.sourceId, relativePath, name);
+                      },
+                      onUnregister: () => {
+                        const fileId = menu.programFileId;
+                        if (fileId === null) {
+                          setMenu(null);
+                          return;
+                        }
+                        const name = menu.name;
+                        setMenu(null);
+                        void unregisterProgram(fileId, name);
+                      },
+                      onScan: (scope) => {
+                        const relativePath = menu.relativePath;
+                        if (relativePath === null) {
+                          setMenu(null);
+                          return;
+                        }
+                        const name = menu.name;
+                        setMenu(null);
+                        void scanProgram(menu.sourceId, relativePath, name, scope);
+                      },
+                      // 长任务在跑时置灰（与「扫描 / 全量扫描」同款口径）。
+                      disabled: task !== null,
                     }}
-                  >
-                    {t("source.exclude")}
-                  </button>
+                  />
+                  {!menu.isProgram && (
+                    <>
+                      {/* 子文件夹的「排除」＝软化版的卸载：隐藏而不删数据，随时可还原（D149） */}
+                      <button
+                        className="menu-item"
+                        onClick={() => {
+                          const relativePath = menu.relativePath;
+                          // 菜单只在子文件夹上渲染这一项；TS 在回调里丢掉了收窄，这里补一次判定
+                          if (relativePath === null) {
+                            setMenu(null);
+                            return;
+                          }
+                          const name = menu.name;
+                          setMenu(null);
+                          void excludeDir(menu.sourceId, relativePath, name);
+                        }}
+                      >
+                        {t("source.exclude")}
+                      </button>
+                    </>
+                  )}
                 </>
               )}
             </ContextMenu>

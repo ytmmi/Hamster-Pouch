@@ -224,7 +224,16 @@ const bridgeAllSrc = bridgeFiles.map((f) => f.src).join("\n");
 // **2026-11-11**：事件载荷的权威定义搬进了 `hp-dto`（第 37 轮裁决 5），桥接层只剩
 // `use hp_dto::XPayload as XEvent` 别名。因此这里两处都要看：先在桥接层找同名结构体，
 // 找不到就顺着别名跳到 `hp-dto` 的定义再断言 camelCase。判据本身不变，只是多认一种写法。
-const hpDtoLibSrc = readFileSync(join(ROOT, "crates/hp-dto/src/lib.rs"), "utf8");
+//
+// **D264**：`hp-dto` 的程序域 DTO 搬进了 `crates/hp-dto/src/program.rs`（`lib.rs`
+// 越过了 1200 行的硬门禁）。因此这里读的是**整个 crate 的源码**（`lib.rs` +
+// 各子模块），而不是只有 `lib.rs`——只读 `lib.rs` 会让"程序域的 DTO 找不到"，
+// 于是这条断言**假红**（门禁逼着人把代码搬回去，正是它最该避免的形态）。
+const hpDtoSources = readdirSync(join(ROOT, "crates/hp-dto/src"), { withFileTypes: true })
+  .filter((e) => e.isFile() && e.name.endsWith(".rs"))
+  .map((e) => readFileSync(join(ROOT, "crates/hp-dto/src", e.name), "utf8"))
+  .join("\n");
+const hpDtoLibSrc = hpDtoSources;
 const missingEventAttr = [];
 for (const { file, src } of bridgeFiles) {
   const emitRe = /\.emit_hp\(\s*"([a-z][a-z0-9.]*)",\s*(?:hp_dto::)?([A-Z][A-Za-z0-9_]*)\s*\{/g;

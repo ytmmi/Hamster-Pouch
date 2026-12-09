@@ -74,3 +74,8 @@ export type { ProgramExitedPayload } from "./ProgramExitedPayload";
 export type { ProgramCandidatesProgressPayload } from "./ProgramCandidatesProgressPayload";
 export type { ProgramCandidatesCompletedPayload } from "./ProgramCandidatesCompletedPayload";
 export type { ProgramCandidatesErrorPayload } from "./ProgramCandidatesErrorPayload";
+export type { ProgramScopedScanArgs } from "./ProgramScopedScanArgs";
+export type { ProgramScopedScanResult } from "./ProgramScopedScanResult";
+export type { ProgramScanProgressPayload } from "./ProgramScanProgressPayload";
+export type { ProgramScanCompletedPayload } from "./ProgramScanCompletedPayload";
+export type { ProgramScanErrorPayload } from "./ProgramScanErrorPayload";
