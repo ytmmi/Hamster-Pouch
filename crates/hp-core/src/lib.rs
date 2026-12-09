@@ -54,6 +54,7 @@ mod plugin_validate;
 pub mod program_probe;
 pub mod rating;
 pub mod repo;
+pub mod scan_scope;
 pub mod setting_registry;
 pub mod setting_types;
 pub mod source;
@@ -130,11 +131,12 @@ pub use plugin_contribution::{
 };
 pub use program_probe::{
     DirIndex, DirListing, EXE_BLACKLIST, ExeCandidate, FileEntry, ProgramRoot, ProgramRootKind,
-    is_blacklisted_exe, is_relevant_file, is_within_scope, join_relative, looks_like_launcher,
-    parent_of, path_tail,
+    is_blacklisted_exe, is_relevant_file, is_within_scope, join_relative,
+    listing_is_program_candidate, looks_like_launcher, parent_of, path_tail,
 };
 pub use rating::{RATING_MAX, RATING_MIN, Rating, validate_rating};
 pub use repo::RepoId;
+pub use scan_scope::{ProgramScanScope, ScanStrategy};
 pub use setting_registry::{
     PANEL_SETTING_DECLS, SETTING_INPUT_KINDS, SYSTEM_SETTING_DECLS, SettingDeclFact,
     registry_decl_for_storage_key, scoped_storage_key, validate_setting_value,

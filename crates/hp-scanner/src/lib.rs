@@ -5,9 +5,12 @@ mod derivatives;
 mod media_type;
 mod scan_compute;
 mod scan_pool;
+mod scan_strategy;
+mod scan_subtree;
 mod scan_task;
 mod scanner;
 pub mod source_path;
+mod walk_data;
 mod watcher;
 
 pub use data_check::{
@@ -20,6 +23,7 @@ pub use scan_compute::{
     ImageDerivations, ImageProbe, analyze_image, image_pixel_cost, probe_image,
 };
 pub use scan_pool::{PIXEL_BUDGET_MP, map_bounded, pixel_cost, worker_count};
+pub use scan_strategy::{CANDIDATE_MAX_DEPTH, StrategyResolver};
 pub use scan_task::DERIVATION_VERSION;
 pub use scanner::{ScanOptions, ScanOutcome, ScanPhase, ScanProgress, Scanner, file_stat};
 pub use source_path::{SourceRootState, classify_source_root};

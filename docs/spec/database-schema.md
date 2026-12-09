@@ -303,6 +303,53 @@ CREATE INDEX idx_program_runs_file ON program_runs(file_id, started_at);
   `is_excluded_path(dir_rel, program_root_prefixes(source_id))` 判，命中即
   `skip_current_dir()`。判据**只能是"已登记的程序根"**——"扫到 exe 就剪枝"会在实测样本上
   把用户登记的那层与它的父目录一起剪掉（规划 §10.3）。
+- **扫描器的三档策略（D263）**：`hp-scanner` 对每个目录按档位处理——
+  `full`（普通目录：递归 + 哈希 + 解码 + 缩略图）、
+  `program_shallow`（**已登记**且范围为 `none` 的程序根：只登记根、不递归）、
+  `program_candidate`（**像程序但未登记**的目录：不递归、内部一行都不建）。
+  第三档判的是"引擎指纹 / 非黑名单 exe"（与 `program.candidates` **同一套纯判据**，
+  见 `hp-core::program_probe`），且只探**有限深度**（3 层，与 `program.candidates` 同值）——
+  候选目录**一行都不建**（连代表行也不建，身份仍归 `program.register`），
+  但候选**依然对用户可见**（候选面板读的是文件系统，不是索引）。
+  ⇒ 未登记的游戏目录**从头就没有内部行**，用户后来登记它时**不需要重扫**。
+- **按需扫描程序内部**（D263）：`Scanner::scan_program_subtree` 扫**一棵子树**，
+  按 `programs.scan_scope` 过滤媒体类型。它**完全不做缺失检测、不删任何行**
+  （这一轮**没有遍历整个源**，"没遍历到"≠"磁盘上没了"，照搬整源扫描的缺失检测
+  会删掉源里其它目录的成千上万行）。
+
+### 4.2.5 程序目录的内容范围 `programs.scan_scope`（迁移 repo/0018，D263）
+
+```sql
+-- 仓库库迁移 repo/0018（D263，库版本 17 → 18）：程序目录的**内容范围**。
+ALTER TABLE programs ADD COLUMN scan_scope TEXT NOT NULL DEFAULT 'none';
+```
+
+口径（2026-12-10 / 第 144 轮，D263；规划见 `docs/roadmap/program-panels-plan.md` §10.3）：
+
+- **它回答的问题是**："这个已登记的程序，它的**内部**要不要进索引？进哪些？"
+  扫描器据此决定该目录走哪一档（`full` / `program_shallow` / `program_candidate`）。
+- **取值只有四档**（单值，不是多值集合——`media` 与 `document` 互斥，`all` 是二者之和，
+  用户界面上没有「媒体 + 文档」这个独立入口）：
+
+  | 值 | 含义 | 覆盖的媒体类型 |
+  | --- | --- | --- |
+  | `none`（**默认**） | 不索引内部 | — |
+  | `media` | 「扫描媒体」 | 图像 / 视频 / 音频 |
+  | `document` | 「扫描文档」 | 文本类 / PDF |
+  | `all` | 「扫描全量」 | 全部已知媒体类型 |
+
+- **默认是 `none`**：新登记的程序**默认不索引内部**——这正是扫描器分三档之后
+  性能收益的来源（未登记的游戏目录**从头就没有内部行**，登记它时只是换档，
+  **不需要重扫**）。
+- **未知取值回落成 `none`**：这一列是**用户偏好**，不是数据完整性约束——
+  旧版本读新库、或用户手改过库时，多索引的代价远大于少索引。
+- **为什么落在 `programs` 而不是 `files`**：`files` 表**不能加列**
+  （`file_repo::FILE_COLUMNS` 的 20 列被相册分页的追加列下标依赖，规划 §10.1 的
+  JOIN 偏移契约），而"程序要索引哪些内容"是**程序自己的属性**；
+  `programs` 不进任何 JOIN，加列零风险。
+- **行删除口径（这一条最容易踩）**：被内容范围**过滤掉**的文件**既不建新行，也不删旧行**。
+  删旧行是"整棵子树不再索引"（`program_shallow` 档）才做的事。
+  ⇒ 用户先「扫描全量」再「扫描媒体」，文档的行**必须留着**。
 
 ### 4.3 文件索引 `files`
 
@@ -793,7 +840,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_blueprints_default
 ## 5. 迁移策略
 
 - 三库**共用同一个版本追踪机制**：`PRAGMA user_version`。执行器在 `crates/hp-db/src/migrate.rs`（读版本 → 每版一事务执行 → 同事务写回 `user_version`），对外只经 `hp_db::Db::apply_migrations` 调用：`crates/hp-repo/src/repo_db.rs`、`crates/hp-global/src/global_db.rs`、`crates/hp-dict/src/dict_db.rs`、`crates/hp-dict/src/tag_lib_db.rs` 各调一次（D185 起开库流程下沉到 `hp-db`，迁移清单仍留在各句柄里）。
-  - **当前仓库库版本 = 17**（`0017` 为 `programs` / `program_runs` 程序实体扩展表与运行明细（D262，2026-12-08）；`0016` 为 `files.index_only` 被排除子树的「仅索引」标记（D164）；`0015` 为 `files.width` / `files.height` 图片显示宽高（可空、可回填，缺陷 0043）；`0014` 为 `source_exclusion` 媒体源子目录排除表（软排除，与卸载同形但可还原，D149）；`0013` 为 `albums.sort_order` 同级排序位 + `idx_albums_repo_order`（拖拽排序，D132）；`0012` 为相册同步镜像身份列 + `album_sync_exclusion`（同步相册镜像树、只增不删、位置与源一致，D129）；`0011` 为 `reader_annotations` 阅读批注表（书签 / 笔记 / 高亮，D113）；`0010` 为 `file_marks` 一对多标记表 + 存量搬迁；`0009` 为 `file_covers` 表；`0008` 为 `files.subtype` 列（**已废弃**）；`0007` 为 `album_member(file_id)` 索引；读 `repo_db.rs`）。
+  - **当前仓库库版本 = 18**（`0018` 为 `programs.scan_scope` 程序目录的内容范围（D263，2026-12-10）；`0017` 为 `programs` / `program_runs` 程序实体扩展表与运行明细（D262，2026-12-08）；`0016` 为 `files.index_only` 被排除子树的「仅索引」标记（D164）；`0015` 为 `files.width` / `files.height` 图片显示宽高（可空、可回填，缺陷 0043）；`0014` 为 `source_exclusion` 媒体源子目录排除表（软排除，与卸载同形但可还原，D149）；`0013` 为 `albums.sort_order` 同级排序位 + `idx_albums_repo_order`（拖拽排序，D132）；`0012` 为相册同步镜像身份列 + `album_sync_exclusion`（同步相册镜像树、只增不删、位置与源一致，D129）；`0011` 为 `reader_annotations` 阅读批注表（书签 / 笔记 / 高亮，D113）；`0010` 为 `file_marks` 一对多标记表 + 存量搬迁；`0009` 为 `file_covers` 表；`0008` 为 `files.subtype` 列（**已废弃**）；`0007` 为 `album_member(file_id)` 索引；读 `repo_db.rs`）。
   - **当前全局配置库版本 = 5**（`global/0001_init` … `global/0005_layout_presets`，见 `crates/hp-global/src/global_db.rs:16`-`21` 的五个 `include_str!`；0005 建 `layout_presets` / `layout_bindings` 并折算 `panel_layouts`）；全局库内**没有**镜像表（没有 `global_meta`）。
   - **当前词库版本 = 1**（`dict_db.rs:19`）；`dict_meta`（`dict/0001:6-9`）是数据元信息 K/V，**不是** schema 版本。
 - **`repo_meta.schema_version` 是**镜像键**，每次打开仓库库都按权威值回写**（2026-09 修复缺陷 0006）：`repo_db.rs` 的 `sync_schema_version_meta` 在 `open_inner` 的汇总点（`apply_migrations` 与蓝图文档迁移之后）执行，**新建与打开两条路径共用这一处**，因此升级过的库不再与 `user_version` 分叉。回写**不能**下沉到迁移执行器（`crates/hp-db/src/migrate.rs`）：那个执行器由四个库共用，且只有仓库库**有** `repo_meta`。**版本判断一律以 `PRAGMA user_version` 为准**，不要读镜像键（该键仍无读取方）。

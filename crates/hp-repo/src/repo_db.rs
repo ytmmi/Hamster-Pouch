@@ -33,6 +33,8 @@ const REPO_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/repo/0016_index_only.sql"),
     // 程序实体扩展表 + 运行明细（`programs` / `program_runs`）：D262，2026-12-08。
     include_str!("../migrations/repo/0017_programs.sql"),
+    // 程序目录的内容范围（`programs.scan_scope`）：D263，2026-12-10。
+    include_str!("../migrations/repo/0018_program_scan_scope.sql"),
 ];
 
 /// `repo_meta` 里「某源派生参数版本」的键名前缀。

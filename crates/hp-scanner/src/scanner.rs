@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use hp_core::{
-    FileId, FileIndexRow, FileMark, HpError, HpResult, MediaType, Source, ThumbStatus,
-    VerifyStatus, time::now_iso,
+    FileId, FileIndexRow, FileMark, HpError, HpResult, MediaType, ScanStrategy, Source,
+    ThumbStatus, VerifyStatus, time::now_iso,
 };
 use hp_hash::{ContentHash, PerceptualHash};
 use hp_media::{ThumbnailCache, encode_palette_json, palette_is_locked};
@@ -26,41 +26,15 @@ use crate::derivatives::purge_excluded_derivatives;
 use crate::media_type::{default_file_marks, detect_media_type};
 use crate::scan_compute;
 use crate::scan_pool;
+use crate::scan_strategy::{StrategyResolver, probe_listing};
 use crate::scan_task::{Computed, DERIVATION_VERSION, Prepared, compute, pixel_cost};
 use crate::source_path::{SourceRootState, classify_source_root};
+use crate::walk_data::{PrepareMeta, ScopeStack, WalkedFile, entry_stat};
 
 /// 遍历阶段的进度上报间隔：**固定间隔**刷新，不做逐文件上报——海量小文件下
 /// 逐文件发事件会把事件通道打满、拖累扫描本身（用户口径 2026-10-06：
 /// "可以固定间隔刷新，无需完全实时，防止拖累性能"）。
-const WALK_REPORT_INTERVAL: Duration = Duration::from_millis(100);
-
-/// 遍历阶段的**一个文件**：路径 + 当时就从目录枚举里拿到的 size/mtime。
-///
-/// **为什么把 stat 提前到遍历**(2026-11-23 P2-1)：`WalkDir` 在 Windows 上直接把
-/// `FindNextFileW` 的 `WIN32_FIND_DATA` 存进 `DirEntry`，`DirEntry::metadata()`
-/// 就是克隆那份缓存、**不发任何系统调用**（walkdir 2.5 `dent.rs` 的 `metadata_internal`
-/// 在 `cfg(windows)` + `follow_link == false` 时走 `self.metadata.clone()`）。
-/// 而准备阶段的 `file_stat` 是 `std::fs::metadata`，一次真 syscall。实测同一批文件两路
-/// 结果**逐条完全一致**（20 000 个小文本：match=20000 / mismatch=0；真实库 12 530 文件：
-/// match=12530 / mismatch=0，含纳秒 mtime 字符串），而耗时是 0.36 µs vs 43.4 µs（20 000
-/// 文件单目录）与 1.6 µs vs 16.6 µs（真实库）——即省掉整段 stat。
-///
-/// 代价是每个条目多 32 字节常驻（一个 `i64` + 一个 `String`），5 万文件约 1.6 MB。
-#[derive(Debug, Clone)]
-struct WalkedFile {
-    path: PathBuf,
-    /// `None` = 拿不到元数据（符号链接、权限不足等），准备阶段按"跳过"处理，与旧口径一致。
-    stat: Option<(i64, String)>,
-}
-
-/// 准备阶段**并行采集**的每文件元数据（第 43 轮）。
-///
-/// 只剩媒体类型：`detect_media_type` 对已知扩展名零 IO（只有无法识别时才嗅探 16 字节
-/// magic），不需要数据库、不需要解码，因此可以按块并行——串行版本在慢盘上是大头。
-/// stat 已经挪到遍历阶段（见 [`WalkedFile`]），这里不再重复。
-struct PrepareMeta {
-    media_type: Option<MediaType>,
-}
+pub(crate) const WALK_REPORT_INTERVAL: Duration = Duration::from_millis(100);
 
 /// 扫描阶段。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,7 +161,7 @@ impl Scanner {
     }
 
     /// 暂停等待：返回 `true` 表示可继续，`false` 表示已请求取消。
-    fn wait_if_paused(&self, extra: Option<&AtomicBool>) -> HpResult<bool> {
+    pub(crate) fn wait_if_paused(&self, extra: Option<&AtomicBool>) -> HpResult<bool> {
         while self.is_paused() {
             if self.is_cancelled(extra) {
                 return Ok(false);
@@ -286,13 +260,28 @@ impl Scanner {
         // **判据只能是"已登记"**（见 `RepoDb::program_root_prefixes` 的注释）：
         // "扫到含 exe 的目录就剪枝"会把用户没登记的东西一起剪掉。
         // 判据每轮扫描现取，因此**取消登记即恢复递归**，不需要额外的收敛任务。
+        //
+        // **D263 起这里多带两档**：未登记但"像程序"的目录（`program_candidate`）
+        // 也**不递归、内部一行都不建**——用户登记它时只是换档，**不需要重扫**；
+        // 而用户给某个程序选定了内容范围（`media` / `document` / `all`）时，
+        // 它的内部**要**按那个范围索引。
+        // 档位解析在 `scan_strategy::StrategyResolver`（判据与遍历分开，便于单独测）。
         let program_prefixes = db.program_root_prefixes(source.id.as_str())?;
+        let mut strategy = StrategyResolver::new(db.program_scan_scopes(source.id.as_str())?);
         // `WalkDir` 不报总数，因此只能从空 `Vec` 起步（倍增策略下 5 万文件约 16 次扩容，
         // 每次搬整个数组；实测遍历本身 2 万文件只花 0.01 s，扩容不是瓶颈，不做猜测性预分配）。
         let mut entries: Vec<WalkedFile> = Vec::new();
         let mut last_walk_report = Instant::now();
         // `filter_entry` 的等价写法：**在进入目录之前**判，命中就 `skip_current_dir()`。
         // 逐个 `walker.next()` 而不是 `for`，因为要在循环体里对 walker 本身下手。
+        //
+        // **当前目录的内容范围**（D263）：`WalkDir` 是 DFS，进入一个目录时它的父目录
+        // 已经在栈上，因此这里维护一个"范围栈"（每层 = `相对路径 / 内容范围`）。
+        //
+        // **栈按路径索引而不是按深度**（`walk_data::ScopeStack` 的注释里有完整理由）：
+        // DFS 会**回到兄弟目录**，兄弟**深度相同但不是祖先**——按深度索引会让
+        // `B/` 继承上一个兄弟 `A/` 的范围（用户可见的错误：普通目录的图片被过滤掉）。
+        let mut scope_stack = ScopeStack::new();
         let mut walker = WalkDir::new(root).follow_links(false).into_iter();
         while let Some(entry) = walker.next() {
             if !self.wait_if_paused(extra_cancel)? {
@@ -310,13 +299,62 @@ impl Scanner {
                         .strip_prefix(root)
                         .map(|p| p.to_string_lossy().replace('\\', "/"))
                         .unwrap_or_default();
-                    if is_excluded_path(&dir_rel, &program_prefixes) {
-                        // 已登记的程序根**自身也跳过**（不是"保留一条目录行"）：
-                        // 程序行的身份归 `program.register` 所有，扫描器不该碰它。
-                        // 缺失检测不会因此误判——那边的判据是"磁盘上还在不在"，
-                        // 目录在就 `continue`，与"这一轮遍历到过"无关。
-                        walker.skip_current_dir();
+                    // **本目录的内容范围**（D263）：已登记程序根（或其后代）⇒ 用户的范围；
+                    // 其余 ⇒ 继承父目录的范围（普通目录恒为 `None`）。
+                    //
+                    // 继承而不是"每层重算"：`registered_scope_of` 是 O(程序数) 的前缀比对，
+                    // 每层重算在大目录树上就是 O(目录数 × 程序数)；继承把它降到 O(1)。
+                    //
+                    // **范围栈按路径索引**（`ScopeStack`）：DFS 回到兄弟目录时，
+                    // 上一个兄弟那一层会被弹掉——否则兄弟会继承错范围。
+                    let own_scope = strategy.registered_scope_of(&dir_rel);
+                    let scope = scope_stack.inherited_for(&dir_rel).or(own_scope);
+
+                    // **档位一：已登记的程序根**（D262 / 规划 §10.3）。
+                    //
+                    // 内容范围 `none` ⇒ 整支跳过（**不递归**）：程序目录内部一个文件都不索引。
+                    //
+                    // **但"整支跳过"不能连坐内层已登记的程序**（D263）：
+                    // 外层程序（范围 `none`）里套着一个内层程序（范围 `media`）时，
+                    // 内层是用户**另外**登记的、用户明确要求索引它的内部——
+                    // 外层一刀切会把内层一起吃掉。因此这里只跳过"没有已登记后代"的目录。
+                    let is_registered = is_excluded_path(&dir_rel, &program_prefixes);
+                    if is_registered {
+                        let shallow = scope.is_none_or(|s| !s.recurses());
+                        if shallow && !strategy.has_registered_descendant(&dir_rel) {
+                            // 已登记的程序根**自身也跳过**（不是"保留一条目录行"）：
+                            // 程序行的身份归 `program.register` 所有，扫描器不该碰它。
+                            // 缺失检测不会因此误判——那边的判据是"磁盘上还在不在"，
+                            // 目录在就 `continue`，与"这一轮遍历到过"无关。
+                            walker.skip_current_dir();
+                            continue;
+                        }
                     }
+                    // **档位三：像程序但未登记**（D263）。
+                    //
+                    // 判据要**一次 `read_dir`**才知道（引擎指纹 / 非黑名单 exe），
+                    // 而 `WalkDir` 已经枚举过这个目录了却不把"扁平名字列表"交出来，
+                    // 因此这里补一次同目录的枚举——**一次**（不是每个指纹一次 `exists()`，
+                    // 那正是 Stage 1 之前的旧实现）。
+                    //
+                    // 命中 ⇒ **整支跳过**：内部不递归、**一行都不建**。
+                    // 候选目录仍然对用户可见（`program.candidates` 读的是文件系统，
+                    // 不是索引），用户登记它之后档位变成 `program_shallow`。
+                    //
+                    // **已登记的目录不参与候选判定**：它已经按"已登记"那档处理了。
+                    if !is_registered {
+                        let listing = probe_listing(e.path());
+                        if matches!(
+                            strategy.resolve(&dir_rel, listing.as_ref()),
+                            ScanStrategy::ProgramCandidate
+                        ) {
+                            walker.skip_current_dir();
+                            continue;
+                        }
+                    }
+                    // **记下这一层**（供它的子目录继承）：这一层自己的范围 = 上面算出的
+                    // `scope`（已登记程序根 ⇒ 用户选的范围；普通目录 ⇒ 继承来的）。
+                    scope_stack.enter(&dir_rel, scope);
                 }
                 Ok(e) if e.file_type().is_file() => {
                     // **在遍历时就取元数据**（P2-1）：Windows 上这一步是克隆目录枚举
@@ -324,9 +362,16 @@ impl Scanner {
                     // `fs::metadata` 就是逐文件一次真 syscall（实测 16.6–43.4 µs/文件）。
                     // 取不到就记 `None`，准备阶段照旧当"跳过"处理。
                     let stat = entry_stat(&e);
+                    // **本文件受哪个内容范围约束**（D263）：取**所属目录**那一层的范围。
+                    //
+                    // 文件属于它的**父目录**，而父目录那一层就在栈顶——
+                    // 因此这里**不再按路径弹栈**（文件不改变栈的形状），
+                    // 直接取栈顶即可。
+                    let scope = scope_stack.current_scope();
                     entries.push(WalkedFile {
                         path: e.into_path(),
                         stat,
+                        scope,
                     });
                     let discovered = entries.len() as u64;
                     // **首个文件立即上报一次**（一次性首帧：让"已发现"从 0 立刻动起来，
@@ -409,6 +454,12 @@ impl Scanner {
             .collect();
 
         let mut prepared_list: Vec<Prepared> = Vec::with_capacity(entries.len());
+        // **被内容范围过滤掉的文件**（D263）：它们在磁盘上、也在被遍历到，
+        // 只是**按用户的范围不建索引行**。
+        //
+        // 这份清单的**唯一用途**是保护它们已有的行不被缺失检测误删——
+        // 见下面第 4 步的 `walked` 集合。**它本身不代表"这些文件有问题"**。
+        let mut filtered_out: Vec<String> = Vec::new();
         // 准备阶段整段不发帧会让浮窗看起来停在原地（而且 `TaskOverlay` 超过 5 s
         // 没有进度就会走"卡住"对账）。这里按同一间隔上报"正在准备的条目"。
         let mut last_prepare_report = Instant::now();
@@ -458,6 +509,25 @@ impl Scanner {
                         continue;
                     }
                 };
+
+                // **内容范围过滤**（D263）：这个文件落在某个**已登记程序**的子树里，
+                // 而那个程序的内容范围（用户选的「扫描媒体」/「扫描文档」/「扫描全量」）
+                // 不含这个媒体类型 ⇒ **不建行**。
+                //
+                // **在准备阶段就跳掉**（而不是"算完再在写库阶段丢弃"）：
+                // 跳在这里意味着**连哈希都不算、连图都不解码**——那正是"按需扫描"
+                // 省下来的全部工作量。
+                //
+                // **注意**：跳过 ≠ 缺失。这个文件**不会**进 `prepared_list`，
+                // 因此也**不会**进 `walked` 集合 ⇒ 缺失检测那边会认为"这次没遍历到它"。
+                // 那会把它误判成"磁盘上没了"并**删掉已有的行**——正是需求里点名要避免的
+                // 那个陷阱。解法见下面第 4 步：`walked` 集合必须**包含**被过滤掉的文件。
+                if let Some(scope) = found.scope
+                    && !scope.allows(media_type)
+                {
+                    filtered_out.push(relative_path.clone());
+                    continue;
+                }
 
                 // stat 来自遍历阶段（`DirEntry::metadata` 的缓存值），口径与 `file_stat`
                 // 逐字节相同（同一份 `WIN32_FIND_DATA`），只是省掉了 syscall。
@@ -682,10 +752,25 @@ impl Scanner {
         //    因此这里先判"是否落在已登记的程序子树内"：是则**直接真删**（不是两步法）——
         //    两步法是为"文件可能只是搬走了"设计的，而程序子树的判据是**用户的登记决定**，
         //    不是磁盘事实；留着它们只会让下一轮扫描再判一次、再删一次。
-        let walked: HashSet<&str> = prepared_list
+        //    **被内容范围过滤掉的文件也算"这次遍历到过"**（D263）。
+        //
+        //    这是本轮最容易踩的坑：被过滤的文件**在磁盘上、也被遍历到了**，
+        //    只是按用户的范围**不建新行**。如果它们不在这个集合里，缺失检测会认为
+        //    "这次没遍历到 ⇒ 磁盘上没了" ⇒ 把它们**已有的行删掉**——
+        //    而它们明明还在盘上、只是这一轮不打算索引。
+        //
+        //    后果举例：用户先「扫描全量」（图与文档都进了索引），再「扫描媒体」
+        //    （只有图要）——第二次扫描若把文档的行删掉，用户就发现"文档凭空消失了"。
+        //
+        //    ⇒ **规则**：被范围过滤掉的文件**既不建新行，也不删旧行**。
+        //    删旧行是"整棵子树不再索引"（`program_shallow`）才做的事，
+        //    由下面那条 `registered_scope_of` 判定负责。
+        let mut walked: HashSet<&str> = prepared_list
             .iter()
             .map(|prep| prep.relative_path.as_str())
             .collect();
+        // 被过滤掉的文件也**算遍历到过**（`filtered_out` 与 `walked` 同生命周期）。
+        walked.extend(filtered_out.iter().map(String::as_str));
         let mut vanished: Vec<(String, Option<String>)> = Vec::new();
         let mut pruned_rows = 0u64;
         for loc in db.list_file_locations_by_source(source_id)? {
@@ -695,7 +780,15 @@ impl Scanner {
             // **程序子树内部**（且不是程序根自身）：磁盘上在，但索引里不该有 ⇒ 直接删。
             // `is_excluded_path` 对前缀**自身**也返回真，而程序根的代表行不在修复范围里
             // （它是 `program.register` 建的，`media_type = 'program'`），因此先排除它。
-            if is_excluded_path(&loc.relative_path, &program_prefixes)
+            //
+            // **D263：只有"范围 = none"的程序根才删内部**。
+            // 用户给某个程序选了「扫描媒体」/「扫描文档」/「扫描全量」之后，
+            // 它的内部**是**要索引的——这时把里面的行删掉就与用户的设置直接矛盾。
+            //
+            // 判据用 `strategy.registered_scope_of`（**最长前缀**匹配）：
+            // 内层程序（更具体的那个）自己的范围说了算，不受外层程序影响。
+            let program_scope = strategy.registered_scope_of(&loc.relative_path);
+            if program_scope.is_some_and(|s| !s.recurses())
                 && !program_prefixes.iter().any(|p| p == &loc.relative_path)
             {
                 vanished.push((loc.id, loc.content_hash));
@@ -831,7 +924,7 @@ impl Scanner {
     ///
     /// 这是原 `index_new` / `index_existing` 的合并版——两者的差别只在"用不用既有 id"
     /// 与"不可读时更新状态还是写占位行"，其余（建行、upsert、移动识别、写调色板）完全一致。
-    fn write_one(
+    pub(crate) fn write_one(
         &self,
         db: &mut RepoDb,
         source: &Source,
@@ -1068,7 +1161,7 @@ fn default_marks_for(prep: &Prepared) -> Vec<FileMark> {
 /// （[`hp_repo::ScanPrepareRow::color_json`]），不必再逐图查一次；单文件重分析拿不到
 /// 批量快照，就自己查一行（`rescan_file`）。两种路径共用这里，口径不会分叉。
 /// 缺行或 JSON 解析失败一律按"未锁定"处理（`hp_media::palette_is_locked` 的口径）。
-fn palette_locked(color_json: Option<&str>) -> bool {
+pub(crate) fn palette_locked(color_json: Option<&str>) -> bool {
     color_json.is_some_and(palette_is_locked)
 }
 
@@ -1078,20 +1171,6 @@ fn palette_locked(color_json: Option<&str>) -> bool {
 /// 口径比较"磁盘现状 vs 索引里记的值"，两处各算一份必然漂移。
 pub fn file_stat(path: &Path) -> Option<(i64, String)> {
     let meta = std::fs::metadata(path).ok()?;
-    Some((meta.len() as i64, mtime_nanos(&meta)?))
-}
-
-/// 从**目录枚举结果**里取 size/mtime，**省掉一次 `metadata` 系统调用**（P2-1）。
-///
-/// Windows 上 `WalkDir` 的 `DirEntry` 直接把 `FindNextFileW` 的 `WIN32_FIND_DATA` 存下来，
-/// `DirEntry::metadata()` 只是克隆那份缓存（walkdir 2.5 `dent.rs` 的 `metadata_internal`：
-/// `cfg(windows)` 且 `follow_link == false` 时走 `self.metadata.clone()`）；其它平台上
-/// 它会退回真正的 `symlink_metadata`，结果同样正确，只是没有那次豁免。
-///
-/// **口径必须与 [`file_stat`] 完全一致**（size + epoch 纳秒字符串）：实时监听
-/// （`watcher::decide`）拿 `file_stat` 与索引里的值比较，两处若各算一份必然漂移。
-fn entry_stat(entry: &walkdir::DirEntry) -> Option<(i64, String)> {
-    let meta = entry.metadata().ok()?;
     Some((meta.len() as i64, mtime_nanos(&meta)?))
 }
 

@@ -35,6 +35,7 @@ pub(crate) mod icon;
 pub(crate) mod launch;
 pub(crate) mod register;
 pub(crate) mod scan;
+pub(crate) mod scoped_scan;
 
 use crate::commands::shared::{HpError, HpResult};
 

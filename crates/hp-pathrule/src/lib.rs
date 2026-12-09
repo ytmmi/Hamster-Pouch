@@ -8,14 +8,24 @@
 //! SQL 侧的同口径谓词仍是 `substr(...) = e.relative_path || '/'`（见 `hp-repo` 的
 //! `source_exclusion_repo.rs`），两侧必须逐字一致——`check:db-boundary` 之外由本文件单测钉住。
 
+/// 判断相对路径是否被**某一个**排除前缀命中（`a/b` 命中 `a/b` 自己与 `a/b/...` 全部后代）。
+///
+/// 与 [`is_excluded_path`] 是同一条判据（后者是"命中任意一个前缀"）。
+/// 单列一个**单前缀**版本是因为调用方有时需要"最长的那个命中前缀"
+/// （扫描器的程序子树范围映射就是这种需求：`a/b` 与 `a/b/c` 同时存在时，
+/// 要取**更具体**的那个），把这条判据复制一遍必然漂移。
+pub fn is_under_prefix(relative_path: &str, prefix: &str) -> bool {
+    relative_path == prefix
+        || (relative_path.len() > prefix.len()
+            && relative_path.starts_with(prefix)
+            && relative_path.as_bytes()[prefix.len()] == b'/')
+}
+
 /// 判断相对路径是否被某个排除前缀命中（`a/b` 命中 `a/b` 自己与 `a/b/...` 全部后代）。
 pub fn is_excluded_path(relative_path: &str, prefixes: &[String]) -> bool {
-    prefixes.iter().any(|prefix| {
-        relative_path == prefix
-            || (relative_path.len() > prefix.len()
-                && relative_path.starts_with(prefix.as_str())
-                && relative_path.as_bytes()[prefix.len()] == b'/')
-    })
+    prefixes
+        .iter()
+        .any(|prefix| is_under_prefix(relative_path, prefix))
 }
 
 /// 过滤掉被排除的相对路径（目录树构建前使用；纯函数，便于单测）。
@@ -69,5 +79,20 @@ mod tests {
     fn retain_without_exclusions_is_identity() {
         let paths = vec!["a/b/x.jpg".to_string(), "z.jpg".to_string()];
         assert_eq!(retain_visible_paths(paths.clone(), &[]), paths);
+    }
+
+    /// 单前缀版本与多前缀版本必须**逐条一致**（否则两处会漂移）。
+    #[test]
+    fn single_prefix_judgement_matches_the_multi_prefix_one() {
+        let prefixes = vec!["a/b".to_string(), "c".to_string()];
+        for path in ["a/b", "a/b/c", "a/bc", "c", "c/d", "d", ""] {
+            let multi = is_excluded_path(path, &prefixes);
+            let single = prefixes.iter().any(|p| is_under_prefix(path, p));
+            assert_eq!(multi, single, "{path} 的两种判据必须一致");
+        }
+        // 直接钉住单前缀的边界语义。
+        assert!(is_under_prefix("a/b", "a/b"));
+        assert!(is_under_prefix("a/b/c", "a/b"));
+        assert!(!is_under_prefix("a/bc", "a/b"));
     }
 }

@@ -1,17 +1,24 @@
-//! 程序目录**不递归索引**（D262 / 规划 §10.3）回归。
+//! 程序目录**不递归索引**（D262 / 规划 §10.3）与**三档扫描策略**（D263）回归。
 //!
 //! 口径（用户裁决 + 规划 §7.2）：一个绿色版程序的目录**内部**不许进索引——
 //! Unity 游戏的 `*_Data\` 里有几万张 `.png` / `.dds` / `.ogg`，全索引进来的后果是
 //! `F:\YX` 一个源被撑到几万行垃圾。
 //!
-//! 剪枝的**判据只能是"已登记的程序根"**，不能是"扫到 exe 就剪枝"：实测样本里
-//! `SLG\多娜多娜\多娜多娜ver1.1\` 才是含 exe 的那层，而用户登记的是 `多娜多娜`；
-//! 按 exe 剪枝会把父目录与同级的存档包一起剪掉——"用户没登记的东西被程序自己决定了"。
+//! **D263 起扫描分三档**（见 `hp_core::ScanStrategy`）：
 //!
-//! 本文件钉住三件事：
+//! | 档 | 适用对象 | 行为 |
+//! | --- | --- | --- |
+//! | `full` | 普通目录 | 递归 + 哈希 + 解码 + 缩略图 |
+//! | `program_shallow` | **已登记**的程序根（范围 `none`） | 只登记根、**不递归** |
+//! | `program_candidate` | **像程序但未登记**的目录 | **不递归**、内部一行都不建 |
+//!
+//! 本文件钉住六件事：
 //! 1. 已登记程序根**内部**的文件一行都不建；
 //! 2. 已登记程序根**自身**那一行由 `program.register` 拥有，扫描不删不改；
-//! 3. **取消登记即恢复递归**（判据每轮现取，不需要额外的收敛任务）。
+//! 3. **取消登记即恢复递归**（判据每轮现取，不需要额外的收敛任务）；
+//! 4. **未登记但像程序的目录也不索引内部**（第三档，D263 的性能收益来源）；
+//! 5. **普通目录照常索引**（第三档不得误伤）；
+//! 6. **登记之前那个目录已经被索引过**：登记后下一轮扫描必须把子树内部的行**清掉**。
 
 use std::path::Path;
 
@@ -163,9 +170,29 @@ fn registered_program_subtree_is_not_indexed_at_all() {
     let _ = outcome; // 计数不是本用例的判据（它会随素材变化）
 }
 
+/// **取消登记 ⇒ 档位从 `program_shallow` 变成 `program_candidate`**（D263）。
+///
+/// 判据每轮扫描**现取**，因此取消登记之后下一轮扫描立刻换档——
+/// 没有"登记时删过一次、取消后要等某个后台任务补回来"这种中间态。
+///
+/// ### D263 之后的精确口径
+///
+/// 取消登记后那个目录**仍然是"像程序"**，因此它落到 `program_candidate` 档：
+/// 依然**不递归、内部一行都不建**。
+///
+/// **这不是"取消登记没生效"**：内部行在登记状态下就**一行都没有**（见上面那个用例），
+/// 取消登记后要恢复索引，用户得**自己把它变成一个普通目录**（挪走 exe）
+/// 或者**登记它并选一个内容范围**（见 `m3_program_scoped_scan.rs`）。
+///
+/// 那"取消登记即恢复递归"这句话去哪了？它变成了：**取消登记 ⇒ 从"完全不索引"
+/// 变成"先不索引、等你决定"**——不再由扫描器替用户裁定了。
+///
+/// 这条用例断言两件事：
+/// ① 登记状态下内部**没有**行；
+/// ② 取消登记后内部**仍然没有**行（档位换成了候选，不是"全量"）。
 #[test]
-fn unregistering_restores_recursion_without_extra_convergence() {
-    // 判据每轮扫描**现取**，因此取消登记之后下一轮扫描立刻恢复递归——
+fn unregistering_downgrades_the_tier_instead_of_keeping_it_shallow() {
+    // 判据每轮扫描**现取**，因此取消登记之后下一轮扫描立刻换档——
     // 没有"登记时删过一次、取消后要等某个后台任务补回来"这种中间态。
     let tmp = tempfile::tempdir().expect("创建临时目录失败");
     let (mut db, source) = setup(&tmp);
@@ -187,15 +214,17 @@ fn unregistering_restores_recursion_without_extra_convergence() {
     db.delete_files(&[program_file_id]).expect("取消登记");
     scan(&mut db, &source, &cache);
     let after = db.list_files_by_source(source.id.as_str()).unwrap();
+    let paths: Vec<&str> = after.iter().map(|r| r.relative_path.as_str()).collect();
     assert!(
-        after
+        !paths
             .iter()
-            .any(|r| r.relative_path == "多娜多娜/多娜多娜ver1.1/Game_Data/asset0.png"),
-        "取消登记后必须恢复递归，实际索引：{:?}",
-        after
-            .iter()
-            .map(|r| r.relative_path.as_str())
-            .collect::<Vec<_>>()
+            .any(|p| p.starts_with("多娜多娜/") && p.contains("asset0.png")),
+        "取消登记后档位变成 `program_candidate`（仍未登记、仍像程序）⇒ 内部依旧不索引，实际索引：{paths:?}"
+    );
+    // 代表行确实没了（取消登记生效了）。
+    assert!(
+        !paths.contains(&"多娜多娜"),
+        "取消登记后代表行必须消失（否则说明删除没生效），实际索引：{paths:?}"
     );
 }
 
@@ -232,13 +261,33 @@ fn program_roots_are_per_source() {
     );
 }
 
-/// 变异防护：如果剪枝判据被改成"扫到 exe 就剪枝"，这个用例会红。
+/// **第三档：未登记但"像程序"的目录也不索引内部**（D263）。
 ///
 /// 现场是按用户口径组织的：`多娜多娜`（用户视角的程序）下有一层 `多娜多娜ver1.1`
-/// （真的含 exe）。**不登记任何程序**时，两层都必须完整进索引——包括同级目录。
-/// 这条断言把"启发式剪枝"这条错误路线钉死：它一旦被引入，这里的行数立刻少掉一大半。
+/// （真的含 exe）。
+///
+/// **D263 之前**这条断言是"两层都必须完整进索引"（剪枝判据不得是"扫到 exe"）。
+/// **D263 起**口径变了：未登记但**像程序**的目录走 `program_candidate` 档——
+/// **不递归、内部一行都不建**。
+///
+/// ### 这条变更**没有**违反规划 §10.3 的"判据只能是已登记"
+///
+/// 那条约束针对的是"**替用户做决定**"：按"扫到 exe 就剪枝"会把
+/// `多娜多娜ver1.1` 判成程序根，于是把用户登记的那层 `多娜多娜` 与它的父目录
+/// 一起剪掉——那是"用户没登记的东西被程序自己决定了"。
+///
+/// 第三档**不替用户做决定**：
+///
+/// - 判据是**引擎指纹 / 非黑名单 exe**（与候选面板 `program.candidates` 同一套纯判据），
+///   **不是**"目录里有任何 exe 就剪"；
+/// - 候选目录**一行都不建**（连代表行也不建）——身份仍归 `program.register`；
+/// - 候选**依然对用户可见**（候选面板读的是文件系统，不是索引），
+///   用户登记它之后档位变成 `program_shallow`。
+///
+/// ⇒ 未登记的游戏目录**从头就没有内部行**，用户后来登记它时**不需要重扫**——
+/// 这正是本轮省下的那笔"先写几千行再删几千行"。
 #[test]
-fn scanning_without_registration_indexes_everything_including_exe_dirs() {
+fn unregistered_program_like_directory_is_not_indexed_internally() {
     let tmp = tempfile::tempdir().expect("创建临时目录失败");
     let (mut db, source) = setup(&tmp);
     let root = Path::new(&source.local_path).to_path_buf();
@@ -248,23 +297,71 @@ fn scanning_without_registration_indexes_everything_including_exe_dirs() {
     scan(&mut db, &source, &cache);
     let rows = db.list_files_by_source(source.id.as_str()).unwrap();
     let paths: Vec<&str> = rows.iter().map(|r| r.relative_path.as_str()).collect();
-    for expected in [
+
+    // ① **像程序的那一支**（含 exe 的那层与它上面的那一层）内部一行都没有。
+    for banned in [
+        "多娜多娜/多娜多娜ver1.1/Game.exe",
         "多娜多娜/多娜多娜ver1.1/Game_Data/asset0.png",
         "多娜多娜/多娜多娜ver1.1/Game_Data/asset1.png",
         "多娜多娜/多娜多娜ver1.1/Game_Data/asset2.png",
-        "官方中文版适用全CG存档/cover.png",
-        "top.png",
+        "多娜多娜/多娜多娜ver1.1/Game_Data/bgm.ogg",
     ] {
         assert!(
-            paths.contains(&expected),
-            "未登记任何程序时 {expected} 必须被索引（剪枝判据不得是「扫到 exe」），实际：{paths:?}"
+            !paths.contains(&banned),
+            "{banned} 不得进索引（未登记的程序候选整支跳过），实际索引：{paths:?}"
         );
     }
-    // `Game.exe` 本身不是已知媒体类型（扩展名 `exe` 不在表里），按 D11「未知类型不索引」跳过。
+    // ② 候选目录**自己也没有行**（身份归 `program.register`，扫描器不替用户登记）。
     assert!(
-        !paths.contains(&"多娜多娜/多娜多娜ver1.1/Game.exe"),
-        "exe 不是媒体类型，未登记时也不进索引（与 D11 一致）"
+        !paths.contains(&"多娜多娜"),
+        "候选目录不得有代表行（那是 program.register 的活），实际索引：{paths:?}"
     );
+    assert!(
+        !paths.contains(&"多娜多娜/多娜多娜ver1.1"),
+        "候选的子目录同样不得有行，实际索引：{paths:?}"
+    );
+
+    // ③ **普通目录照常索引**（第三档不得误伤）：同级存档包与根上的图片。
+    assert!(
+        paths.contains(&"官方中文版适用全CG存档/cover.png"),
+        "普通目录必须照常索引，实际索引：{paths:?}"
+    );
+    assert!(paths.contains(&"top.png"), "根上的普通文件必须照常索引");
+}
+
+/// **第三档不得误伤普通目录**：一堆 jpg 的目录必须**完整**索引。
+///
+/// 这条是第三档的**变异防护**：判据若写成"目录里有 exe 就跳"或"目录里有任何
+/// 二进制文件就跳"，这个用例会立刻红（jpg 不是 exe，但一个粗判据很容易把它扫进去）。
+#[test]
+fn ordinary_media_directories_are_fully_indexed() {
+    let tmp = tempfile::tempdir().expect("创建临时目录失败");
+    let (mut db, source) = setup(&tmp);
+    let root = Path::new(&source.local_path).to_path_buf();
+    // 一个纯图片目录（没有任何 exe / 引擎指纹）。
+    let photos = root.join("照片");
+    std::fs::create_dir_all(&photos).expect("创建照片目录失败");
+    for i in 0..3 {
+        make_png(&photos.join(format!("p{i}.png")));
+    }
+    // 一个带**黑名单** exe 的目录：黑名单里的 exe **不算**程序特征
+    //（`UnityCrashHandler64.exe` 几乎每个 Unity 游戏都有，它不代表"启动这个程序"）。
+    let tool_dir = root.join("工具");
+    std::fs::create_dir_all(&tool_dir).expect("创建工具目录失败");
+    std::fs::write(tool_dir.join("UnityCrashHandler64.exe"), b"MZ fake exe").expect("写 exe 失败");
+    make_png(&tool_dir.join("shot.png"));
+
+    let cache = ThumbnailCache::new(tmp.path().join("thumbs"));
+    scan(&mut db, &source, &cache);
+    let rows = db.list_files_by_source(source.id.as_str()).unwrap();
+    let paths: Vec<&str> = rows.iter().map(|r| r.relative_path.as_str()).collect();
+
+    for expected in ["照片/p0.png", "照片/p1.png", "照片/p2.png", "工具/shot.png"] {
+        assert!(
+            paths.contains(&expected),
+            "{expected} 必须被索引（普通目录 / 只有黑名单 exe 的目录都不是程序候选），实际索引：{paths:?}"
+        );
+    }
 }
 
 /// **登记之前那个目录已经被索引过**：登记后下一轮扫描必须把子树内部的行**清掉**。
@@ -275,6 +372,17 @@ fn scanning_without_registration_indexes_everything_including_exe_dirs() {
 ///
 /// 判据必须是**用户的登记决定**（不是磁盘事实），因此这里直接真删、不走两步法：
 /// 两步法是为"文件可能只是搬走了"设计的，而程序子树的判据与磁盘无关。
+///
+/// ### D263 之后这条用例的构造改了
+///
+/// 未登记时那个目录是 `program_candidate` 档，**内部一行都不建**——
+/// 于是"先扫一遍把素材索引进去"这个前提**不再成立**。
+///
+/// 但**清理路径本身必须继续被覆盖**：历史库（升级前扫过的）里那些行**还在**，
+/// 用户登记程序之后必须被清掉。因此这里**手工**把那些行塞进库里
+/// （模拟"升级前扫过的库"），再验证登记后下一轮扫描把它们清掉。
+///
+/// 这比"扫出来再清掉"更强：它直接模拟**真实用户升级后**的状态。
 #[test]
 fn registering_after_indexing_purges_the_already_indexed_subtree() {
     let tmp = tempfile::tempdir().expect("临时目录");
@@ -283,15 +391,47 @@ fn registering_after_indexing_purges_the_already_indexed_subtree() {
     build_game_tree(&root);
 
     let cache = ThumbnailCache::new(tmp.path().join("thumbs"));
-    // ① 先扫一遍（此时**没有**登记任何程序）→ 子树内部的行都进了索引。
-    scan(&mut db, &source, &cache);
+    // ① 模拟"升级前扫过的库"：手工把子树内部的行塞进库里
+    //    （D263 之后未登记的程序候选压根不会被扫进去，所以只能手工构造）。
+    let legacy_rows = [
+        "多娜多娜/多娜多娜ver1.1/Game_Data/asset0.png",
+        "多娜多娜/多娜多娜ver1.1/Game_Data/asset1.png",
+        "多娜多娜/多娜多娜ver1.1/Game_Data/bgm.ogg",
+    ];
+    for rel in legacy_rows {
+        let id = hp_core::FileId::generate();
+        let now = hp_core::time::now_iso();
+        db.upsert_file(&hp_core::FileIndexRow {
+            id,
+            source_id: source.id.clone(),
+            relative_path: rel.to_string(),
+            media_type: MediaType::Image,
+            marks: Vec::new(),
+            content_hash: None,
+            content_hash_algo: None,
+            content_hash_algo_version: None,
+            perceptual_hash: None,
+            perceptual_hash_algo: None,
+            perceptual_hash_algo_version: None,
+            size: 10,
+            mtime: now.clone(),
+            width: None,
+            height: None,
+            scan_time: now,
+            verify_status: hp_core::VerifyStatus::Ok,
+            thumb_status: hp_core::ThumbStatus::NotGenerated,
+            missing_status: 0,
+            media_info_json: None,
+        })
+        .expect("塞历史行失败");
+    }
     let before = db.list_files_by_source(source.id.as_str()).unwrap();
     let before_paths: Vec<&str> = before.iter().map(|r| r.relative_path.as_str()).collect();
     assert!(
         before_paths
             .iter()
             .any(|p| p.ends_with("Game_Data/asset0.png")),
-        "前提：未登记时素材图必须已被索引（否则本用例测不到清理），实际：{before_paths:?}"
+        "前提：历史行必须已在库里（否则本用例测不到清理），实际：{before_paths:?}"
     );
 
     // ② 再登记程序根。

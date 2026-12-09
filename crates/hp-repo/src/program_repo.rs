@@ -14,19 +14,19 @@
 //! `Option`/默认值组合，而不假定扩展行一定在：
 //! [`RepoDb::get_program`] 返回 `None` 时调用方必须按"未配置"降级显示。
 
-use hp_core::HpResult;
+use hp_core::{HpResult, ProgramScanScope};
 use hp_db::{now_iso, require_nonempty, store_err};
 use rusqlite::{OptionalExtension, params};
 
 use crate::repo_db::RepoDb;
 
-/// `programs` 表的列清单（顺序与迁移 0017 一致）。
+/// `programs` 表的列清单（顺序与迁移 0017 一致，末尾追加 0018 的 `scan_scope`）。
 ///
 /// 与 `file_repo::FILE_COLUMNS` 不同，这一份**不进任何 JOIN**：程序扩展行永远按
 /// `file_id` 单行取（程序量级是几十到几百，列表页一次取一页的扩展行即可）。
 const PROGRAM_COLUMNS: &str = "file_id, exe_relative_path, alt_launches_json, version, version_source, \
      display_name, description, cover_file_name, icon_status, \
-     launch_count, total_run_seconds, last_launched_at, created_at, updated_at";
+     launch_count, total_run_seconds, last_launched_at, created_at, updated_at, scan_scope";
 
 /// 一条程序扩展行（`programs` 表）。
 ///
@@ -55,6 +55,11 @@ pub struct ProgramRow {
     pub last_launched_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// 程序目录内部的**内容范围**（迁移 0018）。
+    ///
+    /// 默认 [`ProgramScanScope::None`] = **不索引内部**——这正是本轮性能收益的来源：
+    /// 新登记的程序默认一个内部文件都不索引，要素材得用户自己点「扫描媒体/文档/全量」。
+    pub scan_scope: ProgramScanScope,
 }
 
 /// 一次运行明细（`program_runs` 表的一行）。
@@ -150,6 +155,8 @@ fn row_to_program(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProgramRow> {
         last_launched_at: row.get(11)?,
         created_at: row.get(12)?,
         updated_at: row.get(13)?,
+        // 未知取值回落成"不索引"（用户偏好列，不是完整性约束，见 `ProgramScanScope::from_str`）。
+        scan_scope: ProgramScanScope::from_str(&row.get::<_, String>(14)?),
     })
 }
 
@@ -181,8 +188,8 @@ impl RepoDb {
                 "INSERT INTO programs (file_id, exe_relative_path, alt_launches_json,
                      version, version_source, display_name, description, cover_file_name,
                      icon_status, launch_count, total_run_seconds, last_launched_at,
-                     created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, 0, 0, 0, NULL, ?7, ?7)
+                     created_at, updated_at, scan_scope)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, 0, 0, 0, NULL, ?7, ?7, 'none')
                  ON CONFLICT(file_id) DO UPDATE SET
                      exe_relative_path = COALESCE(programs.exe_relative_path, excluded.exe_relative_path),
                      alt_launches_json = COALESCE(programs.alt_launches_json, excluded.alt_launches_json),
@@ -352,6 +359,65 @@ impl RepoDb {
     }
 
     // ───────────────────────── 扫描剪枝 ─────────────────────────
+
+    /// 写某个程序的**内容范围**（`programs.scan_scope`）。
+    ///
+    /// 落点是 `programs` 而不是 `files`：`files` 表**不能加列**
+    /// （`file_repo::FILE_COLUMNS` 的 20 列被相册分页的追加列下标依赖，
+    /// 规划 §10.1 的 JOIN 偏移契约），而"这个程序要索引哪些内容"是**程序自己的属性**。
+    ///
+    /// **幂等**：写同一个值不报错。重复登记 / 重复点菜单都走这里。
+    pub fn set_program_scan_scope(
+        &mut self,
+        file_id: &str,
+        scope: ProgramScanScope,
+    ) -> HpResult<()> {
+        require_nonempty(file_id, "程序 file_id")?;
+        self.conn()
+            .execute(
+                "UPDATE programs SET scan_scope = ?2, updated_at = ?3 WHERE file_id = ?1",
+                params![file_id, scope.as_str(), now_iso()],
+            )
+            .map_err(|e| store_err("写程序内容范围", e))?;
+        Ok(())
+    }
+
+    /// 某个媒体源下**已登记程序**的 `(相对路径, 内容范围)`（扫描器按源取一��）。
+    ///
+    /// **为什么扫描器需要它**：扫描要按"档位"处理每个目录，而档位取决于
+    /// ① 这个目录**是不是已登记的程序根**（是 ⇒ `program_shallow` 或用户选定的范围）、
+    /// ② 不是的话，它**像不像程序**（像 ⇒ `program_candidate`，不递归）。
+    ///
+    /// 缺扩展行的程序（`files` 行在、`programs` 行不在 = "已登记但未配置"）按
+    /// [`ProgramScanScope::None`] 处理——那是**合法状态**（规划 §5.2），
+    /// 对扫描而言就是"不索引内部"。
+    ///
+    /// **只取 `missing_status = 0` 的行**：程序根目录在磁盘上不在了（被删 / 搬走）时，
+    /// 它的代表行会被缺失检测置位；那一条**不该再剪枝**（否则用户把它移回来后
+    /// 目录树里永远少一块）。
+    pub fn program_scan_scopes(
+        &self,
+        source_id: &str,
+    ) -> HpResult<Vec<(String, ProgramScanScope)>> {
+        require_nonempty(source_id, "媒体源 ID")?;
+        let mut stmt = self
+            .conn()
+            .prepare(
+                "SELECT f.relative_path, COALESCE(p.scan_scope, 'none') \
+                 FROM files f LEFT JOIN programs p ON p.file_id = f.id \
+                 WHERE f.source_id = ?1 AND f.media_type = 'program' AND f.missing_status = 0",
+            )
+            .map_err(|e| store_err("查询程序内容范围", e))?;
+        let rows = stmt
+            .query_map(params![source_id], |row| {
+                let scope: String = row.get(1)?;
+                Ok((row.get(0)?, ProgramScanScope::from_str(&scope)))
+            })
+            .map_err(|e| store_err("读取程序内容范围", e))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| store_err("解析程序内容范围", e))?;
+        Ok(rows)
+    }
 
     /// 已登记的程序根相对路径集合（`scanner` 的 `filter_entry` 剪枝判据）。
     ///

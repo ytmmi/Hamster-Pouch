@@ -111,6 +111,33 @@ pub fn is_relevant_file(file_name: &str) -> bool {
     ENGINE_FINGERPRINTS.iter().any(|(key, _)| *key == lower)
 }
 
+/// 判断一个目录**本身**是不是"像程序"（**只看它自己这一次枚举**）。
+///
+/// 与 [`DirIndex::is_program_candidate`] 的区别只有一点：**不需要 `DirIndex`**——
+/// 它拿一个目录的 [`DirListing`] 直接判，判据逐字相同（有引擎指纹，或有非黑名单的 exe）。
+///
+/// ## 为什么单列一个"裸 listing"版本
+///
+/// [`DirIndex::is_program_candidate`] 是"候选发现"那条路的入口：那里要判定
+/// **程序根在哪一层**，因此需要 `DirIndex` 里的**整棵子树**（看兄弟目录）。
+///
+/// 扫描器要的是另一件事：**进入一个目录之前**先判"这个目录像不像程序"，
+/// 好决定**要不要递归进去**。那条路上只有**当前目录**这一次枚举可用
+/// （还没进目录，看不到子目录），也不需要"程序根在哪一层"——
+/// 扫描器只需要"像不像程序"这一个布尔。
+///
+/// **判据必须与候选发现逐字一致**，否则同一个目录在两处会得到相反的答案
+/// （候选面板说"这是程序"，扫描器却把它的内部全索引了）。因此这里的实现
+/// **直接复用** [`DirIndex`] 的两个判据函数，而不是另写一遍。
+///
+/// 代价是构造一个"只有一个目录"的 `DirIndex`——那是一次 `BTreeMap` 插入，
+/// 与"每个目录 10 次 `exists()`"（Stage 1 之前的旧实现）完全不是一回事。
+pub fn listing_is_program_candidate(listing: &DirListing) -> bool {
+    let mut index = DirIndex::new();
+    index.insert("", listing.clone());
+    index.is_program_candidate("")
+}
+
 /// 目录里的一个文件条目（**只记必要的事实**：名字 + 字节数）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileEntry {
@@ -127,6 +154,47 @@ pub struct DirListing {
     pub files: Vec<FileEntry>,
     /// 直接子目录名（**全部**：遍历、指纹（`MonoBleedingEdge/`）与"程序性"判定都要用）。
     pub subdirs: Vec<String>,
+}
+
+impl DirListing {
+    /// 从 `read_dir` 的迭代器**一次枚举**采成一份清单（只读目录项，**不读文件内容**）。
+    ///
+    /// ## 为什么这个函数放在 `hp-core`（判据 crate）里
+    ///
+    /// 判据与取材本来是分开的（模块文档里写明"判据必须是纯函数、取材不混进判据"）。
+    /// 但**取材本身也有"采哪些"的口径**：只留 `.exe` / `*.xp3` / 引擎指纹名
+    /// （[`is_relevant_file`]），其余文件的名字连留都不留——大目录动辄几千个文件，
+    /// 全留会让"枚举结果"本身变成内存问题。
+    ///
+    /// 这个口径**必须只有一处**：`program.candidates`（桥接层）与扫描器
+    /// （`hp-scanner`）都要采同一份枚举结果，两处各写一遍必然漂移
+    /// （一处多留了 `package.json`、另一处没留 ⇒ 同一个目录两处判定相反）。
+    /// 因此把"采哪些"的口径收进判据 crate，**两边共用**。
+    ///
+    /// 参数是**迭代器**而不是路径：调用方决定怎么打开目录
+    /// （桥接层用 `std::fs::read_dir`，扫描器用 `walkdir` 的目录项），
+    /// 而"采哪些"的口径在这里统一。
+    ///
+    /// `metadata` 取不到（权限不足等）时字节数记 `0`——它只用于"体积大的优先"排序，
+    /// 取不到不影响判定。
+    pub fn from_entries<I>(entries: I) -> Self
+    where
+        I: IntoIterator<Item = std::io::Result<(String, bool, u64)>>,
+    {
+        let mut listing = DirListing::default();
+        for entry in entries.into_iter().flatten() {
+            let (name, is_dir, size) = entry;
+            if is_dir {
+                listing.subdirs.push(name);
+                continue;
+            }
+            if !is_relevant_file(&name) {
+                continue;
+            }
+            listing.files.push(FileEntry { name, size });
+        }
+        listing
+    }
 }
 
 /// 一个 exe 候选（已去黑名单、已排序）。
@@ -724,5 +792,82 @@ mod tests {
         assert_eq!(path_tail("a/b"), Some("b"));
         assert_eq!(path_tail("a"), Some("a"));
         assert_eq!(path_tail(""), None);
+    }
+
+    // ───────────── 单目录判定（扫描器用） ─────────────
+
+    /// 扫描器用的"裸 listing"判定必须与 `DirIndex` 的判定**逐条一致**。
+    ///
+    /// 这是本轮新增的那条线的核心不变量：同一个目录，
+    /// 候选面板（`DirIndex` 口径）与扫描器（`listing` 口径）必须给出**同一个**答案。
+    /// 两处若漂移，后果是"候选面板说这是程序、扫描器却把它的内部全索引了"。
+    #[test]
+    fn listing_judgement_matches_the_dir_index_judgement() {
+        /// 一条用例：`(标签, 文件名与字节数, 子目录名)`。
+        type Case = (&'static str, Vec<(&'static str, u64)>, Vec<&'static str>);
+        let cases: Vec<Case> = vec![
+            ("空目录", vec![], vec![]),
+            ("只有压缩包", vec![("pack.7z", 1)], vec![]),
+            ("有 exe", vec![("Game.exe", 4096)], vec![]),
+            (
+                "有黑名单 exe",
+                vec![("UnityCrashHandler64.exe", 10)],
+                vec![],
+            ),
+            ("有指纹文件", vec![("UnityPlayer.dll", 1)], vec![]),
+            ("有指纹目录", vec![], vec!["MonoBleedingEdge"]),
+            ("有 xp3", vec![("data.xp3", 1)], vec![]),
+            ("普通图片目录", vec![("a.jpg", 1), ("b.png", 2)], vec![]),
+        ];
+        for (label, files, subdirs) in cases {
+            let listing = listing(&files, &subdirs);
+            let mut index = DirIndex::new();
+            index.insert("", listing.clone());
+            assert_eq!(
+                listing_is_program_candidate(&listing),
+                index.is_program_candidate(""),
+                "{label} 的两种判据必须一致"
+            );
+        }
+    }
+
+    /// 普通图片目录**不得**被误判成程序候选——这是"第三档不得误伤普通目录"的根。
+    #[test]
+    fn ordinary_media_directories_are_not_program_candidates() {
+        let listing = listing(&[("a.jpg", 1), ("b.png", 2), ("c.mp4", 3)], &["sub"]);
+        assert!(!listing_is_program_candidate(&listing));
+    }
+
+    /// 枚举采样的口径：只留 `.exe` / `*.xp3` / 引擎指纹名，其余**连名字都不留**。
+    #[test]
+    fn listing_from_entries_keeps_only_relevant_names() {
+        let entries = vec![
+            Ok(("Game.exe".to_string(), false, 4096)),
+            Ok(("UnityPlayer.dll".to_string(), false, 1)),
+            Ok(("data.xp3".to_string(), false, 2)),
+            Ok(("photo.jpg".to_string(), false, 3)),
+            Ok(("subdir".to_string(), true, 0)),
+        ];
+        let listing = DirListing::from_entries(entries);
+        let mut names: Vec<&str> = listing.files.iter().map(|f| f.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            vec!["Game.exe", "UnityPlayer.dll", "data.xp3"],
+            "只留相关名字（其余不留，避免大目录把枚举结果变成内存问题）"
+        );
+        assert_eq!(listing.subdirs, vec!["subdir".to_string()]);
+    }
+
+    /// 枚举失败（`read_dir` 报错）不该让整次扫描崩掉：那些条目**直接略过**。
+    #[test]
+    fn listing_from_entries_skips_failed_entries() {
+        let entries = vec![
+            Err(std::io::Error::other("boom")),
+            Ok(("Game.exe".to_string(), false, 4096)),
+        ];
+        let listing = DirListing::from_entries(entries);
+        assert_eq!(listing.files.len(), 1);
+        assert_eq!(listing.files[0].name, "Game.exe");
     }
 }

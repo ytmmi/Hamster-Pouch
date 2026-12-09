@@ -34,7 +34,16 @@ pub(crate) enum TaskKind {
     /// 只有取消、**没有**暂停点——一次目录枚举是一口气做完的（不像扫描那样"一个文件
     /// 一个检查点"），因此不假装能中途停下。`is_pausable` 恒为 `false`。
     ProgramCandidates,
-
+    /// 程序目录的**按需扫描**（D263：「扫描媒体」/「扫描文档」/「扫描全量」）。
+    ///
+    /// 与整源扫描同源（`Scanner::scan_program_subtree`），但**没有暂停点**：
+    /// 它只扫一棵子树，量级比整源小得多，且用户点它的时候要的就是"快点扫完这一块"。
+    /// `is_pausable` 恒为 `false`（浮窗因此不显示暂停按钮）。
+    ///
+    /// `dead_code` 豁免是**临时的**：Stage 2 只交付桥接层管线（不接前端），
+    /// Stage 4 接上命令之后这一行应当删掉（否则真写错的东西也会被咽下去）。
+    #[allow(dead_code)]
+    ProgramScan,
 }
 
 impl TaskKind {
@@ -46,6 +55,7 @@ impl TaskKind {
             TaskKind::Unmount => "unmount",
             TaskKind::Backfill => "backfill",
             TaskKind::ProgramCandidates => "programCandidates",
+            TaskKind::ProgramScan => "programScan",
         }
     }
 

@@ -507,6 +507,67 @@ impl RepoDb {
         Ok(rows)
     }
 
+    /// 列出某媒体源下**落在某个目录子树里**的扫描准备行（按需扫描用）。
+    ///
+    /// 与 [`Self::list_files_for_scan`] 的区别只有**范围**：后者取全源，
+    /// 前者只取 `relative_path` 以 `<dir_prefix>/` 开头的那些（含更深子目录）。
+    ///
+    /// **为什么按需扫描不能用全源快照**：一个源几万行，按需扫一个程序目录却把
+    /// 全源拉进内存是纯浪费（而且那几万行**大多与本次扫描无关**）。
+    ///
+    /// 前缀语义与 `hp-pathrule` 一致（`a/b` 命中 `a/b` 与 `a/b/...`，**不**命中 `a/bc`）：
+    /// SQL 侧用 `substr(...) = ?2 || '/'` 表达。
+    pub fn list_files_for_scan_in_subtree(
+        &self,
+        source_id: &str,
+        dir_prefix: &str,
+    ) -> HpResult<Vec<ScanPrepareRow>> {
+        let prefix = dir_prefix.trim_matches('/').replace('\\', "/");
+        if prefix.is_empty() {
+            return self.list_files_for_scan(source_id);
+        }
+        let mut stmt = self
+            .conn()
+            .prepare(
+                "SELECT f.id, f.relative_path, f.size, f.mtime, f.content_hash, f.index_only,
+                        c.color_json, f.missing_status, f.thumb_status, f.perceptual_hash,
+                        f.perceptual_hash_algo_version
+                 FROM files f LEFT JOIN color_refs c ON c.file_id = f.id
+                 WHERE f.source_id = ?1 AND substr(f.relative_path, 1, ?3) = ?2 || '/'",
+            )
+            .map_err(|e| store_err("查询子树扫描准备行", e))?;
+        let prefix_len = prefix.chars().count() as i64 + 1;
+        let mut rows = stmt
+            .query_map(params![source_id, prefix, prefix_len], |row| {
+                Ok(ScanPrepareRow {
+                    id: row.get(0)?,
+                    relative_path: row.get(1)?,
+                    size: row.get(2)?,
+                    mtime: row.get(3)?,
+                    content_hash: row.get(4)?,
+                    marks: Vec::new(),
+                    index_only: row.get::<_, i64>(5)? != 0,
+                    color_json: row.get(6)?,
+                    missing_status: row.get(7)?,
+                    thumb_status: ThumbStatus::from_i64(row.get(8)?)
+                        .unwrap_or(ThumbStatus::NotGenerated),
+                    perceptual_hash: row.get(9)?,
+                    perceptual_hash_algo_version: row.get(10)?,
+                })
+            })
+            .map_err(|e| store_err("读取子树扫描准备行", e))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| store_err("解析子树扫描准备行", e))?;
+        let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        let mut marks = load_marks_map(self.conn(), &ids)?;
+        for row in rows.iter_mut() {
+            if let Some(found) = marks.remove(row.id.as_str()) {
+                row.marks = found;
+            }
+        }
+        Ok(rows)
+    }
+
     /// 列出某媒体源下全部文件的 `(id, relative_path)`（缺失检测用）。
     ///
     /// 与 [`Self::list_relative_paths_by_source`] 只差一列 `id`，但用途不同：目录树只要路径，

@@ -31,7 +31,7 @@ fn create_two_repos_files_are_separate() {
     assert_ne!(a, b, "两个仓库库文件必须是不同路径");
     assert!(a.exists() && b.exists(), "两个仓库库文件都应存在");
 
-    assert_eq!(da.schema_version().expect("读版本失败"), 17);
+    assert_eq!(da.schema_version().expect("读版本失败"), 18);
     assert_eq!(db.meta("name").expect("读名失败").as_deref(), Some("仓库B"));
     da.close().expect("关闭A失败");
     db.close().expect("关闭B失败");
@@ -95,23 +95,23 @@ fn registry_survives_reopen() {
 fn repo_meta_roundtrip_and_version() {
     let path = temp_repo_path("meta");
     let db = RepoDb::create(&path, "元信息仓库").expect("创建失败");
-    assert_eq!(db.schema_version().expect("读版本失败"), 17);
+    assert_eq!(db.schema_version().expect("读版本失败"), 18);
     assert_eq!(
         db.meta("name").expect("读名失败").as_deref(),
         Some("元信息仓库")
     );
     assert_eq!(
         db.meta("schema_version").expect("读版本失败").as_deref(),
-        Some("17"),
+        Some("18"),
         "镜像键必须等于权威版本（缺陷 0006）"
     );
     db.close().expect("关闭失败");
 
     let db = RepoDb::open(&path).expect("重开失败");
-    assert_eq!(db.schema_version().expect("读版本失败"), 17);
+    assert_eq!(db.schema_version().expect("读版本失败"), 18);
     assert_eq!(
         db.meta("schema_version").expect("读版本失败").as_deref(),
-        Some("17")
+        Some("18")
     );
     db.close().expect("关闭失败");
 }
@@ -172,6 +172,10 @@ fn upgraded_repo_schema_version_mirror_does_not_diverge() {
              DROP INDEX IF EXISTS idx_program_runs_file;
              DROP TABLE IF EXISTS program_runs;
              DROP TABLE IF EXISTS programs;
+             -- 迁移 0018（D263）加的那一列同样必须拆掉：它是 `ALTER TABLE ... ADD COLUMN`，
+             -- 不拆就会在重跑时报「duplicate column name: scan_scope」——
+             -- 与 0015/0016 那两列同一类陷阱（上面注释里写明「新增 ALTER TABLE 迁移时，
+             -- 必须在这里同步补一条 DROP COLUMN」）。
              PRAGMA user_version = 6;
              INSERT INTO repo_meta (key, value) VALUES ('schema_version', '6')
                ON CONFLICT(key) DO UPDATE SET value = '6';",
@@ -182,14 +186,110 @@ fn upgraded_repo_schema_version_mirror_does_not_diverge() {
     let db = RepoDb::open(&path).expect("重开并升级失败");
     assert_eq!(
         db.schema_version().expect("读版本失败"),
-        17,
-        "迁移应把权威版本升到 17"
+        18,
+        "迁移应把权威版本升到 18"
     );
     assert_eq!(
         db.meta("schema_version").expect("读镜像键失败").as_deref(),
-        Some("17"),
+        Some("18"),
         "升级后镜像键必须跟随权威版本，不得停留在建库时的 6（缺陷 0006）"
     );
+    db.close().expect("关闭失败");
+}
+
+/// **D263 回归：旧库（v17）升级到 v18 后，程序的内容范围列必须可用且默认 `none`。**
+///
+/// 这条专门覆盖 `ALTER TABLE programs ADD COLUMN scan_scope` 这一步：
+///
+/// - 旧库里 `programs` 表**没有**这一列 ⇒ 升级时必须**补上**；
+/// - 补上之后**已有行**的默认值必须是 `'none'`（**不索引内部**）——
+///   升级不该让用户的程序目录突然开始被索引；
+/// - 新写入的行必须能正常取回（不是只"列存在"）。
+#[test]
+fn upgrading_from_v17_adds_the_program_scan_scope_column_with_none_default() {
+    let path = temp_repo_path("meta-upgrade-17");
+    RepoDb::create(&path, "v17 仓库")
+        .expect("创建失败")
+        .close()
+        .expect("关闭失败");
+
+    {
+        let conn = rusqlite::Connection::open(&path).expect("打开原始库失败");
+        // 把库退化成 v17 形态：去掉 0018 加的那一列，版本退回 17。
+        conn.execute_batch(
+            "ALTER TABLE programs DROP COLUMN scan_scope;
+             PRAGMA user_version = 17;",
+        )
+        .expect("退化为 v17 形态失败");
+    }
+
+    let mut db = RepoDb::open(&path).expect("重开并升级失败");
+    assert_eq!(
+        db.schema_version().expect("读版本失败"),
+        18,
+        "迁移应把权威版本升到 18"
+    );
+
+    // 旧行（v17 时代登记的程序）升级后范围必须是 `none`（= 不索引内部）。
+    let source_dir = path.parent().expect("临时目录").join("upgrade-media");
+    std::fs::create_dir_all(&source_dir).expect("创建源目录失败");
+    let source = db
+        .mount_source("r-upgrade", source_dir.to_str().unwrap(), None, None)
+        .expect("挂载源失败");
+    let file_id = "f-upgrade";
+    let now = hp_core::time::now_iso();
+    db.upsert_file(&hp_core::FileIndexRow {
+        id: hp_core::FileId::from_raw(file_id),
+        source_id: source.id.clone(),
+        relative_path: "Games/Old".to_string(),
+        media_type: hp_core::MediaType::Program,
+        marks: Vec::new(),
+        content_hash: None,
+        content_hash_algo: None,
+        content_hash_algo_version: None,
+        perceptual_hash: None,
+        perceptual_hash_algo: None,
+        perceptual_hash_algo_version: None,
+        size: 0,
+        mtime: now.clone(),
+        width: None,
+        height: None,
+        scan_time: now,
+        verify_status: hp_core::VerifyStatus::Ok,
+        thumb_status: hp_core::ThumbStatus::NotGenerated,
+        missing_status: 0,
+        media_info_json: None,
+    })
+    .expect("插入程序行");
+    db.register_program(&hp_repo::NewProgram {
+        file_id: file_id.to_string(),
+        display_name: None,
+        exe_relative_path: Some("Game.exe".into()),
+        alt_launches_json: None,
+        version: None,
+        version_source: None,
+    })
+    .expect("登记程序");
+
+    let row = db
+        .get_program(file_id)
+        .expect("查程序")
+        .expect("程序行必须在");
+    assert_eq!(
+        row.scan_scope,
+        hp_core::ProgramScanScope::None,
+        "升级后新增的程序行默认**不索引内部**"
+    );
+
+    // 新写入的行必须能正常取回（不是只"列存在"）。
+    db.set_program_scan_scope(file_id, hp_core::ProgramScanScope::Media)
+        .expect("写内容范围失败");
+    let row = db
+        .get_program(file_id)
+        .expect("查程序")
+        .expect("程序行必须在");
+    assert_eq!(row.scan_scope, hp_core::ProgramScanScope::Media);
+
     db.close().expect("关闭失败");
 }
 
