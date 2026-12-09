@@ -790,6 +790,30 @@ export default async function run() {
     })(),
     "假暂停 = 一个按了没反应的按钮",
   );
+
+  // ---- 登记 / 取消登记后**源面板要重读目录树**（D265 真机实测补上的联动）----
+  //
+  // 登记一个程序会在源面板的目录树里**多出一个程序目录节点**（程序根要建成
+  // **目录**节点，见 `hp-repo` 的 `source_tree` 模块文档），而那棵树的
+  // "这是不是程序"标记正是右键菜单分档的**唯一依据**（D264）。
+  //
+  // 不刷新的话：用户在源面板右键那个目录会拿到**普通目录**的菜单
+  // （「登记为程序」）——而它其实已经是程序了，用户会以为"登记没生效"。
+  //
+  // 刷新走 `app.refresh()`（递增 `refreshKey`，源面板据此重取 `source.tree`）。
+  check(
+    "登记 / 取消登记后**触发全局刷新**（源面板的目录树要跟着重读，否则右键菜单分档用的是旧状态）",
+    (() => {
+      const register = /await programRegister\(\{[\s\S]*?\}\);[\s\S]*?app\.refresh\(\)/.test(
+        panelSrc,
+      );
+      const unregister = /await programUnregister\([^)]*\);[\s\S]*?app\.refresh\(\)/.test(
+        panelSrc,
+      );
+      return register && unregister;
+    })(),
+    "登记后源面板不知情 ⇒ 用户右键拿到的还是普通目录菜单",
+  );
 }
 
 /** `existsSync` 的薄包装（本文件只用来做文件布局断言）。 */

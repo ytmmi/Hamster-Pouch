@@ -340,12 +340,21 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
       }
       setCandidates(null);
       await reload();
+      // **源面板的目录树也要重读**（`app.refresh()` 递增 `refreshKey`，源面板据此
+      // 重取 `source.tree`）。
+      //
+      // 为什么必须刷新：登记一个程序会在源面板的目录树里**多出一个程序目录节点**
+      // （D265 的修法——程序根要建成**目录**节点），而那棵树的"这是不是程序"标记
+      // 正是右键菜单分档的**唯一依据**（D264）。不刷新的话，用户在源面板右键那个
+      // 目录会拿到**普通目录**的菜单（「登记为程序」），而它其实已经是程序了——
+      // 用户会以为"登记没生效"，再点一次反而报错。
+      app.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
-  }, [repoId, candidates, picked, reload]);
+  }, [repoId, candidates, picked, reload, app]);
 
   const unregister = useCallback(
     async (fileId: string) => {
@@ -361,6 +370,9 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
       try {
         await programUnregister(repoId, fileId);
         await reload();
+        // 同上：取消登记后源面板的目录树里那个程序目录节点会消失，
+        // 不重读的话用户会继续看到"这是程序"的菜单（含「取消登记」）。
+        app.refresh();
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       } finally {
