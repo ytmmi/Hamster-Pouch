@@ -189,6 +189,95 @@ fn query_files_media_type_set_filter() {
     db.close().expect("关闭失败");
 }
 
+/// **`program` 这一档必须能被筛出来**（2026-12-10 真机实测抓到的缺陷的回归防护）。
+///
+/// 缺陷形状：`query_files` 把媒体类型集合拆成**固定旗标**（`?2..?6`），
+/// 而 D262 新增 `MediaType::Program` 时**没有跟着加第六个旗标**。
+/// 于是只筛 `program` 时那五个旗标全是 0 ⇒ 命中 SQL 里「全为 0 ⇒ **不筛**」
+/// 那一支 ⇒ **`program.list` 把库里所有文件都当成程序返回**
+/// （实测一次返回 500 条，而当时只登记了 1 个程序——程序预览面板里全是普通文件）。
+///
+/// 这条用例守的正是那个"少一个旗标 ⇒ 这一档永远筛不出来"的形状：
+/// 只筛 `program` 时**必须**只返回程序行，且**一条普通文件都不能混进来**。
+#[test]
+fn query_files_can_filter_the_program_media_type() {
+    let path = temp_path("mediatypes-program");
+    let mut db = RepoDb::create(&path, "仓库").expect("创建仓库失败");
+    let s = db
+        .mount_source("repo-1", "C:/mixed", None, None)
+        .expect("挂载失败");
+
+    let make = |rel: &str, media_type: MediaType| FileIndexRow {
+        id: FileId::generate(),
+        source_id: s.id.clone(),
+        relative_path: rel.to_string(),
+        media_type,
+        marks: Vec::new(),
+        content_hash: Some(format!("h-{rel}")),
+        content_hash_algo: Some("BLAKE3".to_string()),
+        content_hash_algo_version: Some(1),
+        perceptual_hash: None,
+        perceptual_hash_algo: None,
+        perceptual_hash_algo_version: None,
+        size: 1,
+        mtime: "1".to_string(),
+        width: None,
+        height: None,
+        scan_time: "t".to_string(),
+        verify_status: VerifyStatus::Ok,
+        thumb_status: ThumbStatus::NotGenerated,
+        missing_status: 0,
+        media_info_json: None,
+    };
+    for (rel, media_type) in [
+        ("Games/Alice", MediaType::Program),
+        ("Games/Bob", MediaType::Program),
+        ("Photos/a.jpg", MediaType::Image),
+        ("Clips/b.mp4", MediaType::Video),
+    ] {
+        db.upsert_file(&make(rel, media_type))
+            .expect("写入文件索引失败");
+    }
+
+    let names = |media_types: &[MediaType]| -> Vec<String> {
+        let (rows, _) = db
+            .query_files(
+                "repo-1",
+                &hp_repo::FileQueryFilter {
+                    media_types,
+                    source_id: Some(s.id.as_str()),
+                    ..Default::default()
+                },
+                None,
+                100,
+            )
+            .expect("查询失败");
+        let mut rels: Vec<String> = rows.into_iter().map(|r| r.relative_path).collect();
+        rels.sort();
+        rels
+    };
+
+    assert_eq!(
+        names(&[MediaType::Program]),
+        vec!["Games/Alice", "Games/Bob"],
+        "只筛 program 时必须只返回程序行——普通文件一条都不能混进来"
+    );
+    // 反向：筛其它类型时**不能**把程序行带出来（旗标集合是并集，不是"全都要"）。
+    assert_eq!(
+        names(&[MediaType::Image]),
+        vec!["Photos/a.jpg"],
+        "程序行不属于图像档"
+    );
+    // 媒体 + 程序并集：两边都在（这一档以前永远进不来）。
+    assert_eq!(
+        names(&[MediaType::Image, MediaType::Program]),
+        vec!["Games/Alice", "Games/Bob", "Photos/a.jpg"],
+        "program 与其它类型可以并集筛选"
+    );
+
+    db.close().expect("关闭失败");
+}
+
 /// 目录前缀过滤：`dir_prefix=Raw` 仅返回 `Raw/` 及其子孙，不含 `RawX/` 与根目录文件。
 #[test]
 fn query_files_dir_prefix_filter() {

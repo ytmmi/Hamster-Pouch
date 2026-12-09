@@ -644,7 +644,7 @@ impl RepoDb {
             .dir_prefix
             .filter(|p| !p.trim().is_empty())
             .map(|p| format!("{}/%", escape_like(p.trim_matches('/'))));
-        // 媒体类型集合 → **五个固定旗标**（与 `query_album_members_page` 同一手法）：
+        // 媒体类型集合 → **六个固定旗标**（与 `query_album_members_page` 同一手法）：
         // 这样 SQL 是静态的、参数个数固定，不必按集合长度拼 `IN (...)` 并把游标参数的
         // 编号整体挪位（`?N` 是手写的，动态长度会让人算错）。
         let want_image = filter.media_types.contains(&MediaType::Image) as i64;
@@ -652,6 +652,14 @@ impl RepoDb {
         let want_audio = filter.media_types.contains(&MediaType::Audio) as i64;
         let want_text = filter.media_types.contains(&MediaType::Text) as i64;
         let want_pdf = filter.media_types.contains(&MediaType::Pdf) as i64;
+        // **`program` 这一旗标不能少**（2026-12-10 真机实测抓到的缺陷）：
+        // 少它 ⇒ 只筛 `program` 时**五个旗标全是 0** ⇒ 命中 SQL 里
+        // 「`?2..?6` 全为 0 ⇒ 不筛」那一支 ⇒ **`program.list` 把库里所有文件都当成程序返回**
+        // （实测一次返回 500 条，而当时只登记了 1 个程序——程序预览面板里全是普通文件）。
+        //
+        // 为什么它当初不在：程序这一档是 D262 才加的，而 `query_files` 的旗标集合
+        // 从那时起就没跟着加。**"少一个取值"在这里不是"少一个选项"，而是"这一档永远筛不出来"**。
+        let want_program = filter.media_types.contains(&MediaType::Program) as i64;
         // 键集谓词：`(relative_path, source_id, id) > (游标三元组)`，展开写以避开行值比较的方言差异。
         let after = cursor.map(|_| {
             "(f.relative_path > ?10
@@ -665,12 +673,13 @@ impl RepoDb {
              WHERE s.repo_id = ?1
                AND s.mounted = 1
                AND f.missing_status = 0
-               AND ((?2 = 0 AND ?3 = 0 AND ?4 = 0 AND ?5 = 0 AND ?6 = 0)
+               AND ((?2 = 0 AND ?3 = 0 AND ?4 = 0 AND ?5 = 0 AND ?6 = 0 AND ?14 = 0)
                     OR (?2 = 1 AND f.media_type = 'image')
                     OR (?3 = 1 AND f.media_type = 'video')
                     OR (?4 = 1 AND f.media_type = 'audio')
                     OR (?5 = 1 AND f.media_type = 'text')
-                    OR (?6 = 1 AND f.media_type = 'pdf'))
+                    OR (?6 = 1 AND f.media_type = 'pdf')
+                    OR (?14 = 1 AND f.media_type = 'program'))
                AND (?7 IS NULL OR f.source_id = ?7)
                AND (?8 IS NULL OR f.relative_path LIKE ?8 ESCAPE '\\')
                AND (?9 = 0 OR {after})
@@ -700,7 +709,14 @@ impl RepoDb {
                     cursor.relative_path,
                     cursor.source_id,
                     cursor.id,
-                    limit + 1
+                    limit + 1,
+                    // `?14` = `want_program`：**放在最后**，不去动 `?2..?13` 的编号。
+                    //
+                    // 为什么可以放最后：游标谓词里的 `?10..?13` 是**手写**的，
+                    // 追加一个末尾参数不影响它们；而中间的编号若被插进来，
+                    // 那三个手写的 `?N` 就会整体错位（这是"偏移契约"最常见的翻车方式
+                    // ——见规划 §10.1）。
+                    want_program
                 ],
                 row_to_file,
             )

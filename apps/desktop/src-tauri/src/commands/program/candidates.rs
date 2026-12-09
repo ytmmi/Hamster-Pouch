@@ -56,13 +56,15 @@ pub(crate) type VisitFn<'a> = dyn FnMut(&str) -> bool + 'a;
 
 /// 候选探测的**深度预算**：从给定的 `dirPrefix` 往下最多走这么多层。
 ///
-/// 为什么要有预算：`F:\YX` 的组织深度是"分类目录 → 游戏目录 → 引擎子目录"三层，
-/// 不设预算会在 GB 级目录树上走很久。`0` = 只探 `dirPrefix` 本身。
+/// **只有一份**（定义在判据 crate [`hp_core::program_probe::CANDIDATE_MAX_DEPTH`]）：
+/// 候选面板与扫描器剪枝（`hp-scanner` 的 `scan_strategy.rs`）**必须**用同一个数——
+/// 面板说"这是程序"而扫描不剪它，就会出现"面板说这是程序、扫描把内部全索引了"，
+/// 用户登记后又要清一遍。
 ///
 /// 语义与旧实现**一致**（`dirPrefix` 缺省时 = 源根），因此"探查范围根"这个概念
-/// 同时充当了**程序根的上界**：程序根不会比用户给的���围更高
+/// 同时充当了**程序根的上界**：程序根不会比用户给的范围更高
 /// （见 [`hp_core::program_probe::DirIndex::resolve_program_root`]）。
-pub(crate) const CANDIDATE_MAX_DEPTH: usize = 3;
+pub(crate) use hp_core::program_probe::CANDIDATE_MAX_DEPTH;
 
 /// 一个程序根候选的**聚合结果**（落到同一个根上的多条证据合并到一处）。
 ///

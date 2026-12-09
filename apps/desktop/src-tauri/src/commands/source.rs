@@ -468,17 +468,23 @@ pub(crate) fn source_tree(
             let prefixes = db.source_exclusion_prefixes(source.id.as_str())?;
             let paths = db.list_relative_paths_by_source(source.id.as_str())?;
             let paths = retain_visible_paths(paths, &prefixes);
-            let tree = build_source_tree(&paths);
+            // **已登记程序根**（D264）：源面板的右键菜单据此分档
+            // （程序目录给「扫描媒体 / 扫描文档 / 扫描全量 / 取消登记」，
+            // 普通目录给「登记为程序」）。
+            let program_roots = db.program_root_entries(source.id.as_str())?;
+            // 程序根的相对路径要**先取出来**再建树：程序在 `files` 里是**一行**，
+            // 而那一行的 `relative_path` 指向**目录**（`demo\犬公主_alpha2.0_original`）。
+            // 建树函数默认"末段是文件名"，不告诉它就会把程序根当成 `demo` 下的一个
+            // **文件** ⇒ 树里没有这个程序目录的节点 ⇒ 右键菜单那一档永远不出现
+            // （2026-12-10 真机实测抓到的缺陷，见 `hp-repo` 的 `source_tree` 模块文档）。
+            let program_paths: Vec<String> = program_roots.iter().map(|(p, _)| p.clone()).collect();
+            let tree = build_source_tree(&paths, &program_paths);
             let source_id = source.id.as_str().to_string();
             let name = source
                 .alias
                 .clone()
                 .filter(|a| !a.trim().is_empty())
                 .unwrap_or_else(|| last_path_segment(&source.local_path));
-            // **已登记程序根**（D264）：源面板的右键菜单据此分档
-            // （程序目录给「扫描媒体 / 扫描文档 / 扫描全量 / 取消登记」，
-            // 普通目录给「登记为程序」）。
-            let program_roots = db.program_root_entries(source.id.as_str())?;
             out.push(SourceTreeNode {
                 key: format!("src:{source_id}"),
                 name,

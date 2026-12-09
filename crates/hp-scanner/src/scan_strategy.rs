@@ -65,20 +65,27 @@ pub struct StrategyResolver {
     /// 候选判定的**深度预算**（相对源根往下多少层）。
     ///
     /// 为什么要有预算：候选的**目的**是"让用户能登记它"，
-    /// 而 `program.candidates` 的探查预算已经是 3 层（`CANDIDATE_MAX_DEPTH`）。
+    /// 而 `program.candidates` 的探查预算是 [`CANDIDATE_MAX_DEPTH`] 层。
     /// 扫描侧的预算必须**不小于**它，否则会出现"候选面板里有的程序，扫描却把它的
-    /// 内部索引了"这种自相矛盾。因此这里取同样的 3 层。
+    /// 内部索引了"这种自相矛盾。因此这里取**同一个**常量（不是各写一个数字）。
     ///
     /// **超出预算的目录一律按 `full` 处理**（照常索引）：宁可多索引一些，
     /// 也不要把一个用户能登记的程序静默地当成普通目录。
     candidate_depth_budget: usize,
 }
 
-/// 候选判定的深度预算（与 `program.candidates` 的 `CANDIDATE_MAX_DEPTH` 同值）。
+/// 候选判定的深度预算。
 ///
-/// **两处必须一致**：候选面板能看见的程序，扫描也必须当候选处理。
-/// 不一致的后果是"面板说这是程序、扫描把内部全索引了"——用户登记后又要清一遍。
-pub const CANDIDATE_MAX_DEPTH: usize = 3;
+/// **只有一份**（定义在判据 crate [`hp_core::program_probe::CANDIDATE_MAX_DEPTH`]）：
+/// 候选面板（`commands/program/candidates.rs`）与扫描器剪枝**必须**用同一个数——
+/// 面板说"这是程序"而扫描不剪它，就会出现"面板说这是程序、扫描把内部全索引了"，
+/// 用户登记后又要清一遍（那正是本轮要消灭的"先写几千行再删几千行"）。
+///
+/// ⚠️ 2026-12-10 真机实测修正：这个数原先是 **3**，太浅——`F:\YX` 上 161 个含 exe 的
+/// 目录里有 **61 个在第 4 层及以下之外**，漏掉的那些目录按普通目录处理，
+/// `demo\爱丽丝的摇篮` 一处就建了 **752 行**垃圾。现在是 **6**（覆盖实测语料的全部
+/// exe 目录）。详见 [`hp_core::program_probe::CANDIDATE_MAX_DEPTH`] 的完整实测数据。
+pub use hp_core::program_probe::CANDIDATE_MAX_DEPTH;
 
 impl StrategyResolver {
     /// 构造解析器：已登记程序根的 `(相对路径, 内容范围)` 来自库。
@@ -341,22 +348,62 @@ mod tests {
         );
     }
 
-    /// **候选探查有深度预算**（与 `program.candidates` 同值 3 层）：
+    /// **候选探查有深度预算**（与 `program.candidates` **同一个常量**）：
     /// 超出预算的目录按 `full` 处理（宁可多索引，也不要把用户能登记的程序
     /// 静默当成普通目录）。
+    ///
+    /// ⚠️ 2026-12-10 真机实测修正：预算原先是 **3 层**，太浅——`F:\YX` 上 161 个
+    /// 含 exe 的目录里有 **61 个在第 4 层及以下之外**（最深在第 7 层）。漏掉的那些
+    /// 目录按普通目录处理，其内部的素材图被逐张索引：`demo\爱丽丝的摇篮` 一处就建了
+    /// **752 行**垃圾（实测库内行数），`demo\棘罪修女` 218 行。
+    ///
+    /// ⇒ **预算太浅不只是"少报几个候选"，而是让剪枝失效**——那正是本轮要消灭的
+    /// "先写几千行再删几千行"。现在预算是 **6**（覆盖实测语料的全部 exe 目录）。
+    ///
+    /// 这条用例因此从"3 层以内是候选、4 层超预算"改成"**在预算内**是候选、
+    /// **超预算**是 full"——**跟着常量走**，不再写死层数：写死层数的话，
+    /// 下一次调预算时这条用例会**假红**（而它本该守的是"预算这个机制存在"）。
     #[test]
     fn candidate_detection_is_depth_bounded() {
         let mut resolver = StrategyResolver::new(Vec::new());
         let dir = listing(&[("Game.exe", 4096)], &[]);
-        // 3 层以内：候选。
+        // 预算内：候选。构造一条刚好在预算内的路径（层数 = 预算）。
+        let within = std::iter::repeat_n("a", CANDIDATE_MAX_DEPTH)
+            .collect::<Vec<_>>()
+            .join("/");
         assert_eq!(
-            resolver.resolve("a/b/c", Some(&dir)),
-            ScanStrategy::ProgramCandidate
+            resolver.resolve(&within, Some(&dir)),
+            ScanStrategy::ProgramCandidate,
+            "预算内的含 exe 目录必须是候选（它就是用户能登记的程序）"
         );
-        // 4 层：超出预算 ⇒ `full`。
-        assert_eq!(resolver.resolve("a/b/c/d", Some(&dir)), ScanStrategy::Full);
+        // 超出一层：超出预算 ⇒ `full`。
+        let beyond = format!("{within}/b");
+        assert_eq!(
+            resolver.resolve(&beyond, Some(&dir)),
+            ScanStrategy::Full,
+            "超出预算的目录按 full 处理（宁可多索引，也不要静默跳过用户的目录）"
+        );
         // 源根本身永远不当候选（它不可能是程序根）。
         assert_eq!(resolver.resolve("", Some(&dir)), ScanStrategy::Full);
+    }
+
+    /// **预算至少覆盖实测语料里的 exe 深度**（`F:\YX` 实测：最深在第 7 层，
+    /// 第 4 层及以下就有 61 个）。这条用例钉住"预算不能被调回一个浅值"——
+    /// 它守的正是 2026-12-10 那次真机实测修掉的缺陷。
+    #[test]
+    fn candidate_budget_covers_the_measured_exe_depths_of_the_real_material() {
+        // `F:\YX` 实测的含 exe 目录深度分布：{2:55, 3:45, 4:18, 5:19, 6:20, 7:4}。
+        // 预算必须 **≥ 6**：否则第 4~7 层的那些目录会被当成普通目录，
+        // 其内部素材被逐张索引（实测 752 行 / 218 行垃圾）。
+        //
+        // 用 `black_box` 让这个值**运行期**才确定：直接写 `CANDIDATE_MAX_DEPTH >= 6`
+        // 会被 clippy 判成常量断言——而这条用例要的恰恰是"盯着那个常量别被调浅"。
+        let budget = std::hint::black_box(CANDIDATE_MAX_DEPTH);
+        assert!(
+            budget >= 6,
+            "候选深度预算（{budget}）浅于实测语料的 exe 深度（最深 7 层）——\
+             剪枝会失效，程序目录的内部素材会被逐张索引"
+        );
     }
 
     /// **读不到目录**时按 `full` 处理（判据落空 ⇒ 宁可多索引）。
