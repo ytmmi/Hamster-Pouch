@@ -25,182 +25,31 @@ use serde::Deserialize;
 use tauri::State;
 
 use super::super::shared::ApiResponse;
+use super::candidates::discover_candidates;
 use crate::AppState;
 
 // ============================== 候选探测（只读目录项）==============================
-
-/// 主 exe 的**黑名单**：这些名字的可执行文件几乎从不代表"启动这个程序"。
-///
-/// 全部来自规划 §3.2 ② 的实测语料（`F:\YX` 上真实出现过的那批）。
-/// 它们是**排除项**而不是"白名单之外的都排除"——反例太多，白名单必错。
-const EXE_BLACKLIST: &[&str] = &[
-    "unitycrashhandler64.exe",
-    "unitycrashhandler32.exe",
-    "notification_helper.exe",
-    "chromedriver.exe",
-    "patchinstaller.exe",
-    "补丁安装程序.exe",
-    "resetconfig.exe",
-    "opensavefolder.exe",
-    "config.exe",
-    "configtool.exe",
-    "エンジン設定.exe",
-    "setup.exe",
-    "uninst.exe",
-    "uninstall.exe",
-    "vcredist_x64.exe",
-    "vcredist_x86.exe",
-    "dxsetup.exe",
-    "dotnetfx.exe",
-];
-
-/// 引擎指纹（规划 §3.2 ③）：命中任意一条即认为"这个目录里像是个程序"。
-///
-/// **只是建议，不能当事实**：这些指纹在实测语料里很整齐，但它们只用于给候选排优先级，
-/// 用户仍要勾选确认。返回的字符串是给人看的证据（面板上显示"命中了什么"）。
-fn engine_evidence(dir: &Path) -> Vec<String> {
-    let mut evidence = Vec::new();
-    let has = |name: &str| dir.join(name).exists();
-    // Unity
-    if has("UnityPlayer.dll") {
-        evidence.push("UnityPlayer.dll".into());
-    }
-    if has("GameAssembly.dll") {
-        evidence.push("GameAssembly.dll".into());
-    }
-    if has("MonoBleedingEdge") {
-        evidence.push("MonoBleedingEdge/".into());
-    }
-    // NW.js（RPG Maker MV/MZ 等）
-    if has("nw.dll") {
-        evidence.push("nw.dll".into());
-    }
-    if has("package.json") {
-        evidence.push("package.json".into());
-    }
-    if has("nw_100_percent.pak") {
-        evidence.push("nw_100_percent.pak".into());
-    }
-    // Unreal
-    if has("Manifest_UFSFiles_Win64.txt") {
-        evidence.push("Manifest_UFSFiles_Win64.txt".into());
-    }
-    // Electron / Chromium 内核
-    if has("icudtl.dat") {
-        evidence.push("icudtl.dat".into());
-    }
-    if has("resources.pak") {
-        evidence.push("resources.pak".into());
-    }
-    // Kirikiri（KAG）：`*.xp3` 是**目录项后缀**，只需列出目录，不读文件内容。
-    if let Some(entry) = first_entry_with_ext(dir, "xp3") {
-        evidence.push(format!("{}（Kirikiri）", entry));
-    }
-    evidence
-}
-
-/// 目录里第一个指定扩展名的**目录项名**（只读目录枚举，不打开文件）。
-fn first_entry_with_ext(dir: &Path, ext: &str) -> Option<String> {
-    let entries = std::fs::read_dir(dir).ok()?;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_str()?;
-        if name.to_ascii_lowercase().ends_with(&format!(".{ext}")) {
-            return Some(name.to_string());
-        }
-    }
-    None
-}
-
-/// 目录**直接子项**里的候选 exe（已去黑名单、按相似度粗排）。
-///
-/// **只看直接子项**，不下探：程序根默认就是用户选中的那一层（规划 §4.3 第 3 条），
-/// 下探会造出"比用户心智低一层"的候选。
-///
-/// 排序口径（P0 只要求"能把干扰项排除、能给出主 exe 候选"，精排留 P2）：
-/// 1. 名字里含目录名的主干（`Game` / `Launcher` / `Start` 这类词优先）；
-/// 2. 体积大的优先（Unity 的 stub 只有几百 KB，真实主程序通常更大）；
-/// 3. 字母序兜底，保证同一目录多次调用的顺序**稳定**。
-fn exe_candidates(dir: &Path) -> Vec<ProgramLaunchItem> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut scored: Vec<(u8, u64, String)> = Vec::new();
-    for entry in entries.flatten() {
-        let Ok(meta) = entry.metadata() else { continue };
-        if !meta.is_file() {
-            continue;
-        }
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if !name.to_ascii_lowercase().ends_with(".exe") {
-            continue;
-        }
-        if EXE_BLACKLIST.contains(&name.to_ascii_lowercase().as_str()) {
-            continue;
-        }
-        // 打分：越小越靠前。0 = 名字像启动器，1 = 其它。
-        let stem = name.to_ascii_lowercase();
-        let looks_like_launcher = ["game", "launcher", "start", "开始游戏", "启动"]
-            .iter()
-            .any(|kw| stem.contains(kw));
-        scored.push((
-            if looks_like_launcher { 0 } else { 1 },
-            meta.len(),
-            name.to_string(),
-        ));
-    }
-    scored.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
-    scored
-        .into_iter()
-        .map(|(_, _, name)| ProgramLaunchItem {
-            label: name
-                .rsplit_once('.')
-                .map(|(stem, _)| stem.to_string())
-                .unwrap_or_else(|| name.clone()),
-            path: name,
-        })
-        .collect()
-}
-
-/// `dir` 的直接子目录里，是否还有一个"更像程序"的目录（规划 §3.2 ① 的实测形态）。
-///
-/// 实测样本：用户视角的程序是 `多娜多娜`，而 exe 在 `多娜多娜ver1.1\` 这一层。
-/// 这里**只给提示、不自动下移**——由用户决定（规划 §4.3 第 3 条）。
-fn nested_program_hint(dir: &Path) -> Option<String> {
-    let entries = std::fs::read_dir(dir).ok()?;
-    let mut best: Option<(usize, String)> = None;
-    for entry in entries.flatten() {
-        let Ok(meta) = entry.metadata() else { continue };
-        if !meta.is_dir() {
-            continue;
-        }
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        // 只看**一层**子目录里有没有非黑名单的 exe。
-        let child = dir.join(name);
-        let count = exe_candidates(&child).len();
-        if count > 0 && best.as_ref().is_none_or(|(n, _)| count > *n) {
-            best = Some((count, name.to_string()));
-        }
-    }
-    best.map(|(_, name)| name)
-}
-
-/// 判断一个目录是不是**值得列成候选**：有引擎指纹，或有非黑名单的 exe。
-///
-/// **空目录、只有压缩包的目录、不是程序的目录一律不给候选**（规划 §3.2 ⑥）：
-/// `新建文件夹\ATC\` 是空目录、`GalGema\` 里 20 个压缩包与 2 个目录平级——
-/// 前者不该冒出来，后者只该冒出目录那一半。
-fn is_program_candidate(dir: &Path) -> bool {
-    !engine_evidence(dir).is_empty() || !exe_candidates(dir).is_empty()
-}
-
-/// 候选探测的**深度预算**：从给定的 `dirPrefix` 往下最多走这么多层。
-///
-/// 为什么要有预算：`F:\YX` 的组织深度是"分类目录 → 游戏目录 → 引擎子目录"三层，
-/// 不设预算会在 GB 级目录树上走很久。`0` = 只探 `dirPrefix` 本身。
-const CANDIDATE_MAX_DEPTH: usize = 3;
+//
+// 候选探测的**判据**在 `hp-core::program_probe`（纯函数，逐条用例钉死），
+// **取材**（`read_dir` 一次枚举）在 `commands/program/candidates.rs`。
+// 本文件只负责"取到源 → 调发现 → 组装应答"。
+//
+// ## 为什么发现侧是 exe 优先（而不是"每个目录都探测一遍"）
+//
+// 旧实现对每个目录跑 10 次 `exists()` + 一次 `read_dir` + 每个条目一次 `metadata()`，
+// 外加 `nested_program_hint` 对每个子目录**再来一遍**——大游戏库上是 10^5 量级的
+// 系统调用，而且**同步跑在 UI 线程**，界面直接冻住。
+//
+// 新口径：每个目录**只枚举一次**，采到的名字同时用于判指纹、判 exe、判程序性；
+// 既没有 exe 也没有指纹的目录**直接出局**。详见 `candidates.rs` 的模块文档。
+//
+// ## 程序根在哪一层（规划 §4.3）
+//
+// **含 exe 的目录 ≠ 程序根**（实测：`SLG\多娜多娜\多娜多娜ver1.1\` 才有 exe，
+// 用户心里的程序是 `多娜多娜`）。因此发现分两段：先找 exe，再判定程序根
+// （指纹自带边界 / 父目录是程序集合 / 否则上移一层并给提示）。
+//
+// **这里绝不自动登记**：候选只是建议，落库由用户点确认（规划 §4.3 的半自动裁决）。
 
 /// `program.candidates`：列出**尚未登记**的程序候选（读完即用，**不落库**）。
 #[tauri::command]
@@ -223,82 +72,21 @@ pub(crate) fn program_candidates(
                 .program_root_prefixes(source.id.as_str())?
                 .into_iter()
                 .collect();
-            let start = match dir_prefix.as_deref().map(str::trim) {
-                Some(p) if !p.is_empty() => root.join(p),
-                _ => root.to_path_buf(),
-            };
-            collect_candidates(
+            candidates.extend(discover_candidates(
                 root,
-                &start,
+                dir_prefix.as_deref(),
                 source.id.as_str(),
                 &registered,
-                0,
-                &mut candidates,
-            );
-            // 排序稳定：按相对路径，保证同一批候选每次列出的顺序一致。
-            candidates.sort_by(|a: &ProgramCandidate, b: &ProgramCandidate| {
-                a.dir_relative_path.cmp(&b.dir_relative_path)
-            });
+            ));
         }
+        // 排序稳定：按相对路径，保证同一批候选每次列出的顺序一致。
+        candidates.sort_by(|a: &ProgramCandidate, b: &ProgramCandidate| {
+            a.dir_relative_path.cmp(&b.dir_relative_path)
+        });
         Ok(ProgramCandidatesResult { candidates })
     });
     api_from_hp(outcome)
 }
-
-/// 递归收集候选（带深度预算）。`depth` 以 `start` 为 0。
-fn collect_candidates(
-    root: &Path,
-    dir: &Path,
-    source_id: &str,
-    registered: &BTreeSet<String>,
-    depth: usize,
-    out: &mut Vec<ProgramCandidate>,
-) {
-    let rel = dir
-        .strip_prefix(root)
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_default();
-    // 已登记的程序根：**整支跳过**（它的内部也不会再有"该登记"的东西）。
-    if !rel.is_empty() && registered.contains(&rel) {
-        return;
-    }
-    if depth > 0 && is_program_candidate(dir) {
-        let evidence = engine_evidence(dir);
-        let exes = exe_candidates(dir);
-        out.push(ProgramCandidate {
-            dir_relative_path: rel.clone(),
-            source_id: source_id.to_string(),
-            evidence,
-            exe_candidates: exes,
-            nested_program_hint: nested_program_hint(dir),
-        });
-        // 命中候选后**仍然下探**：`多娜多娜` 与 `多娜多娜ver1.1` 都要出现在候选里，
-        // 由用户决定登记哪一个（"用户在哪看到目录就在哪登记"）。
-    }
-    if depth >= CANDIDATE_MAX_DEPTH {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    // 子目录名先收集再排序：`read_dir` 的顺序不保证，不稳定会让候选列表每次抖动。
-    let mut subdirs: Vec<_> = entries
-        .flatten()
-        .filter_map(|e| {
-            let meta = e.metadata().ok()?;
-            meta.is_dir().then(|| e.path())
-        })
-        .collect();
-    subdirs.sort();
-    for sub in subdirs {
-        collect_candidates(root, &sub, source_id, registered, depth + 1, out);
-    }
-}
-
-/// `depth` 从 0 起算时，`start` 自身不该被当成候选（它是用户给的过滤前缀），
-/// 因此上面的判断用 `depth > 0`。但根目录调用时 `depth == 0` 也要探——
-/// 这里用一个包装把"第一次调用"标成 1，让语义统一。
-fn _depth_note() {}
 
 // ============================== 登记 / 取消登记 ==============================
 
@@ -967,42 +755,6 @@ mod tests {
         assert_eq!(derive_version_from_name("demo/Train45"), None);
         // 大多数目录什么都没有。
         assert_eq!(derive_version_from_name("RPG/苍魔锻造"), None);
-    }
-
-    #[test]
-    fn exe_candidates_exclude_blacklist_and_prefer_launchers() {
-        let dir = tempfile::tempdir().expect("临时目录");
-        let p = dir.path();
-        std::fs::write(p.join("UnityCrashHandler64.exe"), b"x").unwrap();
-        std::fs::write(p.join("notification_helper.exe"), b"x").unwrap();
-        std::fs::write(p.join("Game.exe"), vec![0u8; 4096]).unwrap();
-        std::fs::write(p.join("zzz_helper.exe"), b"x").unwrap();
-        let got = exe_candidates(p);
-        let names: Vec<&str> = got.iter().map(|c| c.path.as_str()).collect();
-        assert_eq!(
-            names,
-            vec!["Game.exe", "zzz_helper.exe"],
-            "黑名单外的干扰项必须排除，且 Game 在前"
-        );
-        assert_eq!(got[0].label, "Game", "标签是去扩展名的文件名");
-    }
-
-    #[test]
-    fn engine_evidence_reads_directory_entries_only() {
-        let dir = tempfile::tempdir().expect("临时目录");
-        let p = dir.path();
-        std::fs::write(p.join("UnityPlayer.dll"), b"x").unwrap();
-        std::fs::write(p.join("data.xp3"), b"x").unwrap();
-        let evidence = engine_evidence(p);
-        assert!(evidence.iter().any(|e| e == "UnityPlayer.dll"));
-        assert!(evidence.iter().any(|e| e.contains("Kirikiri")));
-    }
-
-    #[test]
-    fn empty_directory_is_not_a_candidate() {
-        // `新建文件夹\ATC\` 是空目录（实测），不该冒出来当候选。
-        let dir = tempfile::tempdir().expect("临时目录");
-        assert!(!is_program_candidate(dir.path()));
     }
 
     #[test]

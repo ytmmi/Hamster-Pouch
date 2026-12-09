@@ -51,6 +51,7 @@ pub mod plugin_contribution;
 mod plugin_row;
 mod plugin_types;
 mod plugin_validate;
+pub mod program_probe;
 pub mod rating;
 pub mod repo;
 pub mod setting_registry;
@@ -126,6 +127,11 @@ pub use plugin::{
 pub use plugin_contribution::{
     Contribution, ContributionKind, DataQueryReturns, PluginDataQueryDecl, PluginEventDecl,
     is_valid_contribution_id,
+};
+pub use program_probe::{
+    DirIndex, DirListing, EXE_BLACKLIST, ExeCandidate, FileEntry, ProgramRoot, ProgramRootKind,
+    is_blacklisted_exe, is_relevant_file, is_within_scope, join_relative, looks_like_launcher,
+    parent_of, path_tail,
 };
 pub use rating::{RATING_MAX, RATING_MIN, Rating, validate_rating};
 pub use repo::RepoId;

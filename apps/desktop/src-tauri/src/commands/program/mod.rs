@@ -15,7 +15,8 @@
 //!
 //! ## 文件分工
 //!
-//! - `register.rs`：候选探测、登记、取消登记、列表、详情、更新、统计（读写两侧）；
+//! - `register.rs`：登记、取消登记、列表、详情、更新、统计（读写两侧）；
+//! - `candidates.rs`：**候选发现**（exe 优先枚举 + 程序根边界判定，判据在 `hp-core`）；
 //! - `icon.rs`：图标三档回落与缓存；
 //! - `launch.rs`：启动（**安全边界都在这一条上**）与进程结算。
 //!
@@ -28,6 +29,7 @@
 //! 2. **`program.launch` 的三道边界缺一不可**（见 `launch.rs` 的模块文档）。
 //! 3. **程序目录不递归索引**（扫描器的 `filter_entry` 剪枝，见 `hp-scanner`）。
 
+pub(crate) mod candidates;
 pub(crate) mod icon;
 pub(crate) mod launch;
 pub(crate) mod register;
