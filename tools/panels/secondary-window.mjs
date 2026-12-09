@@ -36,6 +36,8 @@ const WINDOW_FILES = [
   "apps/desktop/src/app_ui/panels/mediaPreviewMenu.tsx",
   "apps/desktop/src/app_ui/panels/mediaPreviewDropdown.tsx",
   "apps/desktop/src/app_ui/panels/mediaPreviewToolbar.tsx",
+  // 程序档案的 **tag 候选菜单**（阶段 6）：tag 块的「添加 tag」弹出的词库菜单。
+  "apps/desktop/src/app_ui/panels/programprofile/ProgramTagBlock.tsx",
 ];
 const sources = Object.fromEntries(
   WINDOW_FILES.map((p) => [p, readFileSync(join(ROOT, p), "utf8")]),

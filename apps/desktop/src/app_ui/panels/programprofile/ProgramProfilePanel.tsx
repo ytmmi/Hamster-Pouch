@@ -42,6 +42,8 @@ import { ContextMenu } from "../../menu/ContextMenu";
 import { usePanelSettingValue, usePanelSwitch } from "../../shared/settingValue";
 import { TextCover } from "../programpreview/ProgramIcon";
 import { orPlaceholder, runStatsParts } from "../programpreview/programView";
+import { ProgramTagBlock } from "./ProgramTagBlock";
+import { writeProgramMark } from "./programProfileOps";
 import { normalizeProgramStyle, PROGRAM_STYLE_SETTING_KEY } from "./programStyle";
 import type { ProgramDetail, ProgramLaunchItem } from "../../shared/types";
 
@@ -73,7 +75,30 @@ export function ProgramProfilePanel({ api: _api }: { api: PanelRenderCtx["api"] 
   const [running, setRunning] = useState(false);
   const [editing, setEditing] = useState<"version" | "description" | "name" | null>(null);
   const [editValue, setEditValue] = useState("");
+  /**
+   * 当前打开的二级菜单。
+   *
+   * **tag 菜单与标记菜单互斥**（同一个 `menu` 状态，另有 `menuKind` 区分）：
+   * 两块各有一个候选菜单，同时开着既没意义、也会互相遮挡。
+   */
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menuKind, setMenuKind] = useState<"tags" | "marks">("marks");
+
+  /**
+   * 两个候选菜单的开关（tag 块与标记块各一个，**互斥**）。
+   *
+   * 做成稳定的回调：tag 块的 `useDismissableLayer` 依赖 `onDismiss`，回调每次渲染都是
+   * 新函数会让监听反复重挂——这里用 `useCallback` 固定住引用。
+   */
+  const openTagMenu = useCallback((x: number, y: number) => {
+    setMenuKind("tags");
+    setMenu({ x, y });
+  }, []);
+  const openMarkMenu = useCallback((x: number, y: number) => {
+    setMenuKind("marks");
+    setMenu({ x, y });
+  }, []);
+  const closeMenu = useCallback(() => setMenu(null), []);
 
   const reload = useCallback(async () => {
     if (!repoId || !fileId) {
@@ -192,7 +217,10 @@ export function ProgramProfilePanel({ api: _api }: { api: PanelRenderCtx["api"] 
    * 增删一个**标记**（`file_marks`；固定清单、蓝图按 id 分派）。
    *
    * 与 tag 是**两套独立的读写**（裁决 2）：这里走 `file.setMarks` 的 `add`/`remove`，
-   * 绝不写 `file_tags`；tag 的增删走 `tag.*` 那一族。
+   * 绝不写 `file_tags`；tag 的增删走 `tag.*` 那一族（见 `ProgramTagBlock`）。
+   *
+   * 写路径本身在 `programProfileOps.ts` 的 `writeProgramMark`——它**只拿得到**
+   * `fileSetMarks`，因此"打标记顺手写 tag 表"这件事在类型上就写不出来。
    */
   const toggleMark = useCallback(
     async (mark: string) => {
@@ -201,12 +229,12 @@ export function ProgramProfilePanel({ api: _api }: { api: PanelRenderCtx["api"] 
       const has = detail.marks.includes(mark);
       setBusy(true);
       try {
-        await fileSetMarks({
-          repoId,
-          fileIds: [fileId],
-          add: has ? undefined : [mark],
-          remove: has ? [mark] : undefined,
-        });
+        await writeProgramMark(
+          { fileSetMarks },
+          { repoId, fileId },
+          mark,
+          !has,
+        );
         await reload();
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -369,21 +397,19 @@ export function ProgramProfilePanel({ api: _api }: { api: PanelRenderCtx["api"] 
 
       {/* ⑤ tag 与标记：**两块，不是一块**（裁决 2）。各自整块收起。 */}
       <div className="pf-blocks">
-        <section className="pf-block" data-block="tags">
-          <h2 className="pf-block-title">{t("program.profile.tags")}</h2>
-          {detail.tags.length === 0 ? (
-            <span className="pf-collapsed">{t("program.profile.tagsEmpty")}</span>
-          ) : (
-            <div className="pf-chips">
-              {detail.tags.map((tag) => (
-                <span key={tag} className="pf-chip pf-chip-tag">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          )}
-        </section>
+        {/* tag 块：`file_tags`。增删走 `tag.add` / `tag.remove`，候选来自仓库 tag 词库。 */}
+        <ProgramTagBlock
+          repoId={repoId}
+          fileId={fileId}
+          tags={detail.tags}
+          onChanged={reload}
+          onError={setError}
+          menu={menuKind === "tags" ? menu : null}
+          onOpenMenu={openTagMenu}
+          onCloseMenu={closeMenu}
+        />
 
+        {/* 标记块：`file_marks`。增删走 `file.setMarks`（固定清单）。 */}
         <section className="pf-block" data-block="marks">
           <h2 className="pf-block-title">{t("program.profile.marks")}</h2>
           {detail.marks.length === 0 ? (
@@ -400,9 +426,7 @@ export function ProgramProfilePanel({ api: _api }: { api: PanelRenderCtx["api"] 
           <div className="pf-block-actions">
             <button
               className="pf-btn"
-              onClick={() =>
-                setMenu({ x: window.innerWidth / 2, y: 120 })
-              }
+              onClick={() => openMarkMenu(window.innerWidth / 2, 120)}
             >
               {t("program.profile.addMark")}
             </button>
@@ -425,7 +449,8 @@ export function ProgramProfilePanel({ api: _api }: { api: PanelRenderCtx["api"] 
         </section>
       )}
 
-      {menu !== null && (
+      {/* 标记菜单：**只在标记块打开时**渲染（tag 菜单在 `ProgramTagBlock` 里）。 */}
+      {menu !== null && menuKind === "marks" && (
         <ContextMenu x={menu.x} y={menu.y}>
           {/* 标记是**固定清单**：候选由清单渲染，不手写（D262 裁决 5 的连带项）。 */}
           {MARK_CHOICES.map((mark) => (

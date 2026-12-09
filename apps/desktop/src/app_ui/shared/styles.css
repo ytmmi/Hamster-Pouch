@@ -5980,8 +5980,22 @@ button.danger {
 }
 
 /* 两类 chip 的**配色不同**：它们不是同一样东西（tag 自由命名 / 标记固定清单）。 */
+
+/* tag chip 里的 ✕（摘掉这一个 tag）：与 chip 同一行、同一字号，不撑高 chip。
+   配色刻意用 accent（tag 自己的色系），与标记 chip 的 warning 色**不混**。 */
 .pf-chip-tag {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pf-chip-tag .tag-pill-x {
+  color: color-mix(in srgb, var(--accent) 70%, var(--fg-dim));
+}
+
+.pf-chip-tag .tag-pill-x:hover:not(:disabled) {
+  color: var(--accent);
 }
 
 .pf-chip-mark {
