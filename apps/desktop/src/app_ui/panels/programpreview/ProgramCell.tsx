@@ -6,7 +6,7 @@
  * `useStableCallback` 包好后传进来。
  */
 
-import { memo, type JSX } from "react";
+import { memo, type DragEvent, type JSX } from "react";
 
 import { ProgramIcon } from "./ProgramIcon";
 import { formatRunDuration, orPlaceholder } from "./programView";
@@ -25,6 +25,11 @@ export interface ProgramCellProps {
   onSelect: (fileId: string, event: { ctrlKey: boolean; shiftKey: boolean }) => void;
   onOpen: (fileId: string) => void;
   onContextMenu: (fileId: string, x: number, y: number) => void;
+  /**
+   * 拖拽起始：写 `application/x-hp-files` 载荷（与媒体预览同一套协议，
+   * tag 表与相册面板因此**零改动**即可接收程序行）。
+   */
+  onDragStart: (fileId: string, e: DragEvent<HTMLDivElement>) => void;
 }
 
 export const ProgramCell = memo(function ProgramCell({
@@ -40,6 +45,7 @@ export const ProgramCell = memo(function ProgramCell({
   onSelect,
   onOpen,
   onContextMenu,
+  onDragStart,
 }: ProgramCellProps): JSX.Element {
   return (
     <div
@@ -50,8 +56,13 @@ export const ProgramCell = memo(function ProgramCell({
       role="button"
       aria-label={name}
       aria-pressed={selected}
+      // 可拖拽：拖到 tag 表 = 打标，拖到相册 = 加成员（载荷协议见 `programDrag.ts`）。
+      // 与媒体预览的单元同款：图标本身 `draggable={false}`（`ProgramIcon` 里），
+      // 否则拖的是图片而不是格子。
+      draggable
       onClick={(e) => onSelect(fileId, { ctrlKey: e.ctrlKey, shiftKey: e.shiftKey })}
       onDoubleClick={() => onOpen(fileId)}
+      onDragStart={(e) => onDragStart(fileId, e)}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
           e.preventDefault();

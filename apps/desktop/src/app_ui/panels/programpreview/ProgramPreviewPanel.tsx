@@ -23,7 +23,7 @@
  * 上千，再按自适应按行虚拟化补——那条路在媒体预览已经跑通，不必重新设计。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX } from "react";
 
 import { useApp } from "../../core/AppContext";
 import type { PanelRenderCtx } from "../../core/panelRegistry";
@@ -40,6 +40,10 @@ import type { ProgramCandidate, ProgramRowItem } from "./programTypes";
 import { useProgramViewState } from "./programSession";
 import { ProgramCell } from "./ProgramCell";
 import { loadAllPrograms } from "./programData";
+import {
+  buildProgramDragPayload,
+  PROGRAM_DRAG_MIME,
+} from "./programDrag";
 import {
   dirTail,
   evidenceSummary,
@@ -134,6 +138,40 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   const onContextMenu = useCallback((fileId: string, x: number, y: number) => {
     setMenu({ fileId, x, y });
   }, []);
+
+  /**
+   * 拖拽起始：把**选中集**序列化成 `application/x-hp-files` 载荷。
+   *
+   * 口径与媒体预览（`panels/mediaPreviewSelection.ts` 的 `dragStart`）**逐条一致**：
+   * 1. 拖拽项不在选中集里 ⇒ 先把它单选出来（拖拽即改选中，与"拖一个没选中的东西
+   *    不该把别的捎上"同一件事）；
+   * 2. 载荷 = 拖拽后的选中集：拖拽项在选中集里就带**整个选中集**（多选拖拽），
+   *    否则只带它自己。
+   *
+   * **载荷协议是既有的**：tag 表（`TagTablePanel`）与相册（`AlbumPanel`）都已经会说
+   * `application/x-hp-files`（`JSON.stringify(string[])`），而程序行在方案 C 下**就是
+   * 一个 `files` 行**（`media_type = 'program'`），因此落点两侧**零改动**即可工作。
+   *
+   * 判据（"带哪些 id"）在纯逻辑模块 `programDrag.ts` 里，门禁直接 import 断言它。
+   *
+   * **一处有意不同**：媒体预览在改选中时顺带 `setSelectedFile`，程序预览**不**这么做
+   * ——本面板里 `selectedFile` 是"程序档案"面板的**载入开关**（双击才载，见 {@link onOpen}），
+   * 拖一下就把档案面板换掉是用户没要的副作用。**载荷本身不受影响**（两条分支的结果一致：
+   * 被拖的不在选中集里 ⇒ 只带它自己；带上了 ⇒ 整个选中集）。
+   */
+  const onDragStart = useCallback(
+    (fileId: string, e: DragEvent<HTMLDivElement>) => {
+      if (!app.selectedIds.has(fileId)) {
+        app.setSelectedIds(new Set([fileId]));
+      }
+      // 载荷取自**拖拽后的选中集**（上一步可能刚把它单选出来）。
+      // 两种读法结果一致：被拖的不在选中集里 ⇒ 只带它自己；带上了 ⇒ 整个选中集。
+      const payload = buildProgramDragPayload(fileId, app.selectedIds);
+      e.dataTransfer.setData(PROGRAM_DRAG_MIME, payload);
+      e.dataTransfer.effectAllowed = "copy";
+    },
+    [app],
+  );
 
   /**
    * 双击 = 切到「程序档案」面板并载入该程序（规划 §7.4）。
@@ -328,6 +366,7 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
               onSelect={onSelect}
               onOpen={onOpen}
               onContextMenu={onContextMenu}
+              onDragStart={onDragStart}
             />
           ))}
         </div>

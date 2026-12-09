@@ -45,11 +45,29 @@ const iconSrc = stripComments(
     "utf8",
   ),
 );
+const cellSrc = stripComments(
+  readFileSync(
+    join(ROOT, "apps/desktop/src/app_ui/panels/programpreview/ProgramCell.tsx"),
+    "utf8",
+  ),
+);
+const dragSrc = readFileSync(
+  join(ROOT, "apps/desktop/src/app_ui/panels/programpreview/programDrag.ts"),
+  "utf8",
+);
 const apiSrc = readFileSync(join(ROOT, "apps/desktop/src/app_ui/shared/api/program.ts"), "utf8");
 
 /** 纯逻辑模块（门禁直接 import —— 这是"按行为断言"的前提）。 */
 const view = await import(
   pathToFileURL(join(ROOT, "apps/desktop/src/app_ui/panels/programpreview/programView.ts")).href
+);
+/** 拖拽载荷的纯逻辑模块（同上：零依赖，门禁可直接 import）。 */
+const drag = await import(
+  pathToFileURL(join(ROOT, "apps/desktop/src/app_ui/panels/programpreview/programDrag.ts")).href
+);
+/** 相册的包含关系判据（前端那份"第二副本"，用于与后端对账）。 */
+const albumTree = await import(
+  pathToFileURL(join(ROOT, "apps/desktop/src/app_ui/panels/album/tree.ts")).href
 );
 
 export default async function run() {
@@ -58,6 +76,11 @@ export default async function run() {
   check(
     "程序预览的纯逻辑模块零依赖（不 import React / Tauri，门禁可直接 import）",
     !/from "react"/.test(viewSrc) && !/@tauri-apps/.test(viewSrc) && typeof view.sortPrograms === "function",
+  );
+
+  check(
+    "拖拽载荷的纯逻辑模块零依赖（不 import React / Tauri，门禁可直接 import）",
+    !/from "react"/.test(dragSrc) && !/@tauri-apps/.test(dragSrc) && typeof drag.buildProgramDragPayload === "function",
   );
 
   // 面板设置声明的候选 ↔ 面板实现的取值域：**逐项相等**（声明能选、面板认不出 =
@@ -225,6 +248,7 @@ export default async function run() {
     [
       "ProgramPreviewPanel.tsx",
       "programView.ts",
+      "programDrag.ts",
       "programData.ts",
       "programSession.ts",
       "ProgramCell.tsx",
@@ -242,6 +266,179 @@ export default async function run() {
         "utf8",
       ),
     ),
+  );
+
+  // ============================== 2.5 拖拽载荷（Stage 5） ==============================
+  //
+  // 立论：程序行在方案 C 下**就是一个 `files` 行**（`media_type = 'program'`），
+  // 它的 `file_id` 与媒体行的 `id` 同一种东西。因此程序磁贴**必须**产出与媒体磁贴
+  // **同一份**载荷（`application/x-hp-files` + `JSON.stringify(string[])`）——
+  // tag 表（`TagTablePanel`）与相册（`AlbumPanel`）已经会说这套协议，落点两侧
+  // **零改动**即可工作。自造第二套 MIME 只会让落点认不出来。
+  //
+  // 这组断言钉住四个落点：① 载荷 MIME 与媒体预览**逐字相同**；② 载荷是"文件 id 数组"
+  // （落点用 `JSON.parse` + 过滤非字符串来读）；③ 多选拖拽带**整个选中集**、未选中时
+  // 只带被拖的那一个（媒体预览同一口径）；④ 恒不产生空载荷。
+
+  check(
+    "程序预览的拖拽载荷 MIME 与媒体预览**逐字相同**（`application/x-hp-files`：tag 表与相册已经会说这套协议）",
+    drag.PROGRAM_DRAG_MIME === "application/x-hp-files" &&
+      // 媒体预览那一侧的字面量（`mediaPreviewSelection.ts`）——两处必须一致。
+      /dataTransfer\.setData\("application\/x-hp-files", JSON\.stringify\(payload\)\)/.test(
+        readFileSync(
+          join(ROOT, "apps/desktop/src/app_ui/panels/mediaPreviewSelection.ts"),
+          "utf8",
+        ),
+      ),
+    "自造第二套 MIME ⇒ tag 表 / 相册的落点认不出来，拖拽静默失效",
+  );
+
+  check(
+    "程序磁贴**真的可拖**且写的是 `application/x-hp-files` 载荷（不是自造 MIME）",
+    /\bdraggable\b/.test(cellSrc) &&
+      /onDragStart=\{\(e\) => onDragStart\(fileId, e\)\}/.test(cellSrc) &&
+      /dataTransfer\.setData\(PROGRAM_DRAG_MIME, payload\)/.test(panelSrc) &&
+      /dataTransfer\.effectAllowed = "copy"/.test(panelSrc) &&
+      // 载荷取自**纯逻辑**模块（判据要能被门禁直接 import 断言）。
+      /buildProgramDragPayload\(/.test(panelSrc),
+    "磁贴必须 draggable，且载荷必须经 `programDrag.ts` 的纯函数产出",
+  );
+
+  check(
+    "拖拽载荷是**文件 id 数组**（`JSON.stringify(string[])`）：落点用 `JSON.parse` + 过滤非字符串来读",
+    (() => {
+      const parsed = JSON.parse(drag.buildProgramDragPayload("p1", new Set(["p1"])));
+      return (
+        Array.isArray(parsed) &&
+        parsed.length === 1 &&
+        parsed[0] === "p1" &&
+        typeof parsed[0] === "string"
+      );
+    })(),
+    "载荷形状变了 ⇒ 落点的 `JSON.parse` 解析不出来，拖拽静默失效",
+  );
+
+  check(
+    "多选拖拽带**整个选中集**；拖拽项未选中时只带它自己（与媒体预览 `dragStart` 同一口径）",
+    (() => {
+      const one = drag.buildProgramDragIds("p1", new Set());
+      const many = drag.buildProgramDragIds("p1", new Set(["p1", "p2", "p3"]));
+      const other = drag.buildProgramDragIds("p9", new Set(["p1", "p2"]));
+      return (
+        one.length === 1 &&
+        one[0] === "p1" &&
+        many.length === 3 &&
+        many.includes("p1") &&
+        many.includes("p2") &&
+        many.includes("p3") &&
+        // 被拖的不在选中集里 ⇒ 只带它自己（不把别的捎上）。
+        other.length === 1 &&
+        other[0] === "p9"
+      );
+    })(),
+  );
+
+  check(
+    "拖拽载荷**恒不为空**（空载荷会被落点当成『什么都没拖』，用户以为拖坏了）",
+    (() => {
+      const empty = drag.buildProgramDragIds("", new Set());
+      const emptySelection = drag.buildProgramDragIds("p1", new Set());
+      return (
+        empty.length >= 1 &&
+        emptySelection.length === 1 &&
+        emptySelection[0] === "p1" &&
+        // 载荷字符串恒是**非空**的可解析数组。
+        JSON.parse(drag.buildProgramDragPayload("p1", new Set())).length === 1
+      );
+    })(),
+  );
+
+  // ---- 相册包含关系与后端对齐（D262：`program` 档的收集合）----
+  //
+  // 后端 `AlbumMediaType::contains`（`crates/hp-core/src/album.rs`）是**唯一真值**：
+  // `unlimited` 收全部（含程序）；`multimedia` **只**收 image / video / audio
+  // （**不收**程序，D262 裁决）；`program` 只收程序。
+  //
+  // 前端 `album/tree.ts` 的 `containsMedia` 是为拖拽命中提示写的**第二副本**——它与后端
+  // 不一致就会出现"拖进去显示绿色可放、松手后被移出"。因此这里按**行为**断言两者一致。
+  check(
+    "相册包含判据与后端一致：`unlimited` 收程序、`program` 收程序、`multimedia` **不收**程序（D262）",
+    albumTree.containsMedia("unlimited", "program") === true &&
+      albumTree.containsMedia("program", "program") === true &&
+      albumTree.containsMedia("multimedia", "program") === false &&
+      // `multimedia` 仍收那三个媒体档（不能因为 D262 把收窄过头）。
+      albumTree.containsMedia("multimedia", "image") === true &&
+      albumTree.containsMedia("multimedia", "video") === true &&
+      albumTree.containsMedia("multimedia", "audio") === true &&
+      // 后端那一侧逐条同口径（`AlbumMediaType::contains` 的 match 臂）。
+      /AlbumMediaType::Unlimited\s*=>\s*true/.test(
+        readFileSync(join(ROOT, "crates/hp-core/src/album.rs"), "utf8"),
+      ) &&
+      /AlbumMediaType::Multimedia\s*=>\s*!file_type\.is_book\(\)\s*&&\s*!file_type\.is_program\(\)/.test(
+        readFileSync(join(ROOT, "crates/hp-core/src/album.rs"), "utf8"),
+      ) &&
+      /AlbumMediaType::Program\s*=>\s*file_type\.is_program\(\)/.test(
+        readFileSync(join(ROOT, "crates/hp-core/src/album.rs"), "utf8"),
+      ),
+    "前端 `containsMedia` 与后端 `AlbumMediaType::contains` 漂移 ⇒ 提示说能放、后端却拒绝",
+  );
+
+  check(
+    "**逐档**对账：程序行落到每一档相册属性上，前端提示与后端判定**完全一致**（含程序这一档）",
+    (() => {
+      // 后端 `AlbumMediaType::contains(MediaType::Program)` 的逐档真值表
+      // （`crates/hp-core/src/album.rs` 的 match 臂，逐条抄下来）：
+      //   unlimited  → true（无限制：什么都能放，含程序）
+      //   multimedia → false（媒体 = 图像/视频/音频，D262 起不收程序）
+      //   program    → true（程序档只收程序）
+      //   image / video / audio / document → false（各收各的）
+      const backend = {
+        unlimited: true,
+        multimedia: false,
+        program: true,
+        image: false,
+        video: false,
+        audio: false,
+        document: false,
+      };
+      return Object.entries(backend).every(
+        ([outer, expected]) =>
+          albumTree.containsMedia(outer, "program") === expected,
+      );
+    })(),
+    "任一档漂移 ⇒ 用户看到『可以放』，松手后后端却把成员移出",
+  );
+
+  check(
+    "落点两侧**仍说同一套协议**（tag 表与相册读的都是 `application/x-hp-files`）——本轮**零改动**落点",
+    (() => {
+      const tagSrc = readFileSync(
+        join(ROOT, "apps/desktop/src/app_ui/panels/TagTablePanel.tsx"),
+        "utf8",
+      );
+      const albumSrc = readFileSync(
+        join(ROOT, "apps/desktop/src/app_ui/panels/AlbumPanel.tsx"),
+        "utf8",
+      );
+      return (
+        /const FILES_MIME = "application\/x-hp-files"/.test(tagSrc) &&
+        /getData\("application\/x-hp-files"\)/.test(albumSrc) &&
+        // 两边的落点最终都落到既有命令上（不新增命令、不自造协议）。
+        /api\.tagAdd\(\{ repoId: app\.repoId, fileIds, tagName: target\.name \}\)/.test(tagSrc) &&
+        /api\.albumAddMember\(\{ repoId: app\.repoId, albumId, fileIds \}\)/.test(albumSrc)
+      );
+    })(),
+    "落点改了协议 ⇒ 程序磁贴的载荷落进去没人认",
+  );
+
+  check(
+    "程序磁贴的拖拽**不破坏**点击选中与键盘（Enter 打开 / 空格选中仍在）",
+    /onKeyDown=\{\(e\) => \{/.test(cellSrc) &&
+      /e\.key === "Enter"/.test(cellSrc) &&
+      /e\.key === " "/.test(cellSrc) &&
+      /onClick=\{\(e\) => onSelect\(/.test(cellSrc) &&
+      // 拖拽不得吃掉点击：磁贴的点击处理与拖拽处理是**两个**独立回调。
+      /onDragStart=\{\(e\) => onDragStart\(fileId, e\)\}/.test(cellSrc),
   );
 
   // ============================== 3. 三条不许越的边界 ==============================
