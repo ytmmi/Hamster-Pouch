@@ -30,6 +30,14 @@ import type {
  * 列出**尚未登记**的程序候选（读完即用，**不落库**）。
  *
  * 探测只读目录项、不读文件内容；已登记的程序根整支跳过。
+ *
+ * **这是一条异步长任务**（D262 阶段 3）：后端在后台线程走文件系统，
+ * 进度与取消走 `program.candidates.*` 事件族（见 `core/taskStore.ts`）。
+ * 本函数在探测跑完时**返回候选列表**——进度事件与取消按钮由面板另接。
+ *
+ * **范围**（`sourceId` / `dirPrefix`）：两者都**缩小**探查范围，
+ * 缺省才是"整个仓库"。前端应当**按需传范围**（面板默认给"当前源 / 当前目录"），
+ * 否则一次调用就是整棵树。
  */
 export function programCandidates(args: ProgramCandidatesArgs): Promise<ProgramCandidatesResult> {
   return invokeApi<ProgramCandidatesResult>("program_candidates", {

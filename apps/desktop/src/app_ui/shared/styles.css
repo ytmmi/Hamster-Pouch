@@ -5712,9 +5712,22 @@ button.danger {
   padding: 4px 10px;
 }
 
+/* 抽屉头部的**动作区**：范围下拉框 + 取消按钮（探测中换成进度与「取消探测」）。 */
+.pp-drawer-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 探测进度文案（小号、次要色；它不是标题，是"正在扫到哪儿了"）。 */
+.pp-candidate-progress {
+  color: var(--fg-dim);
+  font-size: 11px;
+}
+
 .pp-candidate {
   display: grid;
-  grid-template-columns: auto minmax(120px, 1.2fr) minmax(120px, 1fr) minmax(80px, 0.8fr);
+  grid-template-columns: auto minmax(120px, 1.2fr) minmax(120px, 1fr) minmax(80px, 0.8fr) minmax(72px, 0.6fr);
   gap: 8px;
   align-items: center;
   padding: 4px 0;
@@ -5732,6 +5745,16 @@ button.danger {
 .pp-candidate-evidence,
 .pp-candidate-exe {
   color: var(--fg-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 程序根的**判定依据**（fingerprint / direct / wrapped）：一档标签，
+   让用户看得见"为什么是这一层"（规划 §4.3 的核心开放点）。 */
+.pp-candidate-rootkind {
+  color: var(--fg-dim);
+  font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

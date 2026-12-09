@@ -250,3 +250,144 @@ export function dirTail(relativePath: string): string {
   const tail = relativePath.split("/").filter(Boolean).pop() ?? relativePath;
   return tail.trim().length > 0 ? tail.trim() : PROGRAM_PLACEHOLDER;
 }
+
+// ============================== 候选探测的范围 ==============================
+
+/**
+ * 候选探测的**范围档位**（抽屉里的下拉框）。
+ *
+ * ## 为什么默认不是"整个仓库"
+ *
+ * 旧实现每次打开抽屉都做一次**全仓库、全深度**的走查：大游戏库上那是
+ * 几十秒起步的静默冻结（而且**同步跑在 UI 线程**上）。
+ *
+ * 新口径是**默认只看当前上下文**：用户在源面板点着哪个源 / 哪个目录，
+ * 「添加程序」就先看那一段——那正是用户此刻关心的范围。要看全库是**显式动作**。
+ *
+ * 取值域与实现**逐项对齐**（门禁 `tools/panels/program-preview.mjs` 对账）。
+ */
+export const CANDIDATE_SCOPES = ["dir", "source", "repo"] as const;
+export type CandidateScope = (typeof CANDIDATE_SCOPES)[number];
+
+/**
+ * 默认档位：**当前目录**。
+ *
+ * 为什么不是"当前源"：目录更窄，而"当前源"已经包含了目录那一段。
+ * 两者都没有上下文时（`scope` 解析不出东西）回落"当前源"，
+ * 再不行才是"整个仓库"——**整库永远是兜底，不是默认**。
+ */
+export const DEFAULT_CANDIDATE_SCOPE: CandidateScope = "dir";
+
+/** 归一档位（非法值回落缺省，与 `normalizeProgramView` 同口径）。 */
+export function normalizeCandidateScope(raw: unknown): CandidateScope {
+  return typeof raw === "string" && (CANDIDATE_SCOPES as readonly string[]).includes(raw)
+    ? (raw as CandidateScope)
+    : DEFAULT_CANDIDATE_SCOPE;
+}
+
+/** 一次探测的**范围参数**（与后端 `ProgramCandidatesArgs` 同形）。 */
+export interface CandidateScopeArgs {
+  /** 只探这个源；`null` = 全部已挂载源。 */
+  sourceId: string | null;
+  /** 只探这棵子树（相对源根）；`null` = 源根。 */
+  dirPrefix: string | null;
+}
+
+/**
+ * 由「当前上下文」与「档位」算出**这一轮探测的范围**。
+ *
+ * 三条档位的语义：
+ *
+ * - `"dir"`：**当前目录**——`sourceId` + `dirPrefix` 都给。目录最窄，
+ *   而且它一定是"用户正在看的那个目录"，正是此刻最相关的一段。
+ * - `"source"`：**当前源**——只给 `sourceId`，`dirPrefix` 为 `null`（整个源）。
+ * - `"repo"`：**整个仓库**——两个都 `null`（后端探全部已挂载源）。
+ *
+ * ## 降级口径：缺什么就退一档，**不退到"整库"**
+ *
+ * 没有当前目录（`dirPath` 为 `null`）时，`"dir"` 退成 `"source"`；
+ * 连当前源都没有时，`"source"` 退成 `"repo"`——因为**没有范围就是没有范围**，
+ * 此时"整库"是用户显式或被动的唯一选择，而"被动"的那一层已经退无可退。
+ *
+ * 反过来：**有范围时不许偷偷放宽**。用户点了"当前目录"，后端就只探那一段
+ * （放宽会让"扫过了就没有了"的错觉）。
+ */
+export function candidateScopeArgs(
+  scope: CandidateScope,
+  context: { sourceId: string | null; dirPath: string | null },
+): CandidateScopeArgs {
+  const sourceId = context.sourceId?.trim() || null;
+  const dirPath = context.dirPath?.trim() || null;
+  switch (scope) {
+    case "dir":
+      // 当前目录需要**源 + 目录**两样都在；缺一就退成"当前源"。
+      if (sourceId && dirPath) {
+        return { sourceId, dirPrefix: dirPath };
+      }
+      if (sourceId) {
+        return { sourceId, dirPrefix: null };
+      }
+      return { sourceId: null, dirPrefix: null };
+    case "source":
+      if (sourceId) {
+        return { sourceId, dirPrefix: null };
+      }
+      return { sourceId: null, dirPrefix: null };
+    case "repo":
+    default:
+      return { sourceId: null, dirPrefix: null };
+  }
+}
+
+/**
+ * 档位在当前上下文下**是否可用**（不可用的档位不该出现在下拉框里）。
+ *
+ * - `"dir"`：要**同时**有当前源与当前目录；
+ * - `"source"`：要有当前源；
+ * - `"repo"`：永远可用（那是兜底）。
+ *
+ * 门禁按**行为**断言这一条：下拉框里不该出现一个点下去必然退化成别的档位的选项。
+ */
+export function isCandidateScopeAvailable(
+  scope: CandidateScope,
+  context: { sourceId: string | null; dirPath: string | null },
+): boolean {
+  const sourceId = context.sourceId?.trim() || null;
+  const dirPath = context.dirPath?.trim() || null;
+  switch (scope) {
+    case "dir":
+      return sourceId !== null && dirPath !== null;
+    case "source":
+      return sourceId !== null;
+    case "repo":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
+ * **程序根是怎么判出来的** → 稳定字面量（后端 `ProgramRootKind::as_str`）。
+ *
+ * 取值域是**闭集**（`fingerprint` / `direct` / `wrapped`）：
+ *
+ * - `fingerprint`：**含 exe 的那一层自带引擎指纹** ⇒ 指纹自带边界，就是程序根；
+ * - `direct`：**含 exe 的那一层就是程序根**（父目录是"一堆程序"的集合）；
+ * - `wrapped`：**程序根是父目录**，含 exe 的那一层是"引擎层"。
+ *
+ * 未知取值回落到 `direct`——那是最"中性"的一档（不说谎，也不夸大）。
+ */
+export type CandidateRootKind = "fingerprint" | "direct" | "wrapped";
+
+export const CANDIDATE_ROOT_KINDS: readonly CandidateRootKind[] = [
+  "fingerprint",
+  "direct",
+  "wrapped",
+];
+
+/** 归一 `rootKind`（未知 / 缺失 → `direct`）。 */
+export function normalizeRootKind(raw: unknown): CandidateRootKind {
+  return typeof raw === "string" && (CANDIDATE_ROOT_KINDS as readonly string[]).includes(raw)
+    ? (raw as CandidateRootKind)
+    : "direct";
+}

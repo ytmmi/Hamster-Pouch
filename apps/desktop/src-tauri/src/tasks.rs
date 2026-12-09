@@ -29,6 +29,12 @@ pub(crate) enum TaskKind {
     /// 为 `NULL` 的图片行。只有取消、**没有**暂停点——每张图是一次读头，粒度已经足够细，
     /// 再加暂停等于让"停在两个文件之间"这种状态进契约。
     Backfill,
+    /// 程序候选探测（`program.candidates`，D262 阶段 3）：在磁盘上找"还没登记的程序目录"。
+    ///
+    /// 只有取消、**没有**暂停点——一次目录枚举是一口气做完的（不像扫描那样"一个文件
+    /// 一个检查点"），因此不假装能中途停下。`is_pausable` 恒为 `false`。
+    ProgramCandidates,
+
 }
 
 impl TaskKind {
@@ -39,10 +45,15 @@ impl TaskKind {
             TaskKind::Analyze => "analyze",
             TaskKind::Unmount => "unmount",
             TaskKind::Backfill => "backfill",
+            TaskKind::ProgramCandidates => "programCandidates",
         }
     }
 
     /// 该种类的任务是否支持暂停/恢复。
+    ///
+    /// **只有整源扫描可暂停**：扫描是"一个文件一个检查点"，能在文件之间停住；
+    /// 其余任务（卸载 / 单文件分析 / 回填 / 候选探测）都是**一口气做完**的，
+    /// 没有可停的自然边界——`is_pausable` 恒为 `false`（浮窗因此不显示暂停按钮）。
     pub(crate) fn is_pausable(self) -> bool {
         matches!(self, TaskKind::Scan)
     }
@@ -370,5 +381,39 @@ mod tests {
             }
         );
         assert!(task.is_cancelled());
+    }
+
+    /// 候选探测（D262 阶段 3）：**可取消、不可暂停**。
+    ///
+    /// 候选探测是一次目录枚举——没有"停在两个目录之间"这种自然边界，
+    /// 因此浮窗不该显示暂停按钮（那是一个按了没反应的按钮）。
+    #[test]
+    fn program_candidates_task_supports_cancel_but_not_pause() {
+        let registry = TaskRegistry::new();
+        let task = registry
+            .start("candidates-1", TaskKind::ProgramCandidates)
+            .expect("应能登记");
+
+        assert_eq!(
+            registry.request_pause("candidates-1"),
+            RequestOutcome::Unsupported {
+                kind: TaskKind::ProgramCandidates
+            },
+            "候选探测必须明确报 Unsupported，而不是假装能暂停"
+        );
+        assert_eq!(
+            registry.request_cancel("candidates-1"),
+            RequestOutcome::Accepted {
+                kind: TaskKind::ProgramCandidates
+            }
+        );
+        assert!(task.is_cancelled());
+    }
+
+    /// 契约里的 `kind` 字符串是稳定接口：新增的候选探测也不能随手改名。
+    #[test]
+    fn program_candidates_kind_string_is_stable() {
+        assert_eq!(TaskKind::ProgramCandidates.as_str(), "programCandidates");
+        assert!(!TaskKind::ProgramCandidates.is_pausable());
     }
 }

@@ -17,6 +17,15 @@
  * 半自动：后端给候选（只有引擎指纹 / 非黑名单 exe 的目录），用户勾选并确认才落库。
  * 源面板右键「登记为程序」只是快捷入口。
  *
+ * ## 候选探测是**按范围**跑的（D262 阶段 3）
+ *
+ * 旧实现每次打开抽屉都做一次**全仓库、全深度**的走查：大游戏库上那是几十秒起步的
+ * 静默冻结。现在默认只看**当前上下文**（当前目录 → 当前源），整库是**显式动作**。
+ *
+ * 探测本身是**异步长任务**：后端在后台线程走文件系统，进度与取消走
+ * `program.candidates.*` 事件族（`core/taskStore.ts` 订阅），抽屉据此显示进度
+ * 并给出「取消探测」按钮。
+ *
  * ## P0 不做虚拟化（规划 §7.3 已如实登记）
  *
  * `F:\YX` 里程序是 90+ 个量级（图书预览同样的量级就没上虚拟化）。一旦单源程序数
@@ -33,7 +42,10 @@ import {
   programRegister,
   programReveal,
   programUnregister,
+  taskCancel,
+  taskStatus,
 } from "../../shared/api";
+import { errorTextOf } from "../../shared/api/response";
 import { ContextMenu } from "../../menu/ContextMenu";
 import { useDismissableLayer } from "../../menu/useDismissableLayer";
 import type { ProgramCandidate, ProgramRowItem } from "./programTypes";
@@ -45,8 +57,13 @@ import {
   PROGRAM_DRAG_MIME,
 } from "./programDrag";
 import {
+  CANDIDATE_SCOPES,
+  candidateScopeArgs,
   dirTail,
   evidenceSummary,
+  isCandidateScopeAvailable,
+  normalizeCandidateScope,
+  normalizeRootKind,
   PROGRAM_PLACEHOLDER,
   PROGRAM_SORT_KEYS,
   PROGRAM_VIEW_MODES,
@@ -74,6 +91,20 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   const [menu, setMenu] = useState<{ fileId: string; x: number; y: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
+  /** 「添加程序」抽屉是否打开（**与候选列表分开**：打开时先定范围，再探测）。 */
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  /** 探测的**范围档位**（当前目录 / 当前源 / 整个仓库）。 */
+  const [scope, setScope] = useState(normalizeCandidateScope(undefined));
+  /** 探测中的进度（`null` = 没在探测）。 */
+  const [probe, setProbe] = useState<{ processed: number; current: string | null } | null>(null);
+  /** 抽屉内的错误（探测失败 / 忙 / 被取消）。 */
+  const [drawerError, setDrawerError] = useState<string | null>(null);
+
+  /** 当前上下文：源面板选中的源与目录。 */
+  const scopeContext = useMemo(
+    () => ({ sourceId: app.sourceId, dirPath: app.dirPath }),
+    [app.sourceId, app.dirPath],
+  );
 
   // ── 取数：整个仓库的程序，按游标翻完（排序在前端，见 programData 的头注释） ──
   const reload = useCallback(async () => {
@@ -203,20 +234,94 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   });
 
   // ── 「添加程序」 ──
+  //
+  // ## 打开抽屉 ≠ 立刻全库扫一遍
+  //
+  // 旧实现点「添加程序」就发一次**无范围**的探测（= 整个仓库、全深度），
+  // 大游戏库上界面直接冻住。现在**先定范围再探测**：
+  // 抽屉打开时按当前上下文算出范围（当前目录 → 当前源），整库要用户显式选。
+  //
+  // ## 按当前档位跑一次探测。
+  const runProbe = useCallback(
+    async (nextScope: typeof scope) => {
+      if (!repoId) return;
+      const args = candidateScopeArgs(nextScope, scopeContext);
+      setProbe({ processed: 0, current: null });
+      setDrawerError(null);
+      try {
+        const result = await programCandidates({
+          repoId,
+          sourceId: args.sourceId ?? undefined,
+          dirPrefix: args.dirPrefix ?? undefined,
+        });
+        setCandidates(result.candidates);
+        setPicked({});
+      } catch (e) {
+        // **失败不留转圈**：候选清空 + 抽屉里给一条话（后端忙 / 探测失败都在这里落地）。
+        setCandidates(null);
+        setDrawerError(errorTextOf(t, e));
+      } finally {
+        setProbe(null);
+      }
+    },
+    [repoId, scopeContext, t],
+  );
+
   const openCandidates = useCallback(async () => {
     if (!repoId) return;
-    setBusy(true);
-    setError(null);
+    setDrawerOpen(true);
+    setDrawerError(null);
+    setProbe(null);
+    await runProbe(scope);
+  }, [repoId, scope, runProbe]);
+
+  /**
+   * 候选探测的**进度事件**（`program.candidates.progress`）。
+   *
+   * 后端在后台线程发（用户正在等的就是它），这里只把"扫到哪儿了"搬进抽屉。
+   * 终止事件（completed / error）由命令应答收口——命令**等**后台跑完并直接返回结果
+   * （见后端 `commands/program/scan.rs` 的设计取舍），因此**不必**再听终止事件。
+   */
+  useEffect(() => {
+    if (!drawerOpen) return;
+    let disposed = false;
+    const unlisten: Array<() => void> = [];
+    void (async () => {
+      const { listenHp } = await import("../../shared/events");
+      const off = await listenHp<{ processed: number; current: string | null }>(
+        "program.candidates.progress",
+        (event) => {
+          if (disposed) return;
+          setProbe({
+            processed: event.payload.processed,
+            current: event.payload.current ?? null,
+          });
+        },
+      );
+      if (disposed) off();
+      else unlisten.push(off);
+    })();
+    return () => {
+      disposed = true;
+      for (const off of unlisten) off();
+    };
+  }, [drawerOpen]);
+
+  /** 取消正在跑的探测。 */
+  const cancelProbe = useCallback(async () => {
+    // 后端的任务 ID 由 `task.status` 给出（探测命令**不返回** taskId——
+    // 它返回的是候选列表）。取消走既有��� `task.cancel` 通道。
     try {
-      const result = await programCandidates({ repoId });
-      setCandidates(result.candidates);
-      setPicked({});
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
+      const status = await taskStatus();
+      if (status.taskId) {
+        await taskCancel(status.taskId);
+      }
+    } catch {
+        /* 取消失败不弹错：任务可能恰好已经结束 */
     }
-  }, [repoId]);
+    setDrawerError(t("program.candidates.cancelled"));
+    setProbe(null);
+  }, [t]);
 
   const confirmRegister = useCallback(async () => {
     if (!repoId || !candidates) return;
@@ -402,13 +507,26 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
         </ContextMenu>
       )}
 
-      {candidates !== null && (
+      {drawerOpen && (
         <CandidateDrawer
-          candidates={candidates}
+          candidates={candidates ?? []}
           picked={picked}
           busy={busy}
+          scope={scope}
+          scopeContext={scopeContext}
+          probe={probe}
+          error={drawerError}
+          onScopeChange={(next) => {
+            setScope(next);
+            void runProbe(next);
+          }}
           onToggle={(path) => setPicked((prev) => ({ ...prev, [path]: prev[path] !== true }))}
-          onCancel={() => setCandidates(null)}
+          onCancel={() => {
+            setDrawerOpen(false);
+            setCandidates(null);
+            setProbe(null);
+          }}
+          onCancelProbe={() => void cancelProbe()}
           onConfirm={() => void confirmRegister()}
         />
       )}
@@ -419,40 +537,101 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
 /**
  * 「添加程序」候选抽屉（规划 §4.3 的确认界面）。
  *
- * 每行显示：目录名 · 命中的特征 · 推断的主 exe · 勾选框。底部「登记选中」一次提交。
+ * 每行显示：目录名 · 命中的特征 · 推断的主 exe · **程序根的判定依据** · 勾选框。
+ * 底部「登记选中」一次提交。
  * 「忽略」把该目录写进忽略清单是 P1 的事（本轮不做，规划 §11 已登记）。
+ *
+ * ## 范围与进度（D262 阶段 3）
+ *
+ * 抽屉头部有**范围档位**（当前目录 / 当前源 / 整个仓库）——默认是当前上下文，
+ * 整库要用户显式选（那个档位可能很慢，标题里写明了）。
+ *
+ * 探测中：头部显示**已探测目录数** + 「取消探测」按钮；**没有候选也不显示"没有找到"**
+ * （那会把"还在扫"说成"扫过了没有"）。探测失败在抽屉里给一条话。
  */
 function CandidateDrawer({
   candidates,
   picked,
   busy,
+  scope,
+  scopeContext,
+  probe,
+  error,
+  onScopeChange,
   onToggle,
   onCancel,
+  onCancelProbe,
   onConfirm,
 }: {
   candidates: readonly ProgramCandidate[];
   picked: Readonly<Record<string, boolean>>;
   busy: boolean;
+  scope: (typeof CANDIDATE_SCOPES)[number];
+  scopeContext: { sourceId: string | null; dirPath: string | null };
+  /** 探测进度（`null` = 没在探测）。 */
+  probe: { processed: number; current: string | null } | null;
+  /** 抽屉内的错误（探测失败 / 忙 / 被取消）。 */
+  error: string | null;
+  onScopeChange: (scope: (typeof CANDIDATE_SCOPES)[number]) => void;
   onToggle: (dirRelativePath: string) => void;
   onCancel: () => void;
+  onCancelProbe: () => void;
   onConfirm: () => void;
 }): JSX.Element {
   const { t } = useApp();
   const chosen = selectedCandidates(candidates, picked).length;
+  // **不可用的档位不出现**：一个点下去必然退化成别的档位的选项是噪声。
+  const scopes = CANDIDATE_SCOPES.filter((s) => isCandidateScopeAvailable(s, scopeContext));
   return (
     <div className="pp-drawer">
       <div className="pp-drawer-head">
         <span>{t("program.preview.candidates")}</span>
-        <button className="pp-btn" onClick={onCancel}>
-          {t("common.cancel")}
-        </button>
+        <div className="pp-drawer-head-actions">
+          {probe !== null ? (
+            <>
+              <span className="pp-candidate-progress">
+                {t("program.candidates.scannedDirs", { count: probe.processed })}
+              </span>
+              <button className="pp-btn" onClick={onCancelProbe}>
+                {t("program.candidates.cancel")}
+              </button>
+            </>
+          ) : (
+            <>
+              <select
+                className="pp-select"
+                value={scope}
+                onChange={(e) =>
+                  onScopeChange(e.currentTarget.value as (typeof CANDIDATE_SCOPES)[number])
+                }
+                title={t(`program.candidates.scopeHint.${scope}`)}
+              >
+                {scopes.map((s) => (
+                  <option key={s} value={s}>
+                    {t(`program.candidates.scope.${s}`)}
+                  </option>
+                ))}
+              </select>
+              <button className="pp-btn" onClick={onCancel}>
+                {t("common.cancel")}
+              </button>
+            </>
+          )}
+        </div>
       </div>
       <div className="pp-drawer-body">
-        {candidates.length === 0 && (
+        {error !== null && <div className="pp-error">{error}</div>}
+        {probe !== null && (
+          <div className="pp-candidate-progress" title={probe.current ?? undefined}>
+            {t("program.candidates.scanning")}
+          </div>
+        )}
+        {probe === null && error === null && candidates.length === 0 && (
           <div className="pp-empty">{t("program.preview.noCandidates")}</div>
         )}
         {candidates.map((c) => {
           const exe = suggestedExe(c.exeCandidates);
+          const rootKind = normalizeRootKind(c.rootKind);
           return (
             <label className="pp-candidate" key={`${c.sourceId}:${c.dirRelativePath}`}>
               <input
@@ -467,6 +646,11 @@ function CandidateDrawer({
                 {evidenceSummary(c.evidence, c.exeCandidates.length)}
               </span>
               <span className="pp-candidate-exe">{exe ?? PROGRAM_PLACEHOLDER}</span>
+              {/* **程序根是怎么判出来的**（规划 §4.3 的核心开放点）：用户有权看到
+                  「为什么是这一层」并据此改判（登记到别的层）。 */}
+              <span className="pp-candidate-rootkind">
+                {t(`program.candidates.rootKind.${rootKind}`)}
+              </span>
               {c.nestedProgramHint !== null && c.nestedProgramHint !== undefined && (
                 <span className="pp-candidate-hint">
                   {t("program.preview.nestedHint", { dir: c.nestedProgramHint })}
@@ -477,7 +661,11 @@ function CandidateDrawer({
         })}
       </div>
       <div className="pp-drawer-foot">
-        <button className="pp-btn primary" disabled={busy || chosen === 0} onClick={onConfirm}>
+        <button
+          className="pp-btn primary"
+          disabled={busy || chosen === 0 || probe !== null}
+          onClick={onConfirm}
+        >
           {t("program.preview.registerSelected")}
           {chosen > 0 ? ` (${chosen})` : ""}
         </button>

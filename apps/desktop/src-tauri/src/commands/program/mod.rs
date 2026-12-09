@@ -17,6 +17,7 @@
 //!
 //! - `register.rs`：登记、取消登记、列表、详情、更新、统计（读写两侧）；
 //! - `candidates.rs`：**候选发现**（exe 优先枚举 + 程序根边界判定，判据在 `hp-core`）；
+//! - `scan.rs`：**候选探测的命令侧**（异步、可取消、带进度的一条长任务）；
 //! - `icon.rs`：图标三档回落与缓存；
 //! - `launch.rs`：启动（**安全边界都在这一条上**）与进程结算。
 //!
@@ -33,6 +34,7 @@ pub(crate) mod candidates;
 pub(crate) mod icon;
 pub(crate) mod launch;
 pub(crate) mod register;
+pub(crate) mod scan;
 
 use crate::commands::shared::{HpError, HpResult};
 

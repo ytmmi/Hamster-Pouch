@@ -293,7 +293,7 @@ fn main() {
             // 程序实体与启动域（D262 / commands-events.md §3.21）。九条命令：
             // 候选（只读目录项、不落库）/ 登记（幂等）/ 取消登记（只删索引）/
             // 列表 / 详情 / 更新 / 图标（三档回落）/ 启动（三道安全边界）/ 统计。
-            commands::program::register::program_candidates,
+            commands::program::scan::program_candidates,
             commands::program::register::program_register,
             commands::program::register::program_unregister,
             commands::program::register::program_list,

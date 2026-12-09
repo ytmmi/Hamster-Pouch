@@ -14,6 +14,17 @@
 //! 外壳**不**替任务决定事件形状：`events` 拿到的是 `std::thread::Result<T>`，
 //! 三态（成功 / 业务失败 / panic）由各任务按自己的契约映射——卸载任务还要在收尾时
 //! 顺手停掉监听线程，这类副作用也留在它自己的 `events` 里。
+//!
+//! ## 两种"起任务"的形状
+//!
+//! - [`spawn_repo_task`] / [`spawn_task_at`]：**发出即返回**（只给 `taskId`）。
+//!   后台任务的结果由**事件**带回（`scan.completed` 等），命令不等它。
+//! - [`spawn_repo_task_join`]：**命令要结果**时用这一条——它把后台工作的句柄
+//!   交回调用方，调用方 `await` 它就拿到结果。进度与取消**照旧**走事件与任务系统。
+//!
+//! 什么时候需要后者：结果是一次性的、小体量、且**调用方马上就要用**的数据
+//! （候选探测的候选列表）。让前端为此多走一趟"收到 completed 事件 → 再发一条
+//! 命令取结果"没有收益；而 `await` 发生在异步运行时上，**不阻塞 UI 线程**。
 
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
@@ -44,7 +55,35 @@ pub(crate) fn spawn_repo_task<T, Body, Events>(
 where
     T: Send + 'static,
     Body: FnOnce(TaskControl, PathBuf) -> T + Send + 'static,
-    Events: FnOnce(&tauri::AppHandle, &str, std::thread::Result<T>) + Send + 'static,
+    Events: FnOnce(&tauri::AppHandle, &str, &std::thread::Result<T>) + Send + 'static,
+{
+    let (task_id, _handle) = spawn_repo_task_join(state, app, kind, busy, body, events)?;
+    Ok(task_id)
+}
+
+/// 起一条**需要仓库句柄**的长任务，并把**后台工作的句柄**交回调用方。
+///
+/// 与 [`spawn_repo_task`] 的唯一区别：调用方可以 `await` 这个句柄、**拿到结果**。
+/// 事件与收尾**仍在外壳里**（后台线程照发事件、照注销控制块）——调用方拿到的
+/// 只是结果的**另一条通路**，不是绕过外壳。
+///
+/// `events` 收到的是 `&std::thread::Result<T>`（**按引用**）：结果要同时送到
+/// 两个地方——事件（给界面）与句柄（给调用方）——按值只能送给一个。
+pub(crate) fn spawn_repo_task_join<T, Body, Events>(
+    state: &AppState,
+    app: &tauri::AppHandle,
+    kind: TaskKind,
+    busy: &'static str,
+    body: Body,
+    events: Events,
+) -> HpResult<(
+    String,
+    tauri::async_runtime::JoinHandle<std::thread::Result<T>>,
+)>
+where
+    T: Send + 'static,
+    Body: FnOnce(TaskControl, PathBuf) -> T + Send + 'static,
+    Events: FnOnce(&tauri::AppHandle, &str, &std::thread::Result<T>) + Send + 'static,
 {
     let (task_id, control) = register(state, kind, busy)?;
     let repo_path = match require_repo_path(state) {
@@ -55,8 +94,8 @@ where
             return Err(err);
         }
     };
-    spawn_registered(state, app, control, repo_path, body, events);
-    Ok(task_id)
+    let handle = spawn_registered(state, app, control, repo_path, body, events);
+    Ok((task_id, handle))
 }
 
 /// 起一条**路径已经解析好**的长任务（回填由调用方先解析——它还有自动触发的调用方）。
@@ -72,7 +111,7 @@ pub(crate) fn spawn_task_at<T, Body, Events>(
 where
     T: Send + 'static,
     Body: FnOnce(TaskControl, PathBuf) -> T + Send + 'static,
-    Events: FnOnce(&tauri::AppHandle, &str, std::thread::Result<T>) + Send + 'static,
+    Events: FnOnce(&tauri::AppHandle, &str, &std::thread::Result<T>) + Send + 'static,
 {
     let (task_id, control) = register(state, kind, busy)?;
     spawn_registered(state, app, control, repo_path, body, events);
@@ -101,10 +140,11 @@ fn spawn_registered<T, Body, Events>(
     repo_path: PathBuf,
     body: Body,
     events: Events,
-) where
+) -> tauri::async_runtime::JoinHandle<std::thread::Result<T>>
+where
     T: Send + 'static,
     Body: FnOnce(TaskControl, PathBuf) -> T + Send + 'static,
-    Events: FnOnce(&tauri::AppHandle, &str, std::thread::Result<T>) + Send + 'static,
+    Events: FnOnce(&tauri::AppHandle, &str, &std::thread::Result<T>) + Send + 'static,
 {
     let st = state.clone();
     let app_handle = app.clone();
@@ -112,7 +152,8 @@ fn spawn_registered<T, Body, Events>(
         let emit_task_id = control.task_id().to_string();
         // panic 也要收敛成一次事件，避免前端浮窗永久停留。
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| body(control, repo_path)));
-        events(&app_handle, &emit_task_id, result);
+        events(&app_handle, &emit_task_id, &result);
         st.tasks.finish(&emit_task_id);
-    });
+        result
+    })
 }

@@ -71,3 +71,6 @@ export type { ProgramLaunchResult } from "./ProgramLaunchResult";
 export type { ProgramLaunchCandidates } from "./ProgramLaunchCandidates";
 export type { ProgramLaunchedPayload } from "./ProgramLaunchedPayload";
 export type { ProgramExitedPayload } from "./ProgramExitedPayload";
+export type { ProgramCandidatesProgressPayload } from "./ProgramCandidatesProgressPayload";
+export type { ProgramCandidatesCompletedPayload } from "./ProgramCandidatesCompletedPayload";
+export type { ProgramCandidatesErrorPayload } from "./ProgramCandidatesErrorPayload";

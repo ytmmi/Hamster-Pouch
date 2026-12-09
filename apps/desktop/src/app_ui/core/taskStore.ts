@@ -27,6 +27,9 @@ import type {
   FileMissingPayload,
   FileRestoredPayload,
   FileBackfillProgressPayload,
+  ProgramCandidatesCompletedPayload,
+  ProgramCandidatesErrorPayload,
+  ProgramCandidatesProgressPayload,
   ScanCompletedPayload,
   ScanErrorPayload,
   ScanProgressPayload,
@@ -258,6 +261,47 @@ export function startTaskEvents(): () => void {
       if (!a) return;
       a.status(a.t("source.unmountFailed", { err: e.payload.error }), "error");
       a.refresh();
+    }),
+
+    // ── 程序候选探测（D262 阶段 3）──
+    // 探测是**一条长任务**：后端在后台线程走文件系统，进度与取消走这一族事件。
+    // 浮窗与抽屉**同时**看它：浮窗给出全局的"正在探测"（含取消按钮），
+    // 抽屉给出就地的进度与取消。
+    //
+    // `total === 0` = 目录总数未知（走之前不知道）⇒ 不定进度条。
+    listenHp<ProgramCandidatesProgressPayload>("program.candidates.progress", (e) => {
+      const p = e.payload;
+      setTask({
+        titleKey: "program.candidates.scanning",
+        taskId: p.taskId,
+        sourceId: null,
+        subtitle: null,
+        messageKey: "program.candidates.scannedDirs",
+        messageParams: { count: p.processed },
+        processed: p.processed,
+        total: p.total,
+        current: p.current ?? null,
+        cancellable: true,
+        // 候选探测**没有暂停点**（一次目录枚举是一口气做完的）。
+        pausable: false,
+        updatedAt: now(),
+      });
+    }),
+    listenHp<ProgramCandidatesCompletedPayload>("program.candidates.completed", (e) => {
+      const p = e.payload;
+      setTask(null);
+      const a = actions;
+      if (!a) return;
+      if (p.cancelled) {
+        a.status(a.t("program.candidates.cancelled"), "info");
+      }
+    }),
+    listenHp<ProgramCandidatesErrorPayload>("program.candidates.error", (e) => {
+      const p = e.payload;
+      setTask(null);
+      const a = actions;
+      if (!a) return;
+      a.status(a.t("program.candidates.failed", { err: p.error }), "error");
     }),
 
     // ── 实时文件变更（D9 / D238）──

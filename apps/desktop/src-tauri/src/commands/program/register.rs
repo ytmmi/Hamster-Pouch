@@ -16,23 +16,23 @@ use std::path::Path;
 use crate::commands::shared::{HpResult, api_from_hp, with_repo, with_repo_mut};
 use hp_core::MediaType;
 use hp_dto::{
-    ProgramCandidate, ProgramCandidatesResult, ProgramDetail, ProgramItem, ProgramLaunchItem,
-    ProgramListResult, ProgramRegisterResult, ProgramRunItem, ProgramRunStats,
-    ProgramUnregisterResult,
+    ProgramDetail, ProgramItem, ProgramLaunchItem, ProgramListResult, ProgramRegisterResult,
+    ProgramRunItem, ProgramRunStats, ProgramUnregisterResult,
 };
 use hp_repo::{FileQueryCursor, FileQueryFilter, NewProgram, ProgramPatch, ProgramRow};
 use serde::Deserialize;
 use tauri::State;
 
 use super::super::shared::ApiResponse;
-use super::candidates::discover_candidates;
 use crate::AppState;
 
 // ============================== 候选探测（只读目录项）==============================
 //
-// 候选探测的**判据**在 `hp-core::program_probe`（纯函数，逐条用例钉死），
-// **取材**（`read_dir` 一次枚举）在 `commands/program/candidates.rs`。
-// 本文件只负责"取到源 → 调发现 → 组装应答"。
+// **候选探测命令已经搬到 `scan.rs`**（D262 阶段 3）：它是**一条异步长任务**
+// （后台线程走查 + 进度事件 + 可取消），不再是同步命令。
+//
+// 判据在 `hp-core::program_probe`（纯函数，逐条用例钉死）；**取材**（`read_dir`
+// 一次枚举）在 `commands/program/candidates.rs`；命令与任务外壳在 `scan.rs`。
 //
 // ## 为什么发现侧是 exe 优先（而不是"每个目录都探测一遍"）
 //
@@ -50,43 +50,6 @@ use crate::AppState;
 // （指纹自带边界 / 父目录是程序集合 / 否则上移一层并给提示）。
 //
 // **这里绝不自动登记**：候选只是建议，落库由用户点确认（规划 §4.3 的半自动裁决）。
-
-/// `program.candidates`：列出**尚未登记**的程序候选（读完即用，**不落库**）。
-#[tauri::command]
-pub(crate) fn program_candidates(
-    repo_id: String,
-    source_id: Option<String>,
-    dir_prefix: Option<String>,
-    state: State<AppState>,
-) -> ApiResponse<ProgramCandidatesResult> {
-    let outcome = with_repo(&state, &repo_id, |db| {
-        let sources = match source_id.as_deref() {
-            Some(id) => db.get_source(id)?.into_iter().collect::<Vec<_>>(),
-            None => db.list_mounted_sources(&repo_id)?,
-        };
-        let mut candidates = Vec::new();
-        for source in sources {
-            let root = Path::new(&source.local_path);
-            // 已登记的程序根**不再作为候选**（否则用户每次打开面板都要重新划掉它们）。
-            let registered: BTreeSet<String> = db
-                .program_root_prefixes(source.id.as_str())?
-                .into_iter()
-                .collect();
-            candidates.extend(discover_candidates(
-                root,
-                dir_prefix.as_deref(),
-                source.id.as_str(),
-                &registered,
-            ));
-        }
-        // 排序稳定：按相对路径，保证同一批候选每次列出的顺序一致。
-        candidates.sort_by(|a: &ProgramCandidate, b: &ProgramCandidate| {
-            a.dir_relative_path.cmp(&b.dir_relative_path)
-        });
-        Ok(ProgramCandidatesResult { candidates })
-    });
-    api_from_hp(outcome)
-}
 
 // ============================== 登记 / 取消登记 ==============================
 
@@ -722,6 +685,7 @@ mod tests {
             last_launched_at: None,
             created_at: "0".into(),
             updated_at: "0".into(),
+            scan_scope: hp_core::ProgramScanScope::None,
         };
         assert_eq!(program_display_name(&row, Some(&ext)), "爱丽丝");
         // 纯空白显示名不采信（历史行可能有几个空格）。
@@ -800,6 +764,7 @@ mod tests {
             last_launched_at: None,
             created_at: "0".into(),
             updated_at: "0".into(),
+            scan_scope: hp_core::ProgramScanScope::None,
         };
         let items = program_launch_items(Some(&ext));
         assert_eq!(items.len(), 2, "备用项里重复主 exe 的条目要被跳过");
@@ -825,6 +790,7 @@ mod tests {
             last_launched_at: None,
             created_at: "0".into(),
             updated_at: "0".into(),
+            scan_scope: hp_core::ProgramScanScope::None,
         };
         let items = program_launch_items(Some(&ext));
         assert_eq!(items.len(), 1, "主 exe 仍然在，脏 JSON 被静默跳过");

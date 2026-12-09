@@ -1088,3 +1088,55 @@ pub struct ProgramExitedPayload {
     #[ts(type = "number | null")]
     pub code: Option<i32>,
 }
+
+// ─────────────────── 程序候选探测的进度事件（D262 阶段 3）───────────────────
+//
+// 候选探测是**一条长任务**（大游戏库上要走很久），因此它有自己的三态事件族：
+// `program.candidates.progress` / `.completed` / `.error`。
+//
+// **为什么不复用 `scan.*`**：那条事件族的"总量"口径是**文件数**（扫描器索引的文件），
+// 而候选探测的总量是**目录数**——两者不是一回事，混用会让进度条显示"索引 n 个文件"
+// 而用户以为在数程序。事件名分族正是为了让前端各按各的口径渲染。
+//
+// **为什么必须有终止事件**：前端在等 `program.candidates` 的应答；后台任务若
+// 因任何原因没有发终止事件，界面就永远停在"正在探测"——因此 completed / error
+// **恰好一条**（含 panic 收敛）。
+
+/// `program.candidates.progress` 载荷（探测中的进度）。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramCandidatesProgressPayload {
+    pub task_id: String,
+    /// 本次探测的**范围根**（相对源根；空串 = 源根）。
+    pub dir_prefix: String,
+    /// 已枚举的目录数。
+    #[ts(type = "number")]
+    pub processed: u64,
+    /// 目录总数**未知**（走之前不知道有多少）⇒ 0 = 不定进度条。
+    #[ts(type = "number")]
+    pub total: u64,
+    /// 当前正在枚举的目录（相对源根）；让用户看得见"扫到哪儿了"。
+    pub current: Option<String>,
+}
+
+/// `program.candidates.completed` 载荷（探测结束）。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramCandidatesCompletedPayload {
+    pub task_id: String,
+    pub dir_prefix: String,
+    /// 找到的候选数（**不落库**：落库由用户点「登记选中」）。
+    #[ts(type = "number")]
+    pub found: u64,
+    /// 是否被用户取消（取消不是错误；已扫到的部分照常作废——候选是"读完即用"的建议）。
+    pub cancelled: bool,
+}
+
+/// `program.candidates.error` 载荷（探测失败）。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramCandidatesErrorPayload {
+    pub task_id: String,
+    pub dir_prefix: String,
+    pub error: String,
+}

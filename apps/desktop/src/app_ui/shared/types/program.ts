@@ -11,6 +11,9 @@
 
 import type {
   ProgramCandidatesResult,
+  ProgramCandidatesCompletedPayload,
+  ProgramCandidatesErrorPayload,
+  ProgramCandidatesProgressPayload,
   ProgramDetail,
   ProgramIconResult,
   ProgramItem,
@@ -23,6 +26,9 @@ import type {
 
 export type {
   ProgramCandidatesResult,
+  ProgramCandidatesCompletedPayload,
+  ProgramCandidatesErrorPayload,
+  ProgramCandidatesProgressPayload,
   ProgramDetail,
   ProgramIconResult,
   ProgramItem,
@@ -36,9 +42,9 @@ export type {
 /** `program.candidates` 的参数。 */
 export interface ProgramCandidatesArgs {
   repoId: string;
-  /** 只探某个源；缺省 = 全部已挂载源。 */
+  /** 只探某个源；缺省 = 全部已挂载源（**范围**：后端据此只探那一个源）。 */
   sourceId?: string;
-  /** 只探某个目录前缀（相对源根）；缺省 = 源根。 */
+  /** 只探某个目录前缀（相对源根）；缺省 = 源根（**范围**：后端据此只探那棵子树）。 */
   dirPrefix?: string;
 }
 

@@ -458,6 +458,7 @@ mod tests {
             last_launched_at: None,
             created_at: "0".into(),
             updated_at: "0".into(),
+            scan_scope: hp_core::ProgramScanScope::None,
         };
         let items = launch_items(Some(&ext));
         assert_eq!(items.len(), 2);

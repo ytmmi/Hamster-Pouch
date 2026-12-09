@@ -574,6 +574,222 @@ export default async function run() {
       return missing.length === 0;
     })(),
   );
+
+  // ============================== 8. 候选探测：按范围 / 异步 / 可取消 ==============================
+  //
+  // 这一节钉住 D262 阶段 3 的三件事：
+  //
+  // ① **范围**：打开抽屉**不扫整库**（旧实现每次都全仓库全深度 → 大库上界面冻住）；
+  // ② **异步**：后端在后台线程走文件系统，进度与取消走事件族；
+  // ③ **可取消 + 不留转圈**：失败 / 取消都要在抽屉里落地成一句话。
+  //
+  // 另外钉住 **`rootKind` 的显示**（规划 §4.3 的核心开放点）：程序根在哪一层是
+  // **用户有权看到并改判**的，界面必须说得出"为什么是这一层"。
+
+  // ---- ① 范围：档位取值域与降级口径（按**行为**断言）----
+  check(
+    "候选探测的档位取值域是「当前目录 / 当前源 / 整个仓库」三档",
+    eqList([...view.CANDIDATE_SCOPES], ["dir", "source", "repo"]),
+    `实际=${[...view.CANDIDATE_SCOPES].join(",")}`,
+  );
+  check(
+    "默认档位是「当前目录」——**整库不是默认**（默认整库 = 旧实现那个卡死界面的成因）",
+    view.DEFAULT_CANDIDATE_SCOPE === "dir",
+    `实际=${view.DEFAULT_CANDIDATE_SCOPE}`,
+  );
+  check(
+    "范围降级：**有范围时不许偷偷放宽**；缺什么退一档（目录→源→整库）",
+    (() => {
+      const ctx = { sourceId: "s1", dirPath: "SLG/多娜多娜" };
+      // 目录档：源 + 目录都给出。
+      const dir = view.candidateScopeArgs("dir", ctx);
+      // 源档：只给源。
+      const src = view.candidateScopeArgs("source", ctx);
+      // 整库档：两个都不给。
+      const repo = view.candidateScopeArgs("repo", ctx);
+      // 没有目录 → 目录档退成源档。
+      const noDir = view.candidateScopeArgs("dir", { sourceId: "s1", dirPath: null });
+      // 连源都没有 → 退成整库。
+      const noCtx = view.candidateScopeArgs("source", { sourceId: null, dirPath: null });
+      return (
+        dir.sourceId === "s1" &&
+        dir.dirPrefix === "SLG/多娜多娜" &&
+        src.sourceId === "s1" &&
+        src.dirPrefix === null &&
+        repo.sourceId === null &&
+        repo.dirPrefix === null &&
+        noDir.sourceId === "s1" &&
+        noDir.dirPrefix === null &&
+        noCtx.sourceId === null &&
+        noCtx.dirPrefix === null
+      );
+    })(),
+  );
+  check(
+    "不可用的档位**不出现**在下拉框里（没有目录就别给「当前目录」，没有源就别给「当前源」）",
+    view.isCandidateScopeAvailable("dir", { sourceId: "s1", dirPath: null }) === false &&
+      view.isCandidateScopeAvailable("dir", { sourceId: "s1", dirPath: "SLG" }) === true &&
+      view.isCandidateScopeAvailable("source", { sourceId: null, dirPath: null }) === false &&
+      view.isCandidateScopeAvailable("source", { sourceId: "s1", dirPath: null }) === true &&
+      view.isCandidateScopeAvailable("repo", { sourceId: null, dirPath: null }) === true,
+  );
+
+  // ---- ② rootKind：程序根的判定依据要显示出来 ----
+  check(
+    "`rootKind` 是闭集三档（fingerprint / direct / wrapped），未知值回落 `direct`",
+    eqList([...view.CANDIDATE_ROOT_KINDS], ["fingerprint", "direct", "wrapped"]) &&
+      view.normalizeRootKind("fingerprint") === "fingerprint" &&
+      view.normalizeRootKind("direct") === "direct" &&
+      view.normalizeRootKind("wrapped") === "wrapped" &&
+      view.normalizeRootKind("bogus") === "direct" &&
+      view.normalizeRootKind(undefined) === "direct",
+  );
+  check(
+    "候选行**显示程序根的判定依据**（用户有权看到「为什么是这一层」并改判）",
+    /pp-candidate-rootkind/.test(panelSrc) &&
+      /normalizeRootKind\(/.test(panelSrc) &&
+      /program\.candidates\.rootKind\./.test(panelSrc),
+  );
+
+  // ---- ③ 面板真的按范围调命令（而不是无范围地全库扫）----
+  check(
+    "面板调用 `programCandidates` 时**带上范围**（sourceId / dirPrefix），且范围由档位算出",
+    /programCandidates\(\{/.test(panelSrc) &&
+      /sourceId:/.test(panelSrc) &&
+      /dirPrefix:/.test(panelSrc) &&
+      /candidateScopeArgs\(/.test(panelSrc),
+    "只传 repoId = 每次都全仓库全深度（旧实现卡死界面的成因）",
+  );
+  check(
+    "抽屉里的**范围档位**由 `CANDIDATE_SCOPES` 渲染（不是手写一串选项）",
+    /CANDIDATE_SCOPES\.filter\(/.test(panelSrc) &&
+      /program\.candidates\.scope\./.test(panelSrc),
+  );
+
+  // ---- ④ 异步 / 进度 / 取消 / 不留转圈 ----
+  check(
+    "候选探测是**异步任务**：面板订阅 `program.candidates.progress` 拿进度",
+    /program\.candidates\.progress/.test(panelSrc) &&
+      /listenHp/.test(panelSrc),
+  );
+  check(
+    "用户**能取消**正在跑的探测（走既有 `task.cancel` 通道，按 taskId 定位）",
+    /taskCancel\(/.test(panelSrc) && /taskStatus\(/.test(panelSrc) &&
+      /program\.candidates\.cancel/.test(panelSrc),
+  );
+  check(
+    "**失败不留转圈**：探测出错时清掉进度并把错误显示在抽屉里（不是永远转下去）",
+    /setDrawerError\(/.test(panelSrc) &&
+      /errorTextOf\(/.test(panelSrc) &&
+      // `finally` 里无条件收掉进度指示。
+      /finally\s*\{\s*setProbe\(null\);/.test(panelSrc),
+  );
+  check(
+    "探测中**不显示「没有找到候选」**（那会把「还在扫」说成「扫过了没有」）",
+    /probe === null && error === null && candidates\.length === 0/.test(panelSrc),
+  );
+
+  // ---- ⑤ i18n：三语齐备（`program.candidates.*` 全族）----
+  check(
+    "候选探测的新文案三语齐备（`program.candidates.*`：范围 / 进度 / 取消 / 失败 / rootKind）",
+    (() => {
+      const dicts = ["zh-CN.ts", "zh-TW.ts", "en.ts"].map((f) =>
+        readFileSync(join(ROOT, `apps/desktop/src/app_ui/i18n/${f}`), "utf8"),
+      );
+      const needed = [
+        "program.candidates.scope",
+        "program.candidates.scope.dir",
+        "program.candidates.scope.source",
+        "program.candidates.scope.repo",
+        "program.candidates.scopeHint.dir",
+        "program.candidates.scopeHint.source",
+        "program.candidates.scopeHint.repo",
+        "program.candidates.scanning",
+        "program.candidates.scannedDirs",
+        "program.candidates.cancel",
+        "program.candidates.cancelled",
+        "program.candidates.failed",
+        "program.candidates.rootKind.fingerprint",
+        "program.candidates.rootKind.direct",
+        "program.candidates.rootKind.wrapped",
+      ];
+      const missing = [];
+      for (const [i, src] of dicts.entries()) {
+        const lang = ["zh-CN", "zh-TW", "en"][i];
+        for (const key of needed) {
+          if (!new RegExp(`"${key.replace(/\./g, "\\.")}":`).test(src)) missing.push(`${lang}:${key}`);
+        }
+      }
+      if (missing.length > 0) console.log(`  缺失键: ${missing.join(", ")}`);
+      return missing.length === 0;
+    })(),
+  );
+
+  // ---- ⑥ 后端：异步 / 可取消 / 有范围（三条源码锚点）----
+  check(
+    "后端 `program.candidates` 是**异步命令**（ApiAsync）且走长任务外壳（登记 → 后台线程 → 终止事件）",
+    (() => {
+      const scanSrc = readFileSync(
+        join(ROOT, "apps/desktop/src-tauri/src/commands/program/scan.rs"),
+        "utf8",
+      );
+      return (
+        /pub\(crate\) async fn program_candidates\(/.test(scanSrc) &&
+        /ApiAsync<ProgramCandidatesResult>/.test(scanSrc) &&
+        /spawn_repo_task_join\(/.test(scanSrc) &&
+        /TaskKind::ProgramCandidates/.test(scanSrc) &&
+        // 独立连接：不持有主仓库锁（走查可能很长，不能把界面别的命令堵住）。
+        /RepoDb::open\(repo_path\)/.test(scanSrc)
+      );
+    })(),
+    "同步命令 = 大库上界面冻住（旧实现的成因）",
+  );
+  check(
+    "后端**必定发一条终止事件**（completed / error，含 panic 收敛）——否则界面永远转圈",
+    (() => {
+      const scanSrc = readFileSync(
+        join(ROOT, "apps/desktop/src-tauri/src/commands/program/scan.rs"),
+        "utf8",
+      );
+      return (
+        /emit_hp\(\s*"program\.candidates\.completed"/.test(scanSrc) &&
+        /emit_hp\(\s*"program\.candidates\.error"/.test(scanSrc) &&
+        /emit_hp\(\s*"program\.candidates\.progress"/.test(scanSrc)
+      );
+    })(),
+  );
+  check(
+    "后端**尊重范围**：`sourceId` 给了就只探那一个源，`dirPrefix` 给了就只探那棵子树",
+    (() => {
+      const scanSrc = readFileSync(
+        join(ROOT, "apps/desktop/src-tauri/src/commands/program/scan.rs"),
+        "utf8",
+      );
+      // 判据按**语义**写（不看缩进 / 换行）：给了 sourceId 就走 `get_source` 那一条，
+      // 没给才 `list_mounted_sources`；前缀先归一再传给发现侧。
+      return (
+        /Some\(id\)\s*=>\s*vec!\[/.test(scanSrc) &&
+        /db\.get_source\(id\)/.test(scanSrc) &&
+        /None\s*=>\s*db\.list_mounted_sources\(repo_id\)/.test(scanSrc) &&
+        /normalize_dir_prefix\(raw\)/.test(scanSrc) &&
+        /discover_candidates_with\(/.test(scanSrc)
+      );
+    })(),
+  );
+  check(
+    "候选探测**可取消但不可暂停**（`TaskKind::ProgramCandidates` 的两个口径都钉住）",
+    (() => {
+      const tasksSrc = readFileSync(
+        join(ROOT, "apps/desktop/src-tauri/src/tasks.rs"),
+        "utf8",
+      );
+      return (
+        /TaskKind::ProgramCandidates => "programCandidates"/.test(tasksSrc) &&
+        /fn is_pausable\(self\) -> bool \{\s*matches!\(self, TaskKind::Scan\)/.test(tasksSrc)
+      );
+    })(),
+    "假暂停 = 一个按了没反应的按钮",
+  );
 }
 
 /** `existsSync` 的薄包装（本文件只用来做文件布局断言）。 */

@@ -44,6 +44,16 @@ use hp_core::program_probe::{
 };
 use hp_dto::{ProgramCandidate, ProgramLaunchItem};
 
+/// 一次目录枚举的**观测回调**（进度上报与取消检查的挂点）。
+///
+/// 为什么用回调而不是返回值：枚举是**递归**的，而"每枚举一个目录就报一次进度、
+/// 检查一次取消"这件事必须发生在递归的**每一层**。回调让递归体保持纯函数
+/// （不依赖 Tauri / 任务控制块），于是本模块的用例仍能在没有真实磁盘、
+/// 没有事件总线的环境里跑。
+///
+/// 回调返回 `false` = **请求停止**（取消）：递归体立刻停止下探。
+pub(crate) type VisitFn<'a> = dyn FnMut(&str) -> bool + 'a;
+
 /// 候选探测的**深度预算**：从给定的 `dirPrefix` 往下最多走这么多层。
 ///
 /// 为什么要有预算：`F:\YX` 的组织深度是"分类目录 → 游戏目录 → 引擎子目录"三层，
@@ -105,11 +115,32 @@ fn kind_rank(kind: ProgramRootKind) -> u8 {
 ///
 /// `source_root` = 源本地路径；`dir_prefix` = 用户限定的目录前缀（相对源根）。
 /// `registered` = **已登记**的程序根相对路径集合（那一支整支跳过）。
+///
+/// **只在测试里用**：生产路径走 [`discover_candidates_with`]（带观测：进度 + 取消）。
+/// 保留这个薄封装是为了让用例读起来就是"一次发现"，不必每次都传一个空回调。
+#[cfg(test)]
 pub(crate) fn discover_candidates(
     source_root: &Path,
     dir_prefix: Option<&str>,
     source_id: &str,
     registered: &BTreeSet<String>,
+) -> Vec<ProgramCandidate> {
+    discover_candidates_with(source_root, dir_prefix, source_id, registered, &mut |_| {
+        true
+    })
+}
+
+/// [`discover_candidates`] 的**带观测**版本：枚举途中每到一个目录就调一次 `visit`。
+///
+/// `visit` 拿到的是**相对源根**的目录路径（源根 = 空串），返回 `false` 即停止
+/// （取消）。停止时**已枚举的部分照常参与聚合**——但调用方通常会把这批结果丢掉
+/// （取消 = 这一轮不作数，候选是"读完即用"的建议，不是可以半截入库的事实）。
+pub(crate) fn discover_candidates_with(
+    source_root: &Path,
+    dir_prefix: Option<&str>,
+    source_id: &str,
+    registered: &BTreeSet<String>,
+    visit: &mut VisitFn<'_>,
 ) -> Vec<ProgramCandidate> {
     // 探查范围根：前缀归一后拼回绝对路径（归一失败 = 当作"探整个源"）。
     let start_rel = dir_prefix
@@ -123,7 +154,7 @@ pub(crate) fn discover_candidates(
 
     // ── 阶段一：一次枚举一个目录，采齐"判据需要的一切" ──
     let mut index = DirIndex::new();
-    enumerate_tree(&start, &start_rel, registered, 0, &mut index);
+    let cancelled = !enumerate_tree(&start, &start_rel, registered, 0, &mut index, visit);
 
     // ── 阶段二：exe 优先 → 判定程序根 → 按根聚合 ──
     let groups = group_by_program_root(&index, &start_rel);
@@ -148,37 +179,60 @@ pub(crate) fn discover_candidates(
         .collect();
     // 排序稳定：按相对路径，保证同一批候选每次列出的顺序一致。
     out.sort_by(|a, b| a.dir_relative_path.cmp(&b.dir_relative_path));
+    // **被取消的一轮不作数**：候选是"读完即用"的建议，半截的列表会让用户以为
+    // "扫过了就没有了"（而下一轮完整扫描里它还会再出现）。
+    if cancelled {
+        out.clear();
+    }
     out
 }
 
 /// 递归枚举（带深度预算），把每个目录的**一次**枚举结果记进清单。
 ///
 /// **已登记的程序根整支跳过**（它的内部也不会再有"该登记"的东西）。
+///
+/// 返回 `false` = **被叫停**（`visit` 返回了 `false`）。
 fn enumerate_tree(
     dir: &Path,
     rel: &str,
     registered: &BTreeSet<String>,
     depth: usize,
     index: &mut DirIndex,
-) {
+    visit: &mut VisitFn<'_>,
+) -> bool {
     if !rel.is_empty() && registered.contains(rel) {
-        return;
+        return true;
+    }
+    // **先问一次**：这一层还没枚举，但用户可能已经点了取消。
+    if !visit(rel) {
+        return false;
     }
     let Some(listing) = scan_dir(dir) else {
-        return;
+        // 目录读不到（权限 / 已拔盘）：**跳过这一层**，不算取消。
+        return true;
     };
     let subdirs = listing.subdirs.clone();
     index.insert(rel, listing);
     if depth >= CANDIDATE_MAX_DEPTH {
-        return;
+        return true;
     }
     // 子目录名先收集再排序：`read_dir` 的顺序不保证，不稳定会让候选列表每次抖动。
     let mut subdirs = subdirs;
     subdirs.sort();
     for sub in subdirs {
         let sub_rel = join_relative(rel, &sub);
-        enumerate_tree(&dir.join(&sub), &sub_rel, registered, depth + 1, index);
+        if !enumerate_tree(
+            &dir.join(&sub),
+            &sub_rel,
+            registered,
+            depth + 1,
+            index,
+            visit,
+        ) {
+            return false;
+        }
     }
+    true
 }
 
 /// 一个目录的**一次**枚举（只读目录项，**不读文件内容**）。
@@ -607,5 +661,53 @@ mod tests {
         assert_eq!(normalize_dir_prefix("E:/Games"), None);
         assert_eq!(normalize_dir_prefix("SLG//ACT"), None);
         assert_eq!(normalize_dir_prefix("   "), None);
+    }
+
+    /// **观测回调每到一个目录就被调一次**（进度上报与取消检查的挂点）。
+    ///
+    /// 这条用例钉住"回调拿到的路径是**相对源根**的"——前端要靠它显示"扫到哪儿了"。
+    #[test]
+    fn the_visit_callback_sees_every_visited_directory() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        build_donadonna_tree(tmp.path());
+        let mut seen: Vec<String> = Vec::new();
+        let mut visit = |rel: &str| {
+            seen.push(rel.to_string());
+            true
+        };
+        discover_candidates_with(tmp.path(), None, "s1", &none_registered(), &mut visit);
+        // 源根（空串）+ 它下面的每一层都在其中。
+        assert!(seen.iter().any(|s| s.is_empty()), "源根本身要被观测到");
+        assert!(
+            seen.iter().any(|s| s == "SLG/多娜多娜/多娜多娜ver1.1"),
+            "最深那一层要被观测到，实际 {seen:?}"
+        );
+    }
+
+    /// **取消即停止**：回调返回 `false` 之后不再往下走，且**结果为空**。
+    ///
+    /// "被取消的一轮不作数"是刻意的：候选是"读完即用"的建议，半截的列表会让
+    /// 用户以为"扫过了就没有了"（而下一轮完整扫描里它还会再出现）。
+    #[test]
+    fn cancelling_stops_the_walk_and_discards_the_result() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        build_donadonna_tree(tmp.path());
+        let mut calls = 0usize;
+        let mut visit = |_rel: &str| {
+            calls += 1;
+            // 第二个目录就喊停。
+            calls < 2
+        };
+        let candidates =
+            discover_candidates_with(tmp.path(), None, "s1", &none_registered(), &mut visit);
+        assert!(
+            candidates.is_empty(),
+            "被取消的一轮不该留下候选，实际 {:?}",
+            candidates
+                .iter()
+                .map(|c| &c.dir_relative_path)
+                .collect::<Vec<_>>()
+        );
+        assert!(calls <= 2, "叫停后不该继续下探，实际访问了 {calls} 个目录");
     }
 }

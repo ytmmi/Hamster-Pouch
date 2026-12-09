@@ -48,7 +48,7 @@ pub(crate) async fn file_reanalyze(
                     "scan.completed",
                     ScanCompletedEvent {
                         task_id: task_id.to_string(),
-                        source_id,
+                        source_id: source_id.clone(),
                         indexed: outcome.indexed,
                         changed: outcome.changed,
                         missing: outcome.missing,
@@ -63,7 +63,7 @@ pub(crate) async fn file_reanalyze(
                     "scan.error",
                     ScanErrorEvent {
                         task_id: task_id.to_string(),
-                        source_id,
+                        source_id: source_id.clone(),
                         error: error.to_string(),
                     },
                 ),
