@@ -111,7 +111,6 @@ export const en: Record<keyof DictZhCN, string> = {
   "program.profile.addTag": "Add tag",
   "program.profile.pickTag": "Pick a tag from the vocabulary",
   "program.profile.noTagCandidates": "No other tags in the vocabulary yet (create them in the Tag Table).",
-  "program.profile.removeTag": "Remove this tag",
   "program.profile.tagListFailed": "Failed to read the tag vocabulary: {err}",
   "program.profile.tagAddFailed": "Failed to add the tag: {err}",
   "program.profile.tagRemoveFailed": "Failed to remove the tag: {err}",

@@ -112,7 +112,6 @@ export const zhCN = {
   "program.profile.addTag": "添加 tag",
   "program.profile.pickTag": "从词库里选一个 tag",
   "program.profile.noTagCandidates": "词库里还没有别的 tag（「tag表」里可以新建）。",
-  "program.profile.removeTag": "摘掉这个 tag",
   "program.profile.tagListFailed": "tag 词库读取失败：{err}",
   "program.profile.tagAddFailed": "tag 添加失败：{err}",
   "program.profile.tagRemoveFailed": "tag 移除失败：{err}",

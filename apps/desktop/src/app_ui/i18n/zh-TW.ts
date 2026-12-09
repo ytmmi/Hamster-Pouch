@@ -111,7 +111,6 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "program.profile.addTag": "新增 tag",
   "program.profile.pickTag": "從詞庫裡選一個 tag",
   "program.profile.noTagCandidates": "詞庫裡還沒有別的 tag（「tag表」裡可以新增）。",
-  "program.profile.removeTag": "摘掉這個 tag",
   "program.profile.tagListFailed": "tag 詞庫讀取失敗：{err}",
   "program.profile.tagAddFailed": "tag 新增失敗：{err}",
   "program.profile.tagRemoveFailed": "tag 移除失敗：{err}",
