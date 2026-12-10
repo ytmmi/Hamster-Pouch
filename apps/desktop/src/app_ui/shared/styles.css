@@ -5532,6 +5532,28 @@ button.danger {
   opacity: 0.8;
 }
 
+/* 筛选生效时的对照数（「（共 N）」）：避免用户以为"程序少了"。 */
+.pp-count-total {
+  font-size: 11px;
+  color: var(--fg-dim);
+  opacity: 0.65;
+}
+
+/* 置顶段 / 其余段的**分节标题**（D266 P1）。
+   只在「跟随源」真的命中时才出现——空分组不配标题（否则是"标题下面什么都没有"）。 */
+.pp-section-head {
+  margin: 2px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-dim);
+  letter-spacing: 0.02em;
+}
+
+/* 置顶段与其余段之间的分隔：只在下半段之前出现（第一段不需要）。 */
+.pp-section-head + .pp-grid {
+  margin-bottom: 10px;
+}
+
 .pp-toolbar-right {
   display: flex;
   align-items: center;
@@ -5634,6 +5656,66 @@ button.danger {
 .pp-cell-version {
   font-size: 11px;
   color: var(--fg-dim);
+}
+
+/* 标记点 / 运行中指示（D266 P5）：一行小点，位置固定——缺项时只是不画那个点，
+   不改变格子的高度（否则网格会在有/无标记的格子之间参差）。 */
+.pp-cell-badges {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 6px;
+}
+
+/* 运行中：一个呼吸的实心点（用 `currentColor` 之外的强调色——它说的是"进程在跑"，
+   与标记的语义无关，因此颜色不借用标记色系）。 */
+.pp-cell-running {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pp-running-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pp-running-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* 标记点：游戏 / 工具各一色（与 `.pf-chip-mark` 的 warning 色系同源，
+   因为它们是同一份清单 `program ⊃ {game, tool}` 的两种呈现）。 */
+.pp-cell-mark {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--warning, #d9a343);
+}
+
+.pp-cell-mark-tool {
+  background: var(--fg-dim);
+}
+
+/* 统计小字（`cellStatsText`）：只在真的启动过时渲染。 */
+.pp-cell-stats {
+  font-size: 10px;
+  color: var(--fg-dim);
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+/* 减少动态效果时停掉呼吸动画（它是装饰，不是信息——点本身仍然可见）。 */
+@media (prefers-reduced-motion: reduce) {
+  .pp-cell-running {
+    animation: none;
+  }
 }
 
 /* 图标本体：文字封面与真图**同一块区域**（切换时不改变布局）。 */

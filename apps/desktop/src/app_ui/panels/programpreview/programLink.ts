@@ -229,6 +229,17 @@ export interface ProgramLinkContext {
 }
 
 /**
+ * 角标 / 联动判据需要的**完整上下文**（= 选中源与目录 + 已登记程序根快照）。
+ *
+ * 两者打包成一个类型，是为了让工具条、网格、角标三个消费点**传同一份东西**
+ * ——分开传会让某一处忘记传 `roots`，而"忘记"的表现是角标静默不出现。
+ */
+export interface ProgramBadgeContext extends ProgramLinkContext {
+  /** 已登记程序根（跨源；判据内部按 `sourceId` 过滤）。 */
+  roots: readonly ProgramRootRef[];
+}
+
+/**
  * 把档位解析成**这一轮真的能生效的档位**（缺什么就退一档，与
  * `programView.candidateScopeArgs` 的降级口径同构）。
  *
@@ -261,6 +272,34 @@ export function resolveProgramLinkMode(
 export interface ProgramLinkable {
   source_id: string;
   dir_relative_path: string;
+}
+
+/**
+ * 某一档在当前上下文下**是否可用**（不可用的档位不该出现在下拉框里）。
+ *
+ * - `off`：永远可用；
+ * - `source`：要有当前源；
+ * - `dir`：要**同时**有当前源与当前目录。
+ *
+ * 与 `programView.isCandidateScopeAvailable` 同一口径：下拉框里不该出现一个
+ * 点下去必然退化成别的档位的选项（那是噪声，用户会以为它坏了）。
+ */
+export function isProgramLinkAvailable(
+  mode: ProgramLinkMode,
+  context: ProgramLinkContext,
+): boolean {
+  const sourceId = (context.sourceId ?? "").trim();
+  const dirPath = normalizeRelativePath(context.dirPath);
+  switch (normalizeProgramLinkMode(mode)) {
+    case "off":
+      return true;
+    case "source":
+      return sourceId.length > 0;
+    case "dir":
+      return sourceId.length > 0 && dirPath.length > 0;
+    default:
+      return false;
+  }
 }
 
 /**

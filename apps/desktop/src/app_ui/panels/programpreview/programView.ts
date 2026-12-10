@@ -276,6 +276,74 @@ export function dirTail(relativePath: string): string {
   return tail.trim().length > 0 ? tail.trim() : PROGRAM_PLACEHOLDER;
 }
 
+// ============================== 工具条的「只显示」筛选（D266 阶段 2 / P6） ==============================
+
+/**
+ * 「只显示」的取值域（工具条下拉）。
+ *
+ * - `all`：全部（缺省）；
+ * - `game` / `tool`：按**标记**筛（`program ⊃ {game, tool}`，D262 裁决 5 的连带项）；
+ * - `noExe`：**未设置启动文件**的那些（用户"想点却点不动"的一类，是真正需要处理的一堆）。
+ */
+export const PROGRAM_FILTERS = ["all", "game", "tool", "noExe"] as const;
+export type ProgramFilter = (typeof PROGRAM_FILTERS)[number];
+
+export const DEFAULT_PROGRAM_FILTER: ProgramFilter = "all";
+
+/** 归一筛选（非法值回落 `all`，与 `normalizeProgramView` 同口径）。 */
+export function normalizeProgramFilter(raw: unknown): ProgramFilter {
+  return typeof raw === "string" && (PROGRAM_FILTERS as readonly string[]).includes(raw)
+    ? (raw as ProgramFilter)
+    : DEFAULT_PROGRAM_FILTER;
+}
+
+/**
+ * 这一条程序是否**通过筛选**（纯前端过滤）。
+ *
+ * ## 为什么筛标记而不是筛"类目类型"
+ *
+ * 程序预览的类目域只有 `unlimited` / `empty` 两端（D262 裁决 7：不新增类目类型），
+ * 因此"游戏 / 工具"这两个细分**只能**由标记表达（`program ⊃ {game, tool}`）。
+ * 工具条这一项读的就是那同一份标记——不是另立一套"程序类别"概念。
+ *
+ * ## `game` / `tool` 可以同时成立
+ *
+ * 两者都是标记（可多值、与类目正交，D102 的 `manga` 例子同款），一个程序
+ * 既可 `game` 又可 `tool`。因此这里用 `includes` 而不是"三选一的分类"——
+ * 两个筛选各自都能把它筛出来，这不是缺陷。
+ *
+ * ## `noExe` 的判据是**空值**，不是空串
+ *
+ * `exe_relative_path` 为 `null` 才是"未设置"；空串在库口径里不该出现，
+ * 但历史行若写了几个空格，也应当按"未设置"处理（与 `program_display_name`
+ * 对纯空白的处置同一条口径）。
+ */
+export function matchesProgramFilter(
+  row: { marks: readonly string[]; exe_relative_path: string | null },
+  filter: ProgramFilter,
+): boolean {
+  switch (filter) {
+    case "all":
+      return true;
+    case "game":
+      return row.marks.includes("game");
+    case "tool":
+      return row.marks.includes("tool");
+    case "noExe":
+      return (row.exe_relative_path ?? "").trim().length === 0;
+    default:
+      return true;
+  }
+}
+
+/** 按筛选过滤（保持传入顺序）。 */
+export function filterPrograms<T extends { marks: readonly string[]; exe_relative_path: string | null }>(
+  rows: readonly T[],
+  filter: ProgramFilter,
+): T[] {
+  return rows.filter((row) => matchesProgramFilter(row, filter));
+}
+
 // ============================== 候选探测的范围 ==============================
 
 /**

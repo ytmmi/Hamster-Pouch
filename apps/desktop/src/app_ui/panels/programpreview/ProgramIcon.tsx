@@ -73,8 +73,22 @@ export const TextCover = memo(function TextCover({
 /**
  * 程序图标：先画文字封面，取到缓存路径后换成真图。
  *
- * `refreshToken` 变化即重新取一次（用户在右键菜单点「刷新图标」时递增）——
- * 后端 `icon_status = -1` 的"不重复尝试"口径因此只在用户显式要求时被打破。
+ * ## `refreshToken` 是**计数**，不是布尔
+ *
+ * 用户在右键菜单每点一次「刷新图标」，面板就把它那一格的 `refreshToken` 加一。
+ * 因此这里必须把 token **原样**放进 `useEffect` 的依赖里——**不能**先折成
+ * `(refreshToken ?? 0) > 0` 这样的布尔：
+ *
+ * | 做法 | 第 1 次刷新 | 第 2 次刷新 | 第 3 次刷新 |
+ * | --- | --- | --- | --- |
+ * | 依赖 `refreshToken`（正确） | 变化 → 重取 | 变化 → 重取 | 变化 → 重取 |
+ * | 依赖布尔（D266 修掉的那版） | `false→true` 变化 → 重取 | **不变 → 不重取** | **不变 → 不重取** |
+ *
+ * 布尔版的症状是"第一次点有效、后面点都没反应"——它不报错，只是**静默失效**，
+ * 而且恰好落在"图标生成失败（`icon_status = -1`）之后想再试一次"这个最需要它的场景里。
+ *
+ * `refresh` 只用来告诉**后端**"这次是用户显式要求的"（打破 `-1` 的不重试口径），
+ * 它是布尔是因为命令参数就是布尔；依赖数组用的是 token 本身。
  */
 export const ProgramIcon = memo(function ProgramIcon({
   repoId,
@@ -92,15 +106,18 @@ export const ProgramIcon = memo(function ProgramIcon({
   showName: boolean;
   /** `programs.icon_status`：`0` 未生成 / `1` 已生成 / `-1` 失败。 */
   status: number;
+  /** 递增计数：**每次**变化都重取一次（见上面的表）。 */
   refreshToken?: number;
 }): JSX.Element {
   const [path, setPath] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const refresh = (refreshToken ?? 0) > 0;
+  const token = refreshToken ?? 0;
+  // 后端参数是布尔（"这次是不是用户显式要求"），但**依赖用 token**。
+  const refresh = token > 0;
 
   useEffect(() => {
     // `-1` 且用户没要求刷新 → 不必再问后端（它也不重试）。直接画文字封面。
-    if (!refresh && status === -1) {
+    if (token === 0 && status === -1) {
       setPath(null);
       setFailed(false);
       return;
@@ -120,7 +137,8 @@ export const ProgramIcon = memo(function ProgramIcon({
     return () => {
       cancelled = true;
     };
-  }, [repoId, fileId, status, refresh]);
+    // `token` 在依赖里：**每一次**递增都要重取（布尔会让第 2 次起全部失效）。
+  }, [repoId, fileId, status, token, refresh]);
 
   const showImage = path !== null && !failed;
   return (

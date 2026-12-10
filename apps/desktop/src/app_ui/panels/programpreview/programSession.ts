@@ -24,16 +24,24 @@ import { usePanelActivity } from "../../shared/panelActivity";
 import { usePanelSettingValue, usePanelSwitch } from "../../shared/settingValue";
 import {
   clampIconSize,
+  DEFAULT_PROGRAM_FILTER,
   DEFAULT_PROGRAM_SORT_DIR,
   DEFAULT_PROGRAM_SORT_KEY,
   DEFAULT_PROGRAM_VIEW,
+  normalizeProgramFilter,
   normalizeProgramView,
   normalizeSortDir,
   normalizeSortKey,
+  type ProgramFilter,
   type ProgramSortDir,
   type ProgramSortKey,
   type ProgramViewMode,
 } from "./programView";
+import {
+  DEFAULT_PROGRAM_LINK_MODE,
+  normalizeProgramLinkMode,
+  type ProgramLinkMode,
+} from "./programLink";
 
 /** 本面板的 id（与 `panels.ts` 的 `BUILTIN_PANEL_IDS` 一致）。 */
 export const PROGRAM_PREVIEW_PANEL_ID = "programpreview";
@@ -53,8 +61,21 @@ let sessionView: ProgramViewMode | null = null;
 let sessionIconSize: number | null = null;
 let sessionSortKey: ProgramSortKey | null = null;
 let sessionSortDir: ProgramSortDir | null = null;
+/**
+ * 「跟随源」与「只显示」在本会话内的覆盖（D266 阶段 2）。
+ *
+ * 与上面四项同一口径：**模块级变量**，面板被 dockview 卸载重建后仍保持；
+ * `null` = 跟随面板设置 / 注册表缺省。
+ *
+ * 两者都**不落库**（不进面板设置）：「跟随源」是**当前上下文**的临时视角
+ * （用户换一个源就该跟着换），存下来反而会在下次打开时指向一个早已不相干的目录；
+ * 「只显示」是一次性的排障视角，同理。这与媒体预览的后缀筛选是同一处置
+ * （`MediaPreviewPanel` 的 `selectedExtensions` 也不落库）。
+ */
+let sessionLinkMode: ProgramLinkMode | null = null;
+let sessionFilter: ProgramFilter | null = null;
 
-/** 面板实际使用的取值，以及面板内的四项本会话覆盖回调。 */
+/** 面板实际使用的取值，以及面板内的各项本会话覆盖回调。 */
 export interface ProgramViewState {
   view: ProgramViewMode;
   /** 图标边长（px），已夹紧到 `[ICON_SIZE_MIN, ICON_SIZE_MAX]`。 */
@@ -63,9 +84,15 @@ export interface ProgramViewState {
   sortDir: ProgramSortDir;
   /** 图标下是否显示程序名（面板设置 `showName`，缺省开）。 */
   showName: boolean;
+  /** 「跟随源」档位（D266 P1）；`resolveProgramLinkMode` 会把不可用的档降级。 */
+  linkMode: ProgramLinkMode;
+  /** 「只显示」筛选（D266 P6）。 */
+  filter: ProgramFilter;
   setView: (next: ProgramViewMode) => void;
   setIconSize: (next: number) => void;
   setSort: (key: ProgramSortKey, dir: ProgramSortDir) => void;
+  setLinkMode: (next: ProgramLinkMode) => void;
+  setFilter: (next: ProgramFilter) => void;
 }
 
 /**
@@ -133,6 +160,20 @@ export function useProgramViewState(
     },
     [rerender],
   );
+  const setLinkMode = useCallback(
+    (next: ProgramLinkMode) => {
+      sessionLinkMode = normalizeProgramLinkMode(next);
+      rerender();
+    },
+    [rerender],
+  );
+  const setFilter = useCallback(
+    (next: ProgramFilter) => {
+      sessionFilter = normalizeProgramFilter(next);
+      rerender();
+    },
+    [rerender],
+  );
 
   return {
     view: sessionView ?? normalizeProgramView(settingView ?? DEFAULT_PROGRAM_VIEW),
@@ -140,9 +181,13 @@ export function useProgramViewState(
     sortKey: sessionSortKey ?? normalizeSortKey(settingSortKey ?? DEFAULT_PROGRAM_SORT_KEY),
     sortDir: sessionSortDir ?? normalizeSortDir(settingSortDir ?? DEFAULT_PROGRAM_SORT_DIR),
     showName: showName ?? true,
+    linkMode: sessionLinkMode ?? DEFAULT_PROGRAM_LINK_MODE,
+    filter: sessionFilter ?? DEFAULT_PROGRAM_FILTER,
     setView,
     setIconSize,
     setSort,
+    setLinkMode,
+    setFilter,
   };
 }
 
@@ -152,4 +197,6 @@ export function resetProgramSessionOverrides(): void {
   sessionIconSize = null;
   sessionSortKey = null;
   sessionSortDir = null;
+  sessionLinkMode = null;
+  sessionFilter = null;
 }

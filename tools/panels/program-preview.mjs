@@ -51,6 +51,25 @@ const cellSrc = stripComments(
     "utf8",
   ),
 );
+/**
+ * 候选抽屉（D266 阶段 2 / P7 从主面板拆出）。
+ *
+ * 探测状态（`useCandidateProbe`）与抽屉渲染（`ProgramCandidateDrawer`）都在这里，
+ * 因此"按范围探测 / 进度 / 取消 / 不留转圈"那几条断言读它。
+ */
+const candidatesSrc = stripComments(
+  readFileSync(
+    join(ROOT, "apps/desktop/src/app_ui/panels/programpreview/programCandidates.tsx"),
+    "utf8",
+  ),
+);
+/** 工具条（D266 阶段 2 / P6 从主面板拆出）：跟随源 / 只显示 / 排序 / 视图下拉。 */
+const toolbarSrc = stripComments(
+  readFileSync(
+    join(ROOT, "apps/desktop/src/app_ui/panels/programpreview/programToolbar.tsx"),
+    "utf8",
+  ),
+);
 const dragSrc = readFileSync(
   join(ROOT, "apps/desktop/src/app_ui/panels/programpreview/programDrag.ts"),
   "utf8",
@@ -646,47 +665,65 @@ export default async function run() {
   );
   check(
     "候选行**显示程序根的判定依据**（用户有权看到「为什么是这一层」并改判）",
-    /pp-candidate-rootkind/.test(panelSrc) &&
-      /normalizeRootKind\(/.test(panelSrc) &&
-      /program\.candidates\.rootKind\./.test(panelSrc),
+    /pp-candidate-rootkind/.test(candidatesSrc) &&
+      /normalizeRootKind\(/.test(candidatesSrc) &&
+      /program\.candidates\.rootKind\./.test(candidatesSrc),
   );
 
   // ---- ③ 面板真的按范围调命令（而不是无范围地全库扫）----
+  //
+  // **D266 阶段 2 / P7**：候选抽屉与探测状态从 687 行的面板里拆进了
+  // `programCandidates.tsx`（含 `useCandidateProbe` 钩子）。这一段断言因此改读
+  // **拆出后的那个文件**——判据一字未改，只是它们现在住在那里。
+  // 拆文件时最容易发生的事是"断言读老文件、于是永远绿"，所以下面每一条
+  // 仍然要求**具体锚点**（不只是"文件里出现过"）。
   check(
     "面板调用 `programCandidates` 时**带上范围**（sourceId / dirPrefix），且范围由档位算出",
-    /programCandidates\(\{/.test(panelSrc) &&
-      /sourceId:/.test(panelSrc) &&
-      /dirPrefix:/.test(panelSrc) &&
-      /candidateScopeArgs\(/.test(panelSrc),
+    /programCandidates\(\{/.test(candidatesSrc) &&
+      /sourceId:/.test(candidatesSrc) &&
+      /dirPrefix:/.test(candidatesSrc) &&
+      /candidateScopeArgs\(/.test(candidatesSrc),
     "只传 repoId = 每次都全仓库全深度（旧实现卡死界面的成因）",
   );
   check(
     "抽屉里的**范围档位**由 `CANDIDATE_SCOPES` 渲染（不是手写一串选项）",
-    /CANDIDATE_SCOPES\.filter\(/.test(panelSrc) &&
-      /program\.candidates\.scope\./.test(panelSrc),
+    /CANDIDATE_SCOPES\.filter\(/.test(candidatesSrc) &&
+      /program\.candidates\.scope\./.test(candidatesSrc),
   );
 
   // ---- ④ 异步 / 进度 / 取消 / 不留转圈 ----
   check(
     "候选探测是**异步任务**：面板订阅 `program.candidates.progress` 拿进度",
-    /program\.candidates\.progress/.test(panelSrc) &&
-      /listenHp/.test(panelSrc),
+    /program\.candidates\.progress/.test(candidatesSrc) &&
+      /listenHp/.test(candidatesSrc),
   );
   check(
     "用户**能取消**正在跑的探测（走既有 `task.cancel` 通道，按 taskId 定位）",
-    /taskCancel\(/.test(panelSrc) && /taskStatus\(/.test(panelSrc) &&
-      /program\.candidates\.cancel/.test(panelSrc),
+    /taskCancel\(/.test(candidatesSrc) && /taskStatus\(/.test(candidatesSrc) &&
+      /program\.candidates\.cancel/.test(candidatesSrc),
   );
   check(
     "**失败不留转圈**：探测出错时清掉进度并把错误显示在抽屉里（不是永远转下去）",
-    /setDrawerError\(/.test(panelSrc) &&
-      /errorTextOf\(/.test(panelSrc) &&
+    // 状态在钩子里，因此落点从 `setDrawerError` 变成 `setError`（同一个状态，
+    // 只是不再叫"抽屉的"——它由钩子持有，抽屉只是渲染）。
+    /setError\(errorTextOf\(t, e\)\)/.test(candidatesSrc) &&
+      /errorTextOf\(/.test(candidatesSrc) &&
       // `finally` 里无条件收掉进度指示。
-      /finally\s*\{\s*setProbe\(null\);/.test(panelSrc),
+      /finally\s*\{\s*setProbe\(null\);/.test(candidatesSrc),
   );
   check(
     "探测中**不显示「没有找到候选」**（那会把「还在扫」说成「扫过了没有」）",
-    /probe === null && error === null && candidates\.length === 0/.test(panelSrc),
+    /probe === null && error === null && candidates\.length === 0/.test(candidatesSrc),
+  );
+  check(
+    "候选抽屉**已从主面板拆出**（P7：主面板降压），且主面板仍从它取用同一份状态",
+    // 拆出后的两个硬条件：① 抽屉组件与钩子都在新文件里；
+    // ② 主面板**不再自己**订阅进度 / 调探测命令（否则就是两份真值）。
+    /export function ProgramCandidateDrawer\(/.test(candidatesSrc) &&
+      /export function useCandidateProbe\(/.test(candidatesSrc) &&
+      /useCandidateProbe\(\)/.test(panelSrc) &&
+      !/program\.candidates\.progress/.test(panelSrc) &&
+      !/CANDIDATE_SCOPES\.filter\(/.test(panelSrc),
   );
 
   // ---- ⑤ i18n：三语齐备（`program.candidates.*` 全族）----
@@ -813,6 +850,184 @@ export default async function run() {
       return register && unregister;
     })(),
     "登记后源面板不知情 ⇒ 用户右键拿到的还是普通目录菜单",
+  );
+
+  // ============================== 9. D266 阶段 2：面板接线（P1–P6 + §15.4） ==============================
+  //
+  // 这一段钉住阶段 2 的七项。每条都按**行为**或**具体锚点**断言——不是"源码里
+  // 出现过某个词"（那种断言在重构后极易变成"永远绿"）。
+
+  // ---- P1：跟随源（判据在 programLink.ts，本段只钉"面板真的用它"）----
+  check(
+    "P1 跟随源：面板真的走 `partitionByLink` 置顶，且**只改展示顺序、不改取数**",
+    /partitionByLink\(/.test(panelSrc) &&
+      /linked\.pinned/.test(panelSrc) &&
+      // 置顶段与其余段**分别**渲染（合成一坨就分不出"置顶"这件事）。
+      /linked\.rest/.test(panelSrc) &&
+      // 分节标题由判据产出（空分组不配标题）。
+      /linked\.headingKey/.test(panelSrc),
+  );
+  check(
+    "P1 跟随源的**上下文**取自 `app.sourceId` / `app.dirPath`（不是面板自己维护一份）",
+    /sourceId: app\.sourceId/.test(panelSrc) && /dirPath: app\.dirPath/.test(panelSrc),
+  );
+
+  // ---- P2：随全局刷新重读 ----
+  check(
+    "P2 随全局刷新重读：`reload` 的 effect 依赖含 `app.refreshKey`（别的面板登记后本面板立刻见）",
+    /const refreshKey = app\.refreshKey/.test(panelSrc) &&
+      /\}, \[reload, refreshKey\]\)/.test(panelSrc),
+    "不读 refreshKey ⇒ 别的面板登记完要等重开面板才见",
+  );
+
+  // ---- P3：运行态联动 ----
+  check(
+    "P3 运行态联动：面板级订阅 `program.launched` / `program.exited`（此前只有档案面板订阅）",
+    /"program\.launched"/.test(panelSrc) &&
+      /"program\.exited"/.test(panelSrc) &&
+      /listenHp/.test(panelSrc),
+  );
+  check(
+    "P3 `exited` 之后**只替换这一行**（不整表重载——重载会让正在滚动的网格跳回顶部）",
+    /programRunStats\(repoId, id\)/.test(panelSrc) &&
+      /row\.file_id === id/.test(panelSrc) &&
+      // 反向：不得用 `reload()` 处理退出事件。
+      !/onExited[\s\S]{0,600}void reload\(\)/.test(panelSrc),
+  );
+
+  // ---- P4：per-file 图标刷新种子 ----
+  check(
+    "P4 刷新图标是 **per-file 种子**（`Record<fileId, number>`），不是全局 token",
+    /refreshSeed/.test(panelSrc) &&
+      /setRefreshSeed\(\(prev\) => \(\{ \.\.\.prev, \[fileId\]:/.test(panelSrc) &&
+      // 反向：不得再出现"一个数字管所有格子"的旧形状。
+      !/const \[iconRefresh, setIconRefresh\]/.test(panelSrc) &&
+      /refreshSeed=\{refreshSeed\[row\.file_id\] \?\? 0\}/.test(panelSrc),
+    "全局 token ⇒ 右键刷新一格会让所有格子重取一遍图标",
+  );
+  // **这一条是本轮变异实测抓到真缺陷之后补的**：只断言"面板侧的种子是 per-file"
+  // 不够——`ProgramIcon` 把 token 折成布尔（`(refreshToken ?? 0) > 0`）时，
+  // 第 2 次以后的刷新**全部静默失效**，而面板侧的写法完全正确、上面那条照样绿。
+  //
+  // 症状："第一次点有效、后面点都没反应"，且恰好落在"图标生成失败
+  // （`icon_status = -1`）之后再试一次"这个最需要它的场景。
+  check(
+    "P4 图标的 `refreshToken` 是**计数**：依赖数组用 token 本身，**不得**先折成布尔",
+    // 依赖数组里必须有 `token`（或 `refreshToken`）这个**变量**。
+    /\[repoId, fileId, status, token(, refresh)?\]/.test(iconSrc) &&
+      // 反向：不得把 token 折成布尔再进依赖（那正是失效的形态）。
+      !/\}, \[repoId, fileId, status, refresh\]\)/.test(iconSrc) &&
+      // 也钉住"布尔只用于后端参数"这句话的落点。
+      /const refresh = token > 0/.test(iconSrc),
+    "token 折成布尔进依赖 ⇒ 第 2 次起刷新全部静默失效（第一次有效、后面按不动）",
+  );
+
+  // ---- P5：磁贴信息密度 ----
+  check(
+    "P5 磁贴补三样：标记点（`row.marks` 此前零使用）、运行中指示、`cellStatsText`（此前零调用方）",
+    /pp-cell-mark/.test(cellSrc) &&
+      /pp-cell-running/.test(cellSrc) &&
+      /cellStatsText\(/.test(cellSrc) &&
+      // 标记点只画 `game` / `tool`：`program` 是身份标记，每格都有 = 没有信息量。
+      /CELL_MARK_DOTS = \["game", "tool"\]/.test(cellSrc),
+  );
+
+  // ---- P6：工具条 ----
+  check(
+    "P6 工具条含「跟随源」与「只显示」两个下拉（取值域来自纯逻辑模块，不是手写选项）",
+    /PROGRAM_LINK_MODES\.filter\(/.test(toolbarSrc) &&
+      /PROGRAM_FILTERS\.map\(/.test(toolbarSrc) &&
+      /program\.link\.\$\{mode\}/.test(toolbarSrc) &&
+      /program\.filter\.\$\{f\}/.test(toolbarSrc),
+  );
+  check(
+    "P6 排序键下拉由 `PROGRAM_SORT_KEYS` 渲染（含新增的 `size`，不是手写四项）",
+    /PROGRAM_SORT_KEYS\.map\(/.test(toolbarSrc),
+  );
+  check(
+    "P6 「跟随源」与「只显示」**不落库**（本会话覆盖，与媒体预览的后缀筛选同一处置）",
+    // 它们不进 `panels.ts` 的设置项：声明了却没人持久化 = "改了设置下次就没了"。
+    !(config.panelSpec(PANEL_ID)?.settings ?? []).some(
+      (s) => s.key === "follow" || s.key === "filter" || s.key === "linkMode",
+    ) &&
+      // 面板侧的取值来自会话覆盖（`useProgramViewState`），不是设置读取。
+      /linkMode: sessionLinkMode \?\? DEFAULT_PROGRAM_LINK_MODE/.test(sessionSrc) &&
+      /filter: sessionFilter \?\? DEFAULT_PROGRAM_FILTER/.test(sessionSrc),
+  );
+
+  // ---- §15.4：向蓝图上报三处 ----
+  check(
+    "§15.4 单击上报 `click`、双击上报 `double_click`、选中变化上报 `selection_change`（三处都带 `mediaType: \"program\"`）",
+    /trigger: "click"/.test(panelSrc) &&
+      /trigger: "double_click"/.test(panelSrc) &&
+      /trigger: "selection_change"/.test(panelSrc) &&
+      (panelSrc.match(/mediaType: "program"/g) ?? []).length >= 3,
+  );
+  check(
+    "§15.4 三处上报都带 `marks`（v3 起「标记挂在对象之下」，缺它时那条分支恒不命中）",
+    // 三处各自都要有 marks：不是"文件里出现过一次 marks"就算数。
+    /trigger: "click",\s*target: \{ mediaType: "program", fileId, marks: \[\.\.\.marks\] \}/.test(
+      panelSrc,
+    ) &&
+      /trigger: "double_click",\s*target: \{ mediaType: "program", fileId, marks: \[\.\.\.\(row\?\.marks \?\? \[\]\)\] \}/.test(
+        panelSrc,
+      ) &&
+      /trigger: "selection_change",\s*target: \{ mediaType: "program", fileId, marks: \[\.\.\.marks\] \}/.test(
+        panelSrc,
+      ),
+    "缺 marks ⇒ 经标记节点的链永不命中（`[engine] dispatch … 命中事件=[无]` 的直接病因）",
+  );
+  check(
+    "§15.4 `selection_change` 带 `rating` / `tags` 的运行时 context，且用令牌丢弃过期响应",
+    /context: \{ rating, tags \}/.test(panelSrc) &&
+      /selectionTokenRef/.test(panelSrc) &&
+      /token !== selectionTokenRef\.current/.test(panelSrc),
+  );
+  check(
+    "§15.4 **单击不再写 `app.selectedFile`**（那是档案的载入开关；拖一下就把档案换掉是用户没要的副作用）",
+    (() => {
+      // 单击处理（`onSelect`）里不得出现 `setSelectedFile`；双击（`onOpen`）里必须有。
+      const selectFn = /const onSelect = useCallback\(([\s\S]*?)\n  \);/.exec(panelSrc)?.[1] ?? "";
+      const openFn = /const onOpen = useCallback\(([\s\S]*?)\n  \);/.exec(panelSrc)?.[1] ?? "";
+      return (
+        selectFn.length > 0 &&
+        openFn.length > 0 &&
+        !/setSelectedFile/.test(selectFn) &&
+        /setSelectedFile/.test(openFn) &&
+        /focusPanel\("programprofile"\)/.test(openFn)
+      );
+    })(),
+    "单击写 selectedFile ⇒ 拖拽 / 多选都会把档案面板换掉",
+  );
+  check(
+    "§15.4 方向键在**显示顺序**上移动焦点并上报选中变化（`stepProgramFocus` + `onKeyNav`）",
+    /stepProgramFocus\(displayOrder, fileId, key\)/.test(panelSrc) &&
+      /onKeyNav/.test(cellSrc) &&
+      // 格子把六个键交给 `onKeyNav`（不是自己算下标）。
+      /e\.key === "ArrowLeft"/.test(cellSrc) &&
+      /e\.key === "Home"/.test(cellSrc) &&
+      /onKeyNav\(fileId, e\.key\)/.test(cellSrc),
+  );
+
+  // ---- P7：拆分 ----
+  check(
+    "P7 面板按职责拆分（主面板 / 工具条 / 候选抽屉 / 纯逻辑 / 取数 / 会话 / 单元格 / 图标）",
+    [
+      "ProgramPreviewPanel.tsx",
+      "programToolbar.tsx",
+      "programCandidates.tsx",
+      "programView.ts",
+      "programLink.ts",
+      "programSelection.ts",
+      "programDrag.ts",
+      "programData.ts",
+      "programSession.ts",
+      "ProgramCell.tsx",
+      "ProgramIcon.tsx",
+      "programTypes.ts",
+    ].every((name) =>
+      readFileExists(join(ROOT, "apps/desktop/src/app_ui/panels/programpreview", name)),
+    ),
   );
 }
 

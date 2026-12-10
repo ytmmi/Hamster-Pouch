@@ -748,11 +748,28 @@ check(
       }) &&
       // 减少动效时依旧全停。
       (() => {
-        const at = stylesSource.indexOf("@media (prefers-reduced-motion: reduce) {");
-        const body = at >= 0 ? stylesSource.slice(at, stylesSource.indexOf(".player-disc {", at)) : "";
-        return body.includes(".player-haze,") && body.includes(".player-haze-blob,");
-      })()
-    );
+    // **只在音乐段里找**（D266 修）。
+    //
+    // 本断言原先用 `stylesSource.indexOf("@media (prefers-reduced-motion: reduce) {")`
+    // 取**全文件第一个** reduce 块。D266 在音乐段**之前**加程序预览段时，
+    // 那一段也带了一个 reduce 块（停掉运行中指示点的呼吸动画），于是这里取到的是
+    // **程序面板**的那一块——断言看到的是"reduce 块里没有 .player-haze"，
+    // 报出来的却是"音乐色晕不是合成层动画"，指向完全无关的地方。
+    //
+    // 修法：把搜索范围夹到音乐段（`.player-stage[data-mode="music"]` 起、
+    // 图像查看器段之前），与本节其他几条切片断言同一口径。
+    // **这不是放宽判据**：音乐段的 reduce 块仍必须同时含 `.player-haze,` 与
+    // `.player-haze-blob,`，少一个照样红。
+    const musicStart = stylesSource.indexOf('.player-stage[data-mode="music"]');
+    const musicEnd = stylesSource.indexOf("/* ===== 图像查看器面板 ===== */");
+    const musicCss =
+      musicStart >= 0 && musicEnd > musicStart ? stylesSource.slice(musicStart, musicEnd) : "";
+    const at = musicCss.indexOf("@media (prefers-reduced-motion: reduce) {");
+    const body =
+      at >= 0 ? musicCss.slice(at, musicCss.indexOf(".player-disc {", at)) : "";
+    return body.includes(".player-haze,") && body.includes(".player-haze-blob,");
+  })()
+);
   })(),
 );
 

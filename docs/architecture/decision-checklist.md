@@ -1508,6 +1508,53 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+### 第 148 轮 · D267：程序预览面板的**阶段 2 接线**——跟随源 / 全局刷新 / 运行态 / per-file 图标 / 信息密度 / 工具条 / 抽屉拆分 / 蓝图三处上报（2026-12-10）
+
+本轮执行 `docs/roadmap/program-panels-plan.md` §15.13 的**阶段 2**（"程序预览 P1–P7 + §15.4 上报 +
+拆 `programCandidates.tsx`"）。判据层在 D266（上一轮）已落地，本轮把面板**接上去**。
+同轮顺带改掉了那份私有路线图里两处早已过时的未决措辞（见本节末）。
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **① P1 跟随源：只改**展示顺序**，不改取数**。 | 面板在 `filterPrograms → sortPrograms` 之后调 `programLink.partitionByLink`，把命中当前源 / 当前目录的程序**置顶**并加一条分节标题（`linked.headingKey`，空分组不配标题）；`linked.pinned` 与 `linked.rest` **分别**渲染成两块网格。屏幕顺序 `displayOrder` 供 Shift 范围与方向键使用。 | `programData.ts` 的"翻完再排序"是**排序正确性**的前提（后端 `program.list` 没有排序参数），跟随源若去改取数就会变成"只对已加载部分置顶"。**只分组不重排**还保住了另一半：用户在工具条选的排序键不会被"跟随源"悄悄覆盖——两个控件是并列的。 | 门禁断言 `partitionByLink` 被真的调用、`linked.pinned` / `linked.rest` / `linked.headingKey` 三处都消费、上下文取自 `app.sourceId` / `app.dirPath`（不自己维护一份）。判据本身的行为由 D266 的 `program-link.mjs` 按夹具驱动。 |
+| **② P2 随全局刷新重读**。 | `useEffect` 依赖从 `[reload]` 改成 `[reload, refreshKey]`（`refreshKey = app.refreshKey`）。 | 源面板登记 / 取消登记 / 按需扫描后都调了 `app.refresh()`，而程序预览此前**不读**它——别的面板登记完，这里要**重开面板**才见。与 `mediaPreviewData.ts` 的 `[repoId, albumId, sourceId, dirPath, refreshKey]` 同款。 | **变异实测**：把依赖改回 `[reload]` ⇒ 该条转红（704/705），恢复后全绿。 |
+| **③ P3 运行态联动：`exited` 之后**只替换这一行****。 | 面板级订阅 `program.launched` / `program.exited`（此前只有档案面板订阅）。退出时调 `programRunStats(repoId, id)` 取该程序的最新统计，**只** map 替换那一行。 | 整表重载会让正在滚动的网格**跳回顶部**——用户刚看着的那个程序跑了 2 小时退出，回来发现视图被重置了。而"运行中"指示点必须立刻消失，所以订阅本身不能省。 | 门禁断言两条事件都订阅、`exited` 走 `programRunStats(repoId, id)` + `row.file_id === id` 的就地替换，**反向**断言 `onExited` 之后不调用 `reload()`。 |
+| **④ P4 刷新图标改成 per-file 种子**——并在**变异实测里抓到一个真缺陷**。 | 面板的 `iconRefresh: number`（全局）改成 `refreshSeed: Record<fileId, number>`；`refreshOneIcon(fileId)` 只递增那一格。`ProgramIcon` 的依赖数组改用 **token 本身**。 | **缺陷形状**（本轮变异实测抓到）：`ProgramIcon` 里写着 `const refresh = (refreshToken ?? 0) > 0` 并把 `refresh` 放进依赖数组——于是**第 1 次刷新有效、第 2 次起全部静默失效**（布尔不再变化 ⇒ effect 不重跑）。它不报错，且恰好落在"图标生成失败（`icon_status = -1`）之后再试一次"这个最需要它的场景里。<br>⇒ 教训：**只断言面板侧的种子是 per-file 不够**——面板侧写法完全正确时，消费端把它折成布尔照样让功能死掉。 | **变异实测**：把面板侧的种子改成恒定 `1` ⇒ **原本不红**（这说明原断言不够）；补上 `ProgramIcon` 那条（依赖必须含 `token` 变量、不得含折成的布尔）之后，把依赖改回 `[repoId, fileId, status, refresh]` ⇒ **转红**（705/706），恢复后全绿。<br>另一条变异：种子的 `setRefreshSeed((prev) => ({ ...prev, [fileId]: … }))` 保持不变时面板侧断言仍绿——这条断言守的是"per-file 形状"，不是"递增语义"（递增语义由 `ProgramIcon` 那条守）。 |
+| **⑤ P5 磁贴信息密度**：补三样**数据早已在手、只是没画**的东西。 | `ProgramCell` 加标记点（`row.marks` 此前**零使用**）、运行中指示点、`cellStatsText`（此前**零调用方**）。标记点**只画 `game` / `tool`**。 | `program` 是"这是一个程序"的身份标记，而本面板**每个**条目都是程序——把它也画出来等于每格都有点，没有信息量。这与 `program ⊃ {game, tool}` 那条树形分组同源（细分才有区分作用）。统计小字只在**真的启动过**时渲染（否则每格挂一行「—」会把网格撑高）。 | 门禁断言三个类名都在、`CELL_MARK_DOTS = ["game", "tool"]` 是那一份真值、`cellStatsText` 有调用方。 |
+| **⑥ P6 工具条**：跟随源 / 只显示 / 排序（含 `size`）三个下拉。 | 抽 `programToolbar.tsx`（主面板降压）。「跟随源」与「只显示」是**本会话覆盖**（`programSession.ts` 的模块级变量），**不进面板设置**。不可用的档位不渲染（`PROGRAM_LINK_MODES.filter(isProgramLinkAvailable)`）。 | **不落库**的理由：跟随源跟着用户在源树上点的目录走，存下来会在下次打开时指向一个早已不相干的目录；「只显示」是一次性的排障视角。两者与媒体预览的后缀筛选同一处置。<br>**不声明成设置项**还有一层：声明了却没人持久化 = "改了设置下次就没了"，那是 panel-standard 点名的头号缺陷。 | 门禁断言两个下拉都由纯逻辑模块的取值域渲染（不是手写选项）、`PROGRAM_SORT_KEYS.map` 含 `size`、以及 `panels.ts` 里**没有** `follow` / `filter` / `linkMode` 三个设置项（反向断言）+ 会话覆盖的读取形状。 |
+| **⑦ P7 抽屉拆分**：`programCandidates.tsx`（钩子 + 渲染）。 | 探测状态（`useCandidateProbe`：open / candidates / picked / scope / probe / error + 五个动作）与抽屉渲染（`ProgramCandidateDrawer`）整块搬进新文件。主面板只拿一个 `drawer` 对象。 | 主面板原本 687 行，其中约 140 行是抽屉与探测状态。拆完之后主面板管网格与交互、抽屉管"发现 → 勾选 → 确认"。<br>**拆文件最容易发生的事是"门禁读老文件、于是永远绿"**，因此 7 条既有候选断言**改读新文件**，并额外加一条断言钉住"抽屉确实已拆出"（主面板**不再**订阅进度、**不再**过滤档位）。 | 门禁 7 条改读 `programCandidates.tsx` + 1 条新的拆分断言。`check:panels` 689 → **706**。 |
+| **⑧ §15.4 向蓝图上报三处，逐项补齐**。 | `click` / `double_click` / `selection_change` 三处都带 `mediaType: "program"` 与 **`marks`**；`selection_change` 另带 `rating` / `tags` 的运行时 context（异步取 + 令牌丢弃过期响应）。**单击不再写 `app.selectedFile`**（只有双击写）。方向键走 `stepProgramFocus(displayOrder, …)` 并上报选中变化。 | `programpreview` 的 `hasClass = true` 早已落库，但此前**一条事件都不发**——蓝图里那条「类目 ⊃ 对象 ⊃ 标记 → 事件 → 状态」的链**永远求值不到**。<br>**必须带 `marks`**：v3 起标记挂在对象之下，缺它时那条分支恒不命中（正是旧版 `[engine] dispatch … 命中事件=[无]` 的直接病因）。<br>**单击不写 `selectedFile`**：那是档案的载入开关，单击写它 = 拖一下 / 多选一下就把档案面板换掉，是用户没要的副作用。 | 门禁断言三处上报都存在且 `mediaType: "program"` 出现 ≥3 次、**三处各自**都带 `marks`（不是"文件里出现过一次"）、`selection_change` 带 context 与令牌、以及**用正则把 `onSelect` / `onOpen` 两个函数体分别抠出来**断言前者无 `setSelectedFile`、后者有且 `focusPanel("programprofile")`。<br>**变异实测**：把单击那行的 `marks` 改成 `[]` ⇒ 第二条转红（704/705）；把单击加一句 `setSelectedFile(null)` ⇒ 第一条转红（704/705）。 |
+
+**顺带修掉的一处门禁盲区（`tools/panels/music.mjs` 的 D175）**：该断言用
+`stylesSource.indexOf("@media (prefers-reduced-motion: reduce) {")` 取**全文件第一个** reduce 块。
+本轮在音乐段**之前**加了程序预览段（规划 §14 要求那一段必须排在音乐之前，否则会被算进音乐），
+而新段也带一个 reduce 块（停掉运行中指示点的呼吸动画）——于是 D175 取到的是**程序面板**那一块，
+报出来的却是"音乐色晕不是合成层动画"，指向完全无关的地方。**修法是把搜索范围夹到音乐段**
+（`.player-stage[data-mode="music"]` 起、图像查看器段之前），与本节其他几条切片断言同一口径。
+**这不是放宽判据**：音乐段的 reduce 块仍必须同时含 `.player-haze,` 与 `.player-haze-blob,`。
+
+**顺带改掉的路线图措辞**：`docs/roadmap/program-panels-plan.md` 有两处未决措辞
+（§15.8.5 末句的"这一条请用户确认口径"、§15.12 开头的"三个未决项"）——它们的答案早已由
+§15.12 裁决 1 给出（两处都要、语义分开）。改为指向裁决结果之后 `pnpm check:doc-status` **exit 0**
+（此前它一直是本机 pre-commit 的唯一红项）。该文件**不入库**（`.gitignore:21` 的 `docs/*`），
+但它在本机作为门禁输入被扫描，因此这条修正是有实际作用的。
+
+**本轮验证汇总**：`pnpm check:panels` **689 → 706 全绿**；`pnpm typecheck` exit 0；`pnpm build` 成功；
+`check:line-count` exit 0；`check:i18n-literals` 87 个 `.tsx` 无中文硬编码；**全部 65 条 `check:*` 一次跑完零失败**；
+`cargo test -p hp-core` **175 passed**；桥接层 program 测试 **35 passed**。
+变异实测五条（P2 依赖 / 单击写 selectedFile / 三处 marks / 图标 token 折布尔 / per-file 种子）——
+除"per-file 种子"那条外全部转红，而那一条**没红正是本轮抓到真缺陷的入口**（见 ④）。
+
+**如实登记的边界**：
+- **`source.programRoots` 命令未加**：规划 §15.12 裁决 1 的连带项原计划加一条新命令供源树与媒体预览目录视图共用判据，
+  但程序预览**自己已经有一份全量清单**（`program.list` 就是"已登记的那些"）。再发一次只会引入第二个真值源。
+  `programBadgeTier` 的 `roots` 参数因此由本面板的清单推出；**阶段 4 给源树接线时若确实拿不到清单，再补那条命令**。
+- **角标仍未渲染**：`programBadgeTier` 已就绪（D266），源树 / 相册 / 媒体预览目录卡片的**接线在阶段 4**。
+- **蓝图 `open` 动作未做**：属于阶段 5；本轮的 `double_click` 上报已让蓝图能**看见**双击，
+  但"按类型分派到某个面板"仍只能靠既有的 `show` 语义。
+- **默认蓝图未升 v10**：属于阶段 6（独立提交）。
+- **真机未走查**：磁贴置顶的观感、三种角标在 10px 下的可辨性、列表式的可读性都需要人眼确认（规划 §15.14 末段）。
+
 ### 第 147 轮 · D266：程序面板的**联动判据层**——跟随源 / 三态角标 / 显示顺序 / 样式 2（2026-12-10）
 
 本轮执行 `docs/roadmap/program-panels-plan.md` §15 的**阶段 1**（同文件 §15.13 的出口判据）。

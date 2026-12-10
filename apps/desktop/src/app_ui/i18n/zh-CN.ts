@@ -88,6 +88,19 @@ export const zhCN = {
   // 三条才随之进来——本阶段不预置，避免"字典里有、代码里没人读"。
   "program.preview.section.dir": "当前目录",
   "program.preview.section.source": "当前源",
+  "program.preview.section.all": "全部程序",
+  // 「跟随源」与「只显示」是**本会话覆盖**（不落库），见 `programToolbar.tsx`。
+  "program.link.off": "不跟随",
+  "program.link.source": "跟随当前源",
+  "program.link.dir": "跟随当前目录",
+  "program.link.hint": "把当前源 / 当前目录里的程序置顶（只改展示顺序，不改排序）",
+  "program.filter.all": "全部",
+  "program.filter.game": "游戏",
+  "program.filter.tool": "工具",
+  "program.filter.noExe": "未设启动文件",
+  "program.filter.hint": "只显示哪一类程序",
+  "program.filter.ofTotal": "（共 {total}）",
+  "program.preview.filteredEmpty": "当前筛选下没有程序。换成「全部」看看。",
   // 候选探测的范围 / 进度 / 程序根判定依据（D262 阶段 3）。
   "program.candidates.scope": "探测范围",
   "program.candidates.scope.dir": "当前目录",
