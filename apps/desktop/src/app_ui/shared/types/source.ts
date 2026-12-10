@@ -13,14 +13,27 @@ export interface SourceTreeNode {
   source_id: string | null;
   file_count: number;
   /**
-   * 这个目录**是不是已登记的程序根**（D264）。
+   * 这个目录**在不在**某个已登记程序根之下（`is_under_any_prefix` 的**前缀**语义，D264 / D-5）。
+   *
+   * ⚠️ **不是**"这个目录自己是不是根"——程序根**自身**与它的**全部后代**都是 `true`
+   * （D272 修正了这句注释：原文写"是不是程序根"，与后端 `tree_nodes_to_items` 里
+   * `is_under_any_prefix` 的判据不符）。要问"我自己是不是根"，看
+   * `source.programRoots` 的 `relativePath` **相等**比对，或 `program_file_id` 是否
+   * **等于本节点自己的**程序行 id（后者的语义是"拥有这个目录的那个程序"，后代节点
+   * 也会拿到**所属程序**的 id）。
    *
    * 源面板的右键菜单据此**分档**：程序目录给「扫描媒体 / 扫描文档 / 扫描全量 /
    * 取消登记」，普通目录给「登记为程序 / 排除 …」。源根恒为 `false`。
+   * **该分档不受上面那条语义差异影响**（`sourceMenu.ts` 只看 `relativePath === null`
+   * 与 `isProgram`，两种语义给出同一档菜单）。
    */
   is_program: boolean;
   /**
-   * 该程序行的 `files.id`（**只有程序根本身有**）。
+   * **拥有**这个目录的那个程序行的 `files.id`。
+   *
+   * 取**最长命中前缀**：程序根自身与它的全部后代都拿到**同一个** id——「取消登记」要
+   * 取消的是"拥有这个目录的那个程序"，后代节点因此也必须带它（后端
+   * `.max_by_key(|(p, _)| p.len())`，D264）。
    *
    * 「取消登记」命令要的**恰恰是程序行的 id**（`program.unregister` 的入参），
    * 因此后端在树里一并给出——前端不必再发一条命令去查 id。

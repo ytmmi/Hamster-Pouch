@@ -20,6 +20,16 @@ export interface AlbumItem {
   sort_order: number;
   /** 成员数量 */
   member_count: number;
+  /**
+   * 该相册**子树**里**可见的程序**数量（D272 / 规划 §15.12 裁决 1 的连带项）。
+   *
+   * 相册树节点的**空心**角标用（"本相册子树里**含**已登记的程序"）。
+   *
+   * 口径与 `member_count` **逐字同源**（同一个计数函数、只开 `program` 那一档），
+   * 因此相册属性**不收**程序时它恒为 0 ⇒ 不画角标 ⇒ 不会出现
+   * "角标说有 3 个程序、点进去一个也没有"（D-7 修的正是那个形态）。
+   */
+  program_count: number;
   created_at: string;
   updated_at: string;
 }

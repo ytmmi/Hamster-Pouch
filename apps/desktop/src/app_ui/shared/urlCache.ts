@@ -24,6 +24,26 @@
 export interface UrlResolver<Args extends readonly unknown[], T> {
   /** 命中缓存 / 合并在途请求 / 否则发起一次 `load`。 */
   resolve(...args: Args): Promise<T>;
+  /**
+   * **同步**查结果表（D272 补）：命中返回已兑现的值，**未命中返回 `undefined`**。
+   *
+   * ## 为什么需要它
+   *
+   * `resolve` 永远是异步的（返回 Promise），哪怕命中缓存也要等一个微任务。
+   * 对**虚拟化列表里的格子**这不可接受：格子随滚动反复卸载 / 重挂，每次重挂都会
+   * 先渲染一帧"还没取到"再变成"取到了"——缓存明明命中，界面却每次都闪一下。
+   * （程序图标就是这种场景：相册里几百个程序行，滚动时同一格会重挂很多次。）
+   *
+   * `peek` 让调用方把"缓存命中"变成**初值**（`useState(() => peek(...))`），
+   * 于是重挂时零命令、零闪烁。
+   *
+   * ## 两条纪律
+   *
+   * - **不发起请求**：未命中就是 `undefined`，调用方要么等 `resolve`，要么自己降级。
+   * - **`undefined` 不等于"取不到"**：`T` 自己可能是 `null`（"取过、确实没有"）。
+   *   要区分两者，判 `=== undefined`，**不要**写 `if (!peek(...))`。
+   */
+  peek(...args: Args): T | undefined;
   /** 清空结果表与在途表（仓库切换后旧 fileId 恒失效）。 */
   clear(): void;
 }
@@ -59,6 +79,12 @@ export function createUrlResolver<Args extends readonly unknown[], T>(
         });
       inflight.set(key, pending);
       return pending;
+    },
+    peek(...args: Args): T | undefined {
+      // `Map.get` 对"已存 `null`"与"没存"都返回不了区分，因此先用 `has` 判存在性：
+      // `T` 自己可以是 `null`（"取过、确实没有"），那是一个**有效结果**。
+      const key = keyOf(...args);
+      return settled.has(key) ? settled.get(key) : undefined;
     },
     clear(): void {
       settled.clear();

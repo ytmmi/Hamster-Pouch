@@ -26,6 +26,7 @@ import type {
   ProgramScopedScanArgs,
   ProgramScopedScanResult,
   ProgramUnregisterResult,
+  ProgramRootsOutcome,
   ProgramUpdatePatch,
 } from "../types";
 
@@ -226,4 +227,29 @@ export function programScopedScan(
       scope: args.scope,
     },
   });
+}
+
+/**
+ * 全仓库**已登记的程序根**（`source.programRoots`，D272 / 规划 §15.12 裁决 1）。
+ *
+ * 纯读、不落库、跨源聚合——**角标三态的唯一判据源**。
+ *
+ * ## 为什么归在 `program.*` 的封装里，命令却叫 `source.programRoots`
+ *
+ * 命令名按**消费方**归域（源面板与媒体预览目录视图都在回答关于"目录"的问题），
+ * 但它的**语义主体**是程序（已登记的程序根）。前端这两个消费点本来就已经在 import
+ * 本模块（源面板要 `programRegister`、媒体预览要 `programIcon`），把封装放这里
+ * 不新增一条 import 方向；`check:commands` 只断言"命令 ↔ 封装函数"的存在与
+ * `invokeApi`，与文件位置无关。
+ *
+ * ## 拿它做什么
+ *
+ * - `programBadgeTier()`（`programLink.ts`）的 `roots` 参数；
+ * - "在程序预览里定位"（按 `fileId` 找到程序行）。
+ *
+ * **不要用它替代 `source.tree` 的 `is_program`**：那条是后端算好的前缀判据，
+ * 已经下推到了建树过程里；这里给的是"哪些路径**是**根"的清单，两者互补。
+ */
+export function sourceProgramRoots(repoId: string): Promise<ProgramRootsOutcome> {
+  return invokeApi<ProgramRootsOutcome>("source_program_roots", { repoId });
 }

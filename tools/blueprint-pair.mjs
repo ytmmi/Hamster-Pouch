@@ -53,3 +53,61 @@ export function compareBlueprintWithLayout(graph, preset) {
   }
   return problems;
 }
+
+/**
+ * 布局 JSON 的**内部**自洽（D272 补，拦住的是 2026-12-10 真实发生的一处缺陷）。
+ *
+ * 比对的是「grid 里的 `views`」与「顶层 `panels` 登记」是否**互为全集**：
+ *
+ * - `views` 里出现、但 `panels` 没登记的面板 → dockview 拿到一个没有渲染参数的
+ *   视图，表现为**该面板在界面上不出现**，而不会有任何报错；
+ * - `panels` 里登记、但没有任何 `views` 引用 → 一个永不显示的幽灵条目；
+ * - 同一个面板出现在两个叶片 → 两处同时渲染同一份内容。
+ *
+ * ## 为什么需要它
+ *
+ * 这三种形态**没有任何既有门禁会红**：
+ * - `check:blueprint-pair` 比对的是"布局 vs 蓝图"的**面板集合**，只要集合相等就过——
+ *   而 `views` 引用了未登记的面板时，集合仍然与蓝图一致；
+ * - `check:layouts` 查的是**库里**的 `layout_presets`，不是代码常量 `layoutDefault.ts`；
+ * - `tsc` 会报 `TS1117`（对象字面量重复键），但那只是"重复"这一种形态，而且
+ *   **pre-commit 的 65 条 `check:*` 里没有 typecheck**。
+ *
+ * 真实成因：`layoutDefault.ts` 是一段**手写的 JSON 字面量**，加面板要同时动两处
+ * （`views` 数组与 `panels` 登记），漏一处或改两遍都不会有任何门禁提示。
+ *
+ * 纯函数、无 IO：与 `compareBlueprintWithLayout` 同一条理由（调用方自己取数）。
+ *
+ * @param {Record<string, { grid?: { root?: unknown }, panels?: Record<string, unknown> }>} preset
+ * @returns {string[]} 问题清单（空数组 = 自洽）
+ */
+export function validateLayoutSelfConsistency(preset) {
+  const problems = [];
+  for (const [layerKey, layer] of Object.entries(preset ?? {})) {
+    const label = layerKey === "" ? "层 (层无关)" : `层 ${layerKey}`;
+    const views = collectViews(layer?.grid?.root);
+    const panels = Object.keys(layer?.panels ?? {});
+
+    const seen = new Set();
+    for (const view of views) {
+      // ⚠️ 不能写 `!seen.add(view)`：`Set.prototype.add` 返回的是 **Set 本身**（恒为
+      // 真值），不是"这次是否新增"的布尔——那样写这个判据永远不成立（变异实测抓到过：
+      // 故意把一个视图复制两份，断言照样 green）。
+      if (seen.has(view)) {
+        problems.push(`${label}：面板 ${view} 出现在多个视图里（同一面板被渲染两次）`);
+      }
+      seen.add(view);
+    }
+    for (const view of seen) {
+      if (!panels.includes(view)) {
+        problems.push(`${label}：视图引用了未登记的面板 ${view}（panels 里没有它的渲染参数）`);
+      }
+    }
+    for (const panel of panels) {
+      if (!seen.has(panel)) {
+        problems.push(`${label}：面板 ${panel} 已登记但没有任何视图引用（幽灵条目）`);
+      }
+    }
+  }
+  return problems;
+}

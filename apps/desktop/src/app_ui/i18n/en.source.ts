@@ -77,4 +77,5 @@ export const enSource: Record<keyof DictZhCNSource, string> = {
 "source.programScanFailed": "Program folder scan failed: {err}",
 "source.programScanCompleted": "Program folder scan done: {indexed} indexed / {changed} changed",
 "source.programScan.title": "Scanning program folder",
+"source.programRoot": "Program",
 };

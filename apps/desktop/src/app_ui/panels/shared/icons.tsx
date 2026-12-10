@@ -48,6 +48,71 @@ export function FolderIcon(): JSX.Element {
     </svg>
   );
 }
+
+/**
+ * 「程序」角标（**叠加**在文件夹图标上，不是换掉它）——D272 / 规划 §15.8。
+ *
+ * ## 三档形态（判据在 `programLink.ts` 的 `programBadgeTier`，这里只负责画）
+ *
+ * | `tier` | 形态 | 说的是 |
+ * | --- | --- | --- |
+ * | `root` | **实心**三角 + 10px | 这个目录**自己就是**某个已登记程序根 |
+ * | `inner` | 半透明（`.pb-badge-inner`）+ 9px | 在某个程序根**之下**，但不是根 |
+ * | `solid` | 实心（与 `root` 同形） | 媒体预览的**目录卡片**用它：那张卡片没有源树节点，判据只有 `source.programRoots` |
+ * | `hollow` | **空心**（描边不填充） | 相册节点的角标：「本相册的子树里**含**已登记的程序」——它不是"这个相册是程序" |
+ *
+ * `none` 由调用方**不渲染**（不在这里返回 `null`：调用点要能看见"这一档不该画"的判据在
+ * `programBadgeTier` 里，而不是被一个组件悄悄吞掉）。
+ *
+ * ## 为什么是角标而不是换图标
+ *
+ * 换掉 `FolderIcon` 会让 `check:tree-panels` 的"三个树面板都从 `shared/icons` 取图标"
+ * 失去意义（图标不再是文件夹），用户也再分不清"这是目录"还是"这是别的东西"。
+ * 角标是**叠加**语义——原有信息全在，只是多了一个身份（`sourceMenuKind` 的既有分档
+ * 也是同构的：登记与否是一个附加事实，不是一种新的目录类型）。
+ *
+ * ## 尺寸与配色
+ *
+ * 10px（`FolderIcon` 是 14px），右下角叠加，**只认 `currentColor`**——配色由 CSS 的
+ * `.pb-badge` 决定（沿用本文件开头的纪律）。三档的可辨性靠 CSS 的不透明度与描边，
+ * 不靠这里写死颜色。
+ */
+export type ProgramBadgeForm = "root" | "inner" | "hollow";
+
+export function ProgramBadgeIcon({ form }: { form: ProgramBadgeForm }): JSX.Element {
+  const inner = form === "inner";
+  // 空心档不填充（描边就是它的全部语义：**含**程序，不是**是**程序）。
+  const hollow = form === "hollow";
+  return (
+    <svg
+      className={`pb-badge pb-badge-${form}`}
+      width={inner ? 9 : 10}
+      height={inner ? 9 : 10}
+      viewBox="0 0 24 24"
+      fill={hollow ? "none" : "currentColor"}
+      stroke="currentColor"
+      strokeWidth={hollow ? 3 : 0}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {/*
+        一个"程序窗口"的极简形：外框 + 一条标题栏分隔线。它是**几何形**而不是某个
+        具体应用的图标——角标只说明"这是程序"，不该暗示是哪一类程序（游戏 / 工具
+        的分流由标记表达，不由这个图标表达）。
+
+        实心档用 `fillRule="evenodd"` 把标题栏挖成**负形**：这样它在深色底上也是
+        一个可辨认的"窗口"，而不用往 SVG 里写死一个背景色（本文件的纪律是
+        "图标只认 currentColor，配色由 CSS 决定"）。
+      */}
+      <path
+        d="M3 7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7zm3 3h12v-1H6v1z"
+        fillRule="evenodd"
+      />
+    </svg>
+  );
+}
+
 /**
  * 音量图标（三态：静音 / 一道声波 / 两道声波）。
  *

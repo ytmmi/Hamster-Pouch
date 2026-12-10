@@ -75,6 +75,10 @@ export const zhCNSource = {
 "source.programScanFailed": "程序目录扫描失败：{err}",
 "source.programScanCompleted": "程序目录扫描完成：索引 {indexed} / 变更 {changed}",
 "source.programScan.title": "正在扫描程序目录",
+// 程序角标（D272）：只在 `root` 档（这个目录**自己**是程序根）时出文字——
+// 用户常在第二块屏上分辨"这俩目录名字一样"，10px 的角标不够；纯文字又太吵。
+// `inner` 档（只是在这个程序之下）只画角标、不出文字，否则整个子树刷满短语。
+"source.programRoot": "程序",
 } as const;
 
 /** 源域的键集（另两语按它逐条对齐）。 */

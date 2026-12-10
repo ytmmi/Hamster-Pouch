@@ -76,4 +76,5 @@ export const zhTWSource: Record<keyof DictZhCNSource, string> = {
 "source.programScanFailed": "程式資料夾掃描失敗：{err}",
 "source.programScanCompleted": "程式資料夾掃描完成：索引 {indexed} / 變更 {changed}",
 "source.programScan.title": "正在掃描程式資料夾",
+"source.programRoot": "程式",
 };

@@ -41,7 +41,8 @@
 import type { JSX } from "react";
 
 import type { Translate } from "../i18n";
-import { FolderIcon } from "./shared/icons";
+import { FolderIcon, ProgramBadgeIcon } from "./shared/icons";
+import type { ProgramBadgeTier } from "./programpreview/programLink";
 import type { FolderFacet } from "./mediaPreviewView";
 
 export interface MediaPreviewFoldersProps {
@@ -63,6 +64,20 @@ export interface MediaPreviewFoldersProps {
   onOpen: (folder: string) => void;
   /** 回到上一级（调用点按 `parentPrefixOf` 的前缀导航）。 */
   onOpenParent: () => void;
+  /**
+   * 这张卡片该画哪一档**程序角标**（D272 / 规划 §15.8.5 裁决 1 的 (b)）。
+   *
+   * **判据不在本组件**：卡片只有"当前层级下的第一段名"（`folder`），拼完整相对路径
+   * 需要调用点手里的 `scopePath` 与源 id——本组件不持有那两样，也不该去猜。
+   * 调用点传一个**按 `folder` 求档位**的函数（内部走 `programBadgeTier`，与源树
+   * **同一个判据**）。
+   *
+   * **相册视图必须传"恒 `none`"**（或不传）：那里的 `folder` 是**相册 id**、不是路径，
+   * 拿去比程序根会把一串 uuid 当成相对路径。
+   *
+   * 省略 = 不画任何角标（既有行为零回归）。
+   */
+  badgeTierOf?: (folder: string) => ProgramBadgeTier;
   t: Translate;
 }
 
@@ -80,6 +95,7 @@ export function MediaPreviewFolders({
   onToggleNested,
   onOpen,
   onOpenParent,
+  badgeTierOf,
   t,
 }: MediaPreviewFoldersProps): JSX.Element | null {
   if (!hasParent && folders.length === 0) return null;
@@ -99,22 +115,36 @@ export function MediaPreviewFolders({
             <span className="mp-folder-name">{t("media.parentFolder")}</span>
           </button>
         )}
-        {folders.map(({ folder, label, count }) => (
-          <button
-            key={folder}
-            type="button"
-            className="mp-folder"
-            title={`${t("media.openSubtree", { name: label ?? folder })} · ${t(
-              "media.folderCount",
-              { count },
-            )}`}
-            onClick={() => onOpen(folder)}
-          >
-            <FolderIcon />
-            <span className="mp-folder-name">{label ?? folder}</span>
-            <span className="mp-folder-count">{t("media.folderCount", { count })}</span>
-          </button>
-        ))}
+        {folders.map(({ folder, label, count }) => {
+          const tier = badgeTierOf?.(folder) ?? "none";
+          return (
+            <button
+              key={folder}
+              type="button"
+              className="mp-folder"
+              title={`${t("media.openSubtree", { name: label ?? folder })} · ${t(
+                "media.folderCount",
+                { count },
+              )}`}
+              onClick={() => onOpen(folder)}
+            >
+              {/*
+                图标单独包一层 `.tree-folder`：角标是**绝对定位到右下角**的，
+                而 `.mp-folder` 是整张卡片（图标 + 名称 + 计数）。直接放在卡片里，
+                角标会贴到**卡片**的右下角而不是**图标**的右下角。
+                源树那边 `.tree-folder` 本来就只包图标，因此这里复用同一个类名，
+                两处的角标落点由同一条 CSS 决定。
+              */}
+              <span className="tree-folder">
+                <FolderIcon />
+                {/* 程序角标**叠加**在文件夹图标上（不换掉它）；`none` 档不渲染。 */}
+                {tier !== "none" ? <ProgramBadgeIcon form={tier} /> : null}
+              </span>
+              <span className="mp-folder-name">{label ?? folder}</span>
+              <span className="mp-folder-count">{t("media.folderCount", { count })}</span>
+            </button>
+          );
+        })}
       </div>
       {/* 横线 + 选框：线占满剩余宽度，选框贴在右端（截图里的位置）。
           原生复选框包在 `<label>` 里：点文字也能切换，且它就是"勾选一组条件"的表单控件

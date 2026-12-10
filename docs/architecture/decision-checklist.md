@@ -1508,6 +1508,44 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+### 第 153 轮 · D272：源 / 相册的程序角标（阶段 4）——`source.programRoots` + `ProgramBadgeIcon` + `AlbumItem.program_count` + A2 程序格子 + D-5 注释（2026-12-10）
+
+本轮执行 `docs/roadmap/program-panels-plan.md` §15.13 的**阶段 4**（§15.8 + §15.12 裁决 1/2）。
+前置是 D270（D-7）——`program_count` 依赖它修好的那条计数。
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **① 新命令 `source.programRoots`**（`commands/program/roots.rs`）。 | 纯读 `program_root_entries` 跨源聚合，**不落库**；返回 `{ sourceId, relativePath, fileId }[]`。前端封装在 `shared/api/program.ts`（消费方本就在 import 它），命令名按消费方归 `source.*` 域。 | 它是**三态角标的唯一判据源**：源树与媒体预览目录视图共用这一条，不各自再判。**为什么不给 `SourceTreeNode` 加 `is_program_root`**（规划 §15.8.3 的方案 a）：媒体预览的目录视图拿不到 `source.tree` 的节点（只有 `dirPath` + 前缀），判据只长在树上就会逼出第二份"这是不是根"——**两处真值必然漂移**（§15.12 裁决 1 的原文）。**为什么归 `source.*`**：消费方都在回答关于"目录"的问题，而 `program.*` 是程序实体自己的域。 | 桥接层 **3 条**新用例：跨源聚合且只含程序行（`roots_aggregate_across_sources_and_only_program_rows`，反向断言图片行不在清单里）、缺失行被排除（`missing_program_rows_are_excluded`）、没登记时返回空清单（`no_programs_yields_an_empty_list`，**合法结果不是错误**）。桥接层 `cargo test` **161 → 164 passed**。 |
+| **② `ProgramBadgeIcon` 三档形态**（`panels/shared/icons.tsx` + `styles.css`）。 | `root` 实心 10px / `inner` 半透明 9px / `hollow` 空心 10px；`none` 档**由调用方不渲染**。CSS 把差异做成**三个正交维度**（尺寸 / 填充 / 不透明度），不只靠颜色深浅。 | **为什么是角标不是换图标**：换掉 `FolderIcon` 会让 `check:tree-panels` 的"三个树面板都从 `shared/icons` 取图标"失去意义，用户也再分不清"这是目录"还是"这是别的东西"——角标是**叠加**语义（`sourceMenuKind` 的分档同构）。**`none` 为什么不在组件里返回 `null`**：调用点要能看见"这一档不该画"的判据在 `programBadgeTier` 里，而不是被组件悄悄吞掉。 | `check:tree-panels` 7/7；`check:panels` 新增断言要求 `inner` 的 `opacity: 0.35` **且**三档各有 CSS。**变异实测**：把 `opacity: 0.35` 改成 `1` ⇒ 该断言红。 |
+| **③ 源树三态 + 双击打开档案**（`panels/sourceProgramBadge.ts` 新模块，`SourcePanel.tsx` 只接 31 行）。 | 判据 `sourceBadgeTier()` 是 `programLink.programBadgeTier()` 的薄封装（字段名映射）；`openProgramProfile()` 做三步（上报 `mediaType: "program"` + `marks: ["program"]` → `setSelectedFile` → `focusPanel`）。**只在 `root` 档挂双击**；**单击一个字都没改**。 | **为什么抽成模块**：规划 §15.14 点名 `SourcePanel.tsx`「1138 行，**只做小改，别再往里加逻辑**」。本轮照做——面板净增 31 行，判据与落点都在可被门禁直接驱动的纯模块里。**双击为什么只在 `root` 档**：双击一个只是"在程序之下"的 `inner` 目录，用户意图仍是**进这个目录**；`program_file_id` 在 `inner` 档指向的是**拥有者**，拿它当"我是根"的判据会把后代全判成根。**上报为什么是追加**：单击那条 `mediaType: "source"` 保留（既有蓝图不回归）。**`marks` 为什么写 `["program"]`**：程序行登记时恒带 `program` 标记，而默认图的类目是 `unlimited`——不带标记这条链会对图像 / 音频也命中（D271 实测过那个形态）。 | `check:panels` **11 条**新断言：三态、源根恒不画、同名不同源不串、同前缀不同层级不误判、判据只有一处、`ProgramBadgeIcon` 定义位置、**单击不变**、双击三步齐、命令纯读、D-5 注释、三语文案。**变异实测五条**：前缀判据改 `===`、源根路径被改写、双击挂到任意程序节点、去掉 `marks`、`inner` 不半透明——全部转红后恢复全绿。 |
+| **④ `AlbumItem.program_count` + 相册空心角标**。 | 桥接层多一个字段，与 `member_count` **同一个计数函数**、只开 `program` 那一档（`count_visible_album_members(id, false, false, false, false, true)`）；前端 `AlbumPanel` 按 `program_count > 0` 画**空心**角标 + `title`「含已登记的程序」。 | **为什么必须依赖 D-7 先修好**：计数若仍不过滤属性，角标会变成"说有 3 个程序、点进去一个也没有"——那正是 D-7 的原始形态被放大。**为什么是空心**：相册树是**相册**树不是目录树，角标说的不是"这个相册是程序"而是"**这里装着**一个程序"；空心与源树的实心 / 半透明区分开，`title` 必须写清中文。 | `check:panels` 2 条新断言（判据 + `title` + 三语；`program_count` 与 `member_count` 同一函数且只开 `program` 档）。**变异实测两条**：角标改 `form="root"`、计数改成传全组布尔——各红一条。 |
+| **⑤ A2：媒体预览的程序格子**（`panels/useProgramIcons.ts` 新钩子 + `mediaPreviewCell.tsx` 分支）。 | 程序行不再落到 `mp-thumb-placeholder` 的「program」灰字：走 `useProgramIcons` 取图标，失败 / 加载期画 `TextCover`（**复用** `ProgramIcon.tsx` 导出的那一个）。缓存**复用 `shared/urlCache.ts` 的 `createUrlResolver`**。 | **为什么必须有共享缓存**：程序预览"每格自己取"可行（90+ 量级），相册里一次几百个程序行不可行——那是几百次 IPC 且无去重。**为什么复用 `urlCache` 而不是自己写**：第一版自建了一张在途表，`check:media-url`（D208）立刻红——"命中/合并/落缓存"的骨架只能有一份。**失败为什么要缓存**：`load` 里把异常 `catch` 成 `null`（骨架只缓存兑现值），否则一个取不到图标的程序会在每次滚过时都重发一次注定失败的命令。**为什么给 `urlCache` 补 `peek()`**：虚拟化列表的格子随滚动反复重挂，`resolve` 永远是异步的 ⇒ 缓存明明命中、界面却每次重挂都闪一下文字封面；`peek` 让调用方把命中变成 `useState` 初值。 | `check:panels` 3 条新断言（程序分支不落占位、兜底复用 `TextCover` 且无第二份定义、缓存骨架复用 + 失败也缓存 + 种子进键 + `peek`）。**变异实测四条**：程序分支退回占位、去掉 `load` 的 `catch`、去掉 `peek`、种子移出缓存键——全部转红。**其中"种子移出缓存键"第一次没红**（判据写成了 `/seed\)/`，而 `load` 的参数表里也有 `seed)`），收紧到键函数本身后才红。 |
+| **⑥ D-5 注释修正**（`commands/source.rs` + `shared/types/source.ts`）。 | `is_program` 的描述从"这个目录**是不是**已登记的程序根"改成"**在不在**某个已登记程序根之下"；`program_file_id` 从"只有程序目录有"改成"**拥有**这个目录的那个程序行 id（取最长命中前缀）"。 | 原文与 `tree_nodes_to_items` 里 `is_under_any_prefix` 的判据不符：按原文理解，`demo/犬公主/game_Data` 会被读成"它自己是一个程序根"，而它其实只是**在** `demo/犬公主` 之下。改注释成本为零，且与角标同批提交。**`sourceMenuKind` 的分档不受影响**（它只看 `relativePath === null` 与 `isProgram`）。 | `check:panels` 1 条断言：首行必须说"在不在"，且旧措辞只许以「原文」引用出现（**不**禁止出现——注释里保留了"原文写的是…"的留痕）。**变异实测**：把首行改回旧措辞 ⇒ 红。 |
+| **⑦ 媒体预览目录卡片的角标**（裁决 1 的 (b) / 阶段 4 的出口判据）。 | `mediaPreviewFolders.tsx` 收一个 `badgeTierOf(folder)` prop（**判据不在组件里**——卡片只有"当前层级下的第一段名"，拼完整路径需要调用点手里的 `scopePath` 与源 id）；`MediaPreviewPanel` 按 `openFolder` **同一套拼接规则**拼出相对路径，交给**同一个** `programBadgeTier`。**相册视图恒 `none`**（那里的 `folder` 是相册 id）。 | 这是本阶段出口判据「**源树与媒体预览对同一目录给出同一档**」的直接落点。**为什么组件不自己判**：卡片没有 `scopePath` 也没有源 id，猜就会与源树漂移。**为什么图标要单独包一层 `.tree-folder`**：`.pb-badge` 是绝对定位到右下角的，而 `.mp-folder` 是整张卡片（图标 + 名称 + 计数）——直接放在卡片里，角标会贴到**卡片**右下角而不是**图标**右下角；复用源树那层类名后，两处落点由同一条 CSS 决定。**为什么取数依赖具体字段而不是 `app`**：`ctxValue` 虽然 memo 了，但依赖里含 `selectedFile` / `selectedIds` / `dirPath` 等高频字段，`app` 的引用每点一下别的面板就换一次——依赖 `app` 会让 `source.programRoots` **随每次点选重发一条命令**。 | `check:panels` **5 条**新断言：角标锚在图标层（且 `.mp-folder` 不得带 `position: relative`）、**同一目录同一档**（按行为：五组路径分别跑源树与卡片两条路径，逐组比对）、路径拼接与 `openFolder` 同规则、相册视图恒 `none`、取数依赖具体字段。**变异实测五条**：路径丢掉前缀 ⇒ 拼接断言红；源树把"根自身"从清单里滤掉 ⇒「源树=`inner` 卡片=`root`」**行为断言**红并点名路径；角标锚改到卡片层、相册视图不再早退、effect 依赖改回 `app`——各红一条。 |
+
+**本轮验证汇总**：`check:panels` **720 → 741**；`check:tree-panels` 7/7；`check:media-url` 4/4；
+`check:commands` 18/18；桥接层 `cargo test` **161 → 164 passed**；`cargo test -p hp-repo` 全绿；
+`pnpm typecheck` exit 0；**全部 65 条 `check:*` 零失败**；`cargo fmt` 后重跑仍全绿。
+
+**变异实测 16 条**（源树 5 + 相册 2 + A2 4 + 目录卡片 5），全部转红后恢复全绿，恢复后逐文件哈希核对与备份一致。
+
+**如实登记的边界**：
+- **角标在 10px 下的三态可辨性没有做真机确认**——CSS 已把差异做成尺寸 / 填充 / 不透明度三个正交维度，
+  但"实心 / 半透明 / 空心"在 10px 下是否真的**一眼可辨**需要人眼看，规划 §15.14 也把它列为
+  "必须人眼确认的观感"。**本轮不伪造结论。**
+- **媒体预览程序格子的图标质量未做真机确认**：同一张图标在 96px 格子里是否清晰、
+  文字封面在格子里的比例是否合适，都需要人眼判断。
+- **目录卡片只有 `roots` 一条来源**（源树有 `is_program` + `roots` 两条）：卡片拿不到
+  `source.tree` 的节点。因此当 `source.programRoots` 的快照**过期**时，源树仍会因后端
+  `is_program` 给出 `inner`，而卡片会给出 `none`——这是**已知且刻意**的差异（清单过期时
+  不该让源树丢角标，见 `programBadgeTier` 的文档）。两处在清单**不过期**时逐档一致，
+  「同一目录同一档」的断言就是在钉这一条。
+- **目录卡片在相册视图下不画角标**：那里的卡片是**子相册**、不是目录，角标语义不适用
+  （相册节点自己的空心角标在相册面板里，那是 ④）。这不是遗漏。
+- **`refreshSeed` 在 A2 这条路径上没有任何写入口**：钩子支持 per-file 刷新种子，
+  但媒体预览的程序格子没有右键「刷新图标」菜单，因此那个种子恒为 0（缓存键恒定）。
+  参数留着是为了与 `ProgramIcon.tsx` 同形，不是"已经接了刷新"。
+
 ### 第 152 轮 · D271：默认蓝图 v9 → v10——程序预览 / 程序档案与「双击程序 → 打开档案」那一条链（阶段 6，2026-12-10）
 
 本轮执行 `docs/roadmap/program-panels-plan.md` §15.13 的**阶段 6**（"默认蓝图 v10，**独立提交**"）
@@ -2008,8 +2046,6 @@ D262 只解决了"**已登记**的程序根不递归索引"（`program_shallow`�
 | 决定 | 做法 | 为什么 | 验证 |
 | --- | --- | --- | --- |
 | **口径变更（用户 2026-11-24 指令）**：媒体预览面板顶端的「预览图 / 文件名」**切换取消**，文件名并入「视图」下拉——即视图增加一项「文件名」（列表）。同日追加：媒体预览的**其他选择窗**（视图 / 排序下拉）也改为**左边缘与其所属按钮左边缘平齐**。 | ① `mediaPreviewView.ts`：`MEDIA_VIEW_MODES` 由 `[``tile``,``adaptive``,``masonry``]` 扩为四项（追加 `name`）；新增类型 `MediaPreviewMode`（`thumb` / `name`）与**纯函数** `mediaPreviewMode(view)`（`name` → `name`，其余 → `thumb`）。<br>② `mediaPreviewVirtual.ts` 的 `thumbPixelSize` 补 `case "name"`（按方块返回；列表不画缩略图，返回 0 会被下游当异常值）。<br>③ `mediaPreviewToolbar.tsx`：删掉 `.mp-toggle` 那对按钮与 `MediaPreviewMode` 的本地定义（改为从 `mediaPreviewView` 引入），props 由 `viewMode` / `onViewModeChange` 换成只读的 `previewMode`；尺寸滑条改按 `previewMode !== "thumb"` 置灰并给出原因（`media.sizeOnlyInThumb`），「视图」下拉**不再置灰**。<br>④ `MediaPreviewPanel.tsx`：删 `useState` 的 `viewMode`，改为 `const viewMode = mediaPreviewMode(view);`；容器渲染、滚动恢复、三套虚拟化与 `useSelection` 全部沿用同一个派生值（无逻辑改动）。<br>⑤ `packages/config/src/panels.ts`：`media.settings.view` 的候选追加 `{ value: "name", title_key: "media.settings.view.name" }`，并 `pnpm gen:setting-facts` 重生成 `panel_settings_generated.rs`。<br>⑥ 三语 i18n：加 `media.settings.view.name`、`media.sizeOnlyInThumb`，删 `media.viewThumb` / `media.viewName` / `media.viewOnlyInThumb`（已无引用）。<br>⑦ `styles.css` 删 `.mp-toggle` 三条规则。<br>⑧ `mediaPreviewDropdown.tsx`：锚点由 `rect.right` 改为 `rect.left`——**视图 / 排序两个下拉与后缀筛选弹层**因此全部左边缘对齐各自按钮。 | **为什么不保留两套控件**：模式开关与视图下拉都在决定"怎么排"，是**同一件事的两个入口**——用户得先切模式再切视图，且存在"列表模式 + 瀑布流视图"这种无意义的组合（列表根本不消费视图的列分配）。合并后只剩一个下拉，四种排布并列，**状态空间里不再有矛盾组合**（这也顺带删掉一个 `useState` 与两条"模式与视图不一致"的防御）。<br>**为什么用纯函数派生而不是散落 `view === "name"`**：容器渲染（三处）、滚动恢复（两处）、三套虚拟化、缩略图请求都需要知道"这是不是列表"。写成一个可被门禁直接 import 的函数，`name` 新增时只要它对了，四处消费点就自动对；散落判定则要改四处、漏一处就是"某个容器永远不渲染"。<br>**为什么尺寸滑条改为置灰**：列表没有缩略图，图片宽度对它毫无作用。此前它跟着"模式"置灰，现在跟着**派生的容器形态**置灰——判据还是同一个事实（有没有缩略图），只是不再需要"模式"这个中间变量。<br>**为什么「视图」下拉不再置灰**：列表现在是它的第四项，在列表下置灰等于"把用户刚选中的那一项禁掉"，无处可点。<br>**为什么所有弹层都锚左边缘**：右键对齐是照抄"贴着面板右边界"的旧假设，而工具条按钮并不都靠右；右对齐让弹层主要向**左**伸展，观感像"从右边滑出来的下拉"，与"点这里就在这下面展开"的空间预期相反。左对齐后弹层从按钮下方展开；右越界时 `ContextMenu` 仍会翻到左侧兜底，窄窗口不会出界。 | `pnpm check:panels` **513 → 512 项中改判 2 项**（"工具条顺序"改为"筛选 → 计数 → 尺寸 → 视图/排序"；"「视图」仅在预览图模式有效"改为"模式开关已删除、列表并入视图、尺寸按派生形态置灰"），最终仍 **513/513**。新断言含：`mediaView.mediaPreviewMode` 四个取值的行为、`const viewMode = mediaPreviewMode(view);` 的接线、工具条源码里**不得**再出现 `mp-toggle` / `onViewModeChange`、面板里**不得**再出现 `setViewMode`、`MEDIA_VIEW_MODES` 逐项等于四视图、以及**两个组件都锚 `rect.left`** 且都不得出现 `rect.right`。<br>**变异实测**（四处，均被点名后恢复全绿）：把 `.mp-toggle` 加回工具条（511/513，两条同时红）、把 `mediaPreviewDropdown` 的锚点改回 `rect.right`（512/513）、后缀筛选锚点改回 `rect.right`（此前已实测）。<br>其余门禁：`tsc --noEmit` exit 0、`check:setting-facts`（38 项一致）、`check:panel-facts`（17 面板一致）、`check:encoding` OK（972 文件）、`check:line-count` / `check:doc-status` / `check:status` exit 0、`check:settings` 56/56。<br>**未做**：真机走查（列表视图在第四项下的观感、尺寸滑条置灰的实际样子）。 |
-
-
 
 
 

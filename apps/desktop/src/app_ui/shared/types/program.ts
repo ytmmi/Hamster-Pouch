@@ -132,3 +132,26 @@ export interface ProgramIconOutcome {
   /** `cache` / `exe` / `dir` / `none`，只用于诊断与门禁。 */
   source: string;
 }
+
+/**
+ * `source.programRoots` 的元素：一个**已登记的程序根**（D272 / 规划 §15.12 裁决 1）。
+ *
+ * 它是**角标三态的唯一判据源**：「源」面板与媒体预览的目录视图**共用这一条**，
+ * 不各自再判（`sourceMenu.ts` 头注释写死了这条纪律：判据只有一处，两处真值必然漂移）。
+ *
+ * 与 `SourceTreeNode.is_program` 的分工必须分清——前者是**前缀**语义（"在不在某个根
+ * 之下"，后端已给），后者回答的是"我**自己**是不是根"，只有这份清单能给。
+ */
+export interface ProgramRootRef {
+  /** 所属源：相对路径**只在源内唯一**，因此判据必须按源过滤。 */
+  sourceId: string;
+  /** 相对源根的路径，与 `files.relative_path` 同口径（`/` 分隔）。 */
+  relativePath: string;
+  /** 程序行的 `files.id`（「在程序预览里定位」与「取消登记」都要它）。 */
+  fileId: string;
+}
+
+/** `source.programRoots` 的应答（`roots` 为空是合法结果，不是错误）。 */
+export interface ProgramRootsOutcome {
+  roots: ProgramRootRef[];
+}

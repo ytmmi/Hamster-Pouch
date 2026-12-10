@@ -22,7 +22,7 @@ import { suspectSourcesOfAlbum, useClickScan } from "../core/useSourceHealth";
 import { MarkMenuTree, syncAlbumAutoMark } from "./markMenu";
 import { autoMarksOf, effectiveMarksFor } from "../shared/panelMarks";
 import type { AlbumItem } from "../shared/types";
-import { ChevronIcon, FolderIcon } from "./shared/icons";
+import { ChevronIcon, FolderIcon, ProgramBadgeIcon } from "./shared/icons";
 import {
   ALBUM_DRAG_MIME,
   buildAlbumTree,
@@ -674,6 +674,21 @@ export function AlbumPanel(): JSX.Element {
           </span>
           <span className="tree-folder">
             <FolderIcon />
+            {/*
+              程序角标（**空心**，D272 / 规划 §15.8.5 裁决 1 的 (a)）。
+
+              相册树是**相册**树，不是目录树——它的节点是"相册"。所以这个角标说的
+              **不是**"这个相册是程序"，而是"**本相册的子树里含已登记的程序**"。
+              空心（描边不填充）与源树的实心 `root` / 半透明 `inner` 区分开，
+              `title` 必须写清中文，避免被读成"这是个程序"。
+
+              判据是 `program_count > 0`（后端给，含子树、与 `member_count` 同一口径）。
+            */}
+            {node.program_count > 0 ? (
+              <span title={t("album.containsProgram")}>
+                <ProgramBadgeIcon form="hollow" />
+              </span>
+            ) : null}
           </span>
           <span className="source-name">{node.name}</span>
           <span className="source-path">

@@ -35,6 +35,16 @@ pub(crate) struct AlbumItem {
     /// 相册树是"父相册 = 一组相册"的容器（D128/D130），用户把相册 a 拖进相册 b 之后，
     /// b 的数字必须立刻把 a 的成员算进来——否则"拖进去"在界面上什么都看不见。
     member_count: i64,
+    /// 该相册**子树**里**可见的程序**数量（D272 / 规划 §15.12 裁决 1 的连带项）。
+    ///
+    /// 相册树节点的**空心**角标用（"本相册子树里**含**已登记的程序"）。
+    ///
+    /// **不是另起一条计数**：`count_visible_album_members` 已经与列表逐项同口径（D270 / D-7），
+    /// 这里只是**只开 `program` 那一档**再数一次——子树 CTE、在线源、缺失位、排除前缀四处
+    /// 判据一字不差。`want_program` 取自同一个 `member_flags()`：相册属性**不收**程序时
+    /// 它恒 `false` ⇒ 计数为 0 ⇒ 不画角标，于是不会出现"角标说有 3 个程序、点进去一个
+    /// 也没有"（那正是 D-7 要消灭的形态）。
+    program_count: i64,
     created_at: String,
     updated_at: String,
 }
@@ -83,7 +93,7 @@ fn parse_album_media_type(value: Option<&str>) -> HpResult<Option<AlbumMediaType
     }
 }
 
-fn album_to_item(a: hp_core::Album, member_count: i64) -> AlbumItem {
+fn album_to_item(a: hp_core::Album, member_count: i64, program_count: i64) -> AlbumItem {
     AlbumItem {
         id: a.id.as_str().to_string(),
         repo_id: a.repo_id.as_str().to_string(),
@@ -95,6 +105,7 @@ fn album_to_item(a: hp_core::Album, member_count: i64) -> AlbumItem {
         sync_dir_path: a.sync_dir_path,
         sort_order: a.sort_order,
         member_count,
+        program_count,
         created_at: a.created_at,
         updated_at: a.updated_at,
     }
@@ -368,7 +379,15 @@ pub(crate) fn album_list(repo_id: String, state: State<AppState>) -> ApiResponse
                 want_document,
                 want_program,
             )?;
-            items.push(album_to_item(a, count));
+            // 程序角标（D272）：**同一个计数函数**、只开 `program` 那一档。
+            //
+            // 四个布尔全 `false`、只留 `want_program`——于是判据与 `member_count`
+            // **逐字同源**（子树 CTE + 在线源 + 缺失位 + 排除前缀），差别只有"收哪一档"。
+            // 这正是 D-7 修好之后才敢这么写：计数若仍不过滤属性，角标就会
+            // 变成"说有 3 个程序、点进去一个也没有"。
+            let program_count =
+                db.count_visible_album_members(a.id.as_str(), false, false, false, false, true)?;
+            items.push(album_to_item(a, count, program_count));
         }
         Ok(items)
     });

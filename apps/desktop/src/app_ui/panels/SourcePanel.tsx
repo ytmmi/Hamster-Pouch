@@ -21,8 +21,9 @@ import { MarkMenuTree } from "./markMenu";
 import { sourceMenuKind } from "./sourceMenu";
 import { ProgramMenuItems } from "./sourceMenuItems";
 import { marksOf } from "../shared/panelMarks";
-import type { SourceExclusionItem, SourceTreeNode } from "../shared/types";
-import { ChevronIcon, FolderIcon } from "./shared/icons";
+import type { ProgramRootRef, SourceExclusionItem, SourceTreeNode } from "../shared/types";
+import { ChevronIcon, FolderIcon, ProgramBadgeIcon } from "./shared/icons";
+import { openProgramProfile, sourceBadgeTier } from "./sourceProgramBadge";
 
 /** 取路径最后一段文件夹名。 */
 function baseName(path: string): string {
@@ -121,22 +122,33 @@ export function SourcePanel(): JSX.Element {
   const [unexcludeChecked, setUnexcludeChecked] = useState<Set<string>>(new Set());
   // 本面板内的打标状态：与相册面板**各存一份**，自定义标记互不可见（用户口径）
   const { marks, persist: persistMarks } = usePanelMarks(app.repoId);
+  /**
+   * 全仓库已登记的程序根（`source.programRoots`，D272）。
+   *
+   * 角标三态的判据（`sourceProgramBadge.ts`）要两条来源：后端 `is_program` 说"在不在
+   * 某个根之下"，这份清单说"哪些路径**是**根"。**与目录树同一次取**——分两次会出现
+   * "树到了、角标还没认"的中间态，程序目录会在刷新时闪一下没有角标。
+   */
+  const [programRoots, setProgramRoots] = useState<ProgramRootRef[]>([]);
 
   const load = useCallback(async () => {
     if (!app.repoId) {
       setNodes([]);
       setExclusions([]);
+      setProgramRoots([]);
       return;
     }
     try {
       // 排除清单与目录树一起取：右键菜单要按它决定「取消排除」是否出现，
       // 分两次请求会出现"树里没了、菜单里还没认"的中间态。
-      const [tree, excluded] = await Promise.all([
+      const [tree, excluded, roots] = await Promise.all([
         api.sourceTree({ repoId: app.repoId }),
         api.sourceExclusions({ repoId: app.repoId }),
+        api.sourceProgramRoots(app.repoId),
       ]);
       setNodes(tree);
       setExclusions(excluded.items);
+      setProgramRoots(roots.roots);
     } catch (e) {
       app.status(app.t("source.treeFailed", { err: errorTextOf(app.t, e) }), "error");
     }
@@ -715,6 +727,8 @@ export function SourcePanel(): JSX.Element {
     const selected = isSource
       ? app.sourceId === node.source_id && app.dirPath === null
       : app.sourceId === ownerSourceId && app.dirPath === node.relative_path;
+    // 程序角标三档：`root` 实心 / `inner` 半透明 / `none` 不画（判据见 `sourceProgramBadge.ts`）。
+    const badgeTier = sourceBadgeTier(node, ownerSourceId, programRoots);
 
     return (
       <Fragment key={node.key}>
@@ -761,6 +775,15 @@ export function SourcePanel(): JSX.Element {
                       scanOnClick([node.source_id]);
                     }
                   }
+            }
+            onDoubleClick={
+              // 双击**程序根** → 打开程序档案（S2）；**单击完全不变**（硬约束）。
+              // 三个条件缺一不可：重命名中不响应、非 `root` 档不响应（双击 `inner`
+              // 目录的意图仍是"进这个目录"）、没有程序行不响应。行为在
+              // `sourceProgramBadge.openProgramProfile`。
+              renaming || badgeTier !== "root" || node.program_file_id === null
+                ? undefined
+                : () => openProgramProfile(app, node, ownerSourceId)
             }
             onContextMenu={(e) => {
               e.preventDefault();
@@ -813,6 +836,8 @@ export function SourcePanel(): JSX.Element {
             </span>
             <span className="tree-folder">
               <FolderIcon />
+              {/* 程序角标**叠加**在文件夹图标上（不换掉它）；`none` 档不渲染。 */}
+              {badgeTier !== "none" ? <ProgramBadgeIcon form={badgeTier} /> : null}
             </span>
             {renaming ? (
               // 重命名只改「已添加媒体源」的别名，源路径不变
@@ -844,6 +869,8 @@ export function SourcePanel(): JSX.Element {
             ) : (
               <span className="source-name">{node.name}</span>
             )}
+            {/* 只给**根**出文字（§15.8.4）：`inner` 不出，否则整个子树刷满短语。 */}
+            {badgeTier === "root" ? <span className="source-program-tag">{t("source.programRoot")}</span> : null}
             <span className="tree-count">{node.file_count}</span>
           </div>
 

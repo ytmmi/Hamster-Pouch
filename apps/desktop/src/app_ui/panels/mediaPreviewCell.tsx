@@ -73,6 +73,8 @@ import {
   resolveRatio,
 } from "./mediaPreviewView";
 import { masonryCellHeight } from "./mediaPreviewVirtual";
+import { useProgramIcons } from "./useProgramIcons";
+import { TextCover } from "./programpreview/ProgramIcon";
 
 /**
  * 宽高比的**写入与合并通知**（缓存本体在 `../shared/ratioCache`，D206）。
@@ -197,6 +199,17 @@ export const ThumbCell = memo(function ThumbCell({
    */
   const needsThumb =
     file.media_type === "image" || file.media_type === "video" || file.media_type === "audio";
+  /**
+   * 程序行的图标（D272 / 规划 §15.8.6 A2）。
+   *
+   * **只在程序行上取**（其余媒体类型恒 `undefined`，这个钩子对它们完全惰性）。
+   * 走 `useProgramIcons` 的**进程内缓存**：程序预览里每个格子自己取一次可行（90+ 量级），
+   * 相册里一次几百个程序行就不可行——必须有共享缓存与请求去重。
+   *
+   * 失败 / 取不到图标时 `iconUrl` 恒 `undefined`，下面画 `TextCover`
+   * （**复用** `ProgramIcon.tsx` 导出的那一个，不复制一份）。
+   */
+  const iconUrl = useProgramIcons(repoId, file.media_type === "program" ? file.id : "");
   // undefined=尚未请求；null=请求了但不可用；string=已就绪
   const [thumbUrl, setThumbUrl] = useState<string | null | undefined>(undefined);
 
@@ -265,6 +278,15 @@ export const ThumbCell = memo(function ThumbCell({
       <div className="mp-thumb">
         {!url ? (
           <span className="mp-fallback">{t("media.noPath")}</span>
+        ) : file.media_type === "program" ? (
+          /* 程序行：不再落到 `mp-thumb-placeholder` 的「program」三个灰字（D272）。
+             取到图标画图标，取不到 / 加载期画**文字封面**（复用 `ProgramIcon.tsx`
+             导出的 `TextCover`——不复制一份，否则两处的色相算法会各自漂移）。 */
+          iconUrl !== undefined ? (
+            <img className="mp-program-icon" src={iconUrl} alt="" draggable={false} />
+          ) : (
+            <TextCover name={fileName(file.relative_path)} size={96} />
+          )
         ) : file.media_type === "audio" ? (
           /* 音频：**后端的波形图**（同一张 `thumb.get` 缩略图，D115）。
              不再走 `decodeAudioData` —— 那张图由 ffmpeg 画好并缓存，

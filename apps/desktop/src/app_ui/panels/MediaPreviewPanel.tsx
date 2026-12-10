@@ -67,6 +67,9 @@ import { useMediaFileActions } from "./mediaPreviewActions";
 import { useMediaPreviewData } from "./mediaPreviewData";
 import { MediaPreviewFolders } from "./mediaPreviewFolders";
 import { MediaContextMenu, useMediaContextMenu } from "./mediaPreviewMenu";
+import { programBadgeTier, type ProgramBadgeTier } from "./programpreview/programLink";
+import { sourceProgramRoots } from "../shared/api/program";
+import type { ProgramRootRef } from "../shared/types";
 import { useMediaSelection } from "./mediaPreviewSelection";
 import { createScrollSlot, onScrollEvent, planScrollApply } from "./mediaPreviewScroll";
 import { useMediaViewState } from "./mediaPreviewSession";
@@ -264,6 +267,70 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
 
   /** 分区要显示的卡片（相册视图同样显示，见上面的 `scopePath` / `albumScoped`）。 */
   const visibleFolders = folders;
+
+  /**
+   * 全仓库已登记的程序根（D272 / 规划 §15.8.5 裁决 1 的 (b)）。
+   *
+   * 目录卡片的角标与源树**同一个判据**（`programBadgeTier`）+ **同一份数据**
+   * （`source.programRoots`），因此两个面板对**同一个目录**必然给出**同一档**
+   * ——那正是本阶段的出口判据。
+   *
+   * **只在目录视图取**：相册视图的卡片 `folder` 是**相册 id**（不是路径），
+   * 拿它去比程序根毫无意义（见 `badgeTierOf`）。
+   *
+   * `app.refreshKey` 在依赖里：登记 / 取消登记后源面板会 `app.refresh()`，
+   * 这里跟着重取一次，角标不会停在旧快照上。
+   */
+  const [programRoots, setProgramRoots] = useState<ProgramRootRef[]>([]);
+  // 依赖**必须**用具体字段而不是 `app`：`ctxValue` 虽然 memo 了，但它的依赖里含
+  // `selectedFile` / `selectedIds` / `dirPath` 这些高频字段——用户每点一下别的面板，
+  // `app` 的引用就换一次，effect 若依赖 `app` 就会**每点一次重发一条命令**。
+  const rootsRepoId = app.repoId;
+  const rootsRefreshKey = app.refreshKey;
+  useEffect(() => {
+    if (!rootsRepoId || !folderScope) {
+      setProgramRoots([]);
+      return;
+    }
+    let cancelled = false;
+    void sourceProgramRoots(rootsRepoId)
+      .then((outcome) => {
+        if (!cancelled) setProgramRoots(outcome.roots);
+      })
+      .catch(() => {
+        // 取不到清单**不是**面板错误：没有角标只是"这次没画"，不比报错更糟。
+        if (!cancelled) setProgramRoots([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rootsRepoId, folderScope, rootsRefreshKey]);
+
+  /**
+   * 这张目录卡片该画哪一档角标（`root` 实心 / `inner` 半透明 / `none` 不画）。
+   *
+   * 卡片只有"当前层级下的第一段名"，完整相对路径按 `openFolder` **同一套拼接规则**
+   * 算出来（当前层级为空时直接是文件夹名，否则 `<前缀>/<folder>`）——两条路径
+   * 拼接口径若不同，卡片角标与源树就会对同一目录给出不同的档位。
+   *
+   * **没有 `isProgram` 这一位**（源树有）：目录卡片拿不到 `source.tree` 的节点，
+   * 只靠 `roots` 的相等 / 前缀比对——`programBadgeTier` 本来就按"两条来源任一成立"
+   * 设计（见它的文档）。
+   *
+   * **相册视图恒 `none`**：那里的 `folder` 是相册 id。
+   */
+  const badgeTierOf = useCallback(
+    (folder: string): ProgramBadgeTier => {
+      if (albumCards || !folderScope) return "none";
+      const prefix = scopePath ?? "";
+      return programBadgeTier({
+        sourceId: app.sourceId,
+        relativePath: prefix ? `${prefix}/${folder}` : folder,
+        roots: programRoots,
+      });
+    },
+    [albumCards, folderScope, scopePath, app.sourceId, programRoots],
+  );
 
   /**
    * 当前层级的**上一级**（`null` = 已在根，不画那张卡片；判据在纯函数里）。
@@ -831,6 +898,7 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
           onToggleNested={setShowNestedFiles}
           onOpen={openFolder}
           onOpenParent={openParentFolder}
+          badgeTierOf={badgeTierOf}
           t={app.t}
         />
       )}

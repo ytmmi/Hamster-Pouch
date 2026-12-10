@@ -253,6 +253,9 @@ export const zhCN = {
   // 2026-12-08（D262）：两档新属性。「文档」是补既有遗漏（书此前进不了任何相册）。
   "album.media.document": "文档",
   "album.media.program": "程序",
+  // 相册树节点的空心角标（D272）：说的是"这里**含**程序"，不是"这个相册是程序"——
+  // 悬停提示必须写清，否则会被读成后者。
+  "album.containsProgram": "含已登记的程序",
   "album.inherit": "继承",
   "album.rename": "重命名相册",
   "album.delete": "删除相册",

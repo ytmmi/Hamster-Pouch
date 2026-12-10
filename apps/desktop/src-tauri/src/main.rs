@@ -309,6 +309,10 @@ fn main() {
             commands::program::cover::program_cover,
             commands::program::cover::program_set_cover,
             commands::program::cover::program_exe_candidates,
+            // D272（规划 §15.12 裁决 1 的连带项）：全仓库已登记的程序根。
+            // 归在 `source.*` 域——它的消费方是「源」面板与媒体预览的目录视图
+            // （都在回答关于"目录"的问题），而不是程序实体自己的域。
+            commands::program::roots::source_program_roots,
             commands::fsops::fsops_copy,
             commands::fsops::fsops_move,
             commands::plugin::plugin_list,

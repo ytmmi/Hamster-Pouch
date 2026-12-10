@@ -239,6 +239,7 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   // 2026-12-08（D262）：兩檔新屬性。
   "album.media.document": "文件",
   "album.media.program": "程式",
+  "album.containsProgram": "含已登記的程式",
   "album.inherit": "繼承",
   "album.rename": "重新命名相簿",
   "album.delete": "刪除相簿",

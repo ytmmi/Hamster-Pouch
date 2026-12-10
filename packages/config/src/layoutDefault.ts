@@ -204,18 +204,6 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
         "minimumHeight": 22,
         "minimumWidth": 6
       },
-      "programpreview": {
-        "id": "programpreview",
-        "contentComponent": "programpreview",
-        "minimumHeight": 22,
-        "minimumWidth": 6
-      },
-      "programprofile": {
-        "id": "programprofile",
-        "contentComponent": "programprofile",
-        "minimumHeight": 22,
-        "minimumWidth": 6
-      },
       "color": {
         "id": "color",
         "contentComponent": "color",
@@ -415,6 +403,18 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
       "music": {
         "id": "music",
         "contentComponent": "music",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "programpreview": {
+        "id": "programpreview",
+        "contentComponent": "programpreview",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "programprofile": {
+        "id": "programprofile",
+        "contentComponent": "programprofile",
         "minimumHeight": 22,
         "minimumWidth": 6
       },

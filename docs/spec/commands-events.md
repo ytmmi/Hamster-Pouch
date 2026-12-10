@@ -729,6 +729,12 @@ manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
 | `program.setCover` | 「设为封面」（D268 / 修 D-3） | `{ repoId, fileId, fileName }` | `{ ok, data: ProgramDetail }` | **已包装** | **只改索引**（`programs.cover_file_name`）——**不复制、不改名任何磁盘文件**：封面是"指定哪张图"，不是"生成一张图"。**前端只传裸文件名、不传路径**（与 `program.launch` 同一条纪律），后端校验三道：① 必须是裸文件名（不含分隔符、不是绝对路径、不是 `..`）② 必须真的在程序根**这一层** ③ 后缀必须是图片。传**空串 = 清除封面**（走 `Some(None)` 清空那一列，而不是写一个空名字） |
 | `program.exeCandidates` | 主 exe 的候选（**读文件系统、不落库**；D268 / 修 D-1） | `{ repoId, fileId }` | `{ ok, data: { candidates } }` | **已包装** | 与 `program.candidates` 的 `exeCandidates` **同一套判据**（`hp_core::program_probe` 的黑名单与"像启动器"），但作用对象是**已登记**的程序根——那正是"补设主 exe"最需要它的时刻（旧版只有未登记的目录拿得到候选，而 `launch.rs` 的 `needs_setup(Vec::new())` 恒空 ⇒ 面板"就地展开候选"是**死代码**，即 D-1）。**只 `read_dir` 程序根这一层**、不递归。**当前主 exe 恒排第一**（哪怕它已不从磁盘上找到：用户才知道"设过但没了"） |
 
+**归在 `source.*` 域的一条（D272 / 规划 §15.12 裁决 1 的连带项）**：
+
+| 命令 | 用途 | 请求 | 响应 | 迁移状态 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| `source.programRoots` | 全仓库**已登记的程序根**（**纯读、不落库**、跨源聚合） | `{ repoId }` | `{ ok, data: { roots: [{ sourceId, relativePath, fileId }] } }` | **已包装** | **角标三态的唯一判据源**：源树与媒体预览目录视图**共用这一条**，不各自再判（§15.11 第 3 条）。**为什么归 `source.*` 而不是 `program.*`**：消费方是「源」面板与媒体预览的目录视图——两者都在回答关于"目录"的问题，而 `program.*` 是程序实体自己的域（登记 / 启动 / 统计）。**为什么不给 `SourceTreeNode` 加 `is_program_root`**：媒体预览的目录视图拿不到 `source.tree` 的节点（它只有 `dirPath` + 前缀），判据只长在树上就会逼出第二份"这是不是根"，两处真值必然漂移。数据源是 `program_root_entries`（`media_type = 'program'` 且 `missing_status = 0`），一次把所有已登记的源取一遍——量级 = 已登记程序数（`F:\YX` 实测 90+），一次取全没有成本问题。**空数组是合法结果**（一个程序都没登记），不是错误。**离线源也照列**：角标说的是"这个目录**被登记**为程序了"（一条索引事实），与"源此刻挂没挂上"是两件事 |
+
 **六条磁盘类命令对程序行的拒绝**（规划 §13.1 ①）：`file.trash` / `file.rename` / `fsops.copy` / `fsops.move` / `file.reanalyze` / `file.backfill` 全部在**最前面**判 `media_type != 'program'`，命中即返回 `validation`（文案"这是程序目录（不是文件），请用系统资源管理器操作"）。**不能靠"面板不给按钮"保证**——MCP 与插件通道都能直调命令。判据只有一处（`MediaType::is_program` + `commands::program::reject_program_rows`），六条命令各调一次。
 
 **运行统计的口径**（裁决 6，规划 §5.3）：

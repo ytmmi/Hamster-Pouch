@@ -1883,4 +1883,224 @@ check(
     /\.mp-masonry\s*\{[^}]*justify-content:\s*center/.test(stylesSource),
 );
 
+// ============ 程序格子（D272 / 规划 §15.8.6 A2） ============
+//
+// 守住的是：程序行**不再**落到 `mp-thumb-placeholder` 的「program」三个灰字。
+// 那三个字是"类型占位"，它说明这是程序，却不给任何可辨认的东西——用户看到的是一排
+// 写着 program 的灰块。
+
+const programIconsSrc = readFileSync(
+  join(ROOT, "apps/desktop/src/app_ui/panels/useProgramIcons.ts"),
+  "utf8",
+);
+const albumPanelSrc = readFileSync(
+  join(ROOT, "apps/desktop/src/app_ui/panels/AlbumPanel.tsx"),
+  "utf8",
+);
+const albumBridgeSrc = readFileSync(
+  join(ROOT, "apps/desktop/src-tauri/src/commands/album.rs"),
+  "utf8",
+);
+const albumTypesSrc = readFileSync(
+  join(ROOT, "apps/desktop/src/app_ui/shared/types/album.ts"),
+  "utf8",
+);
+// 三语文案（`zhCN` / `zhTW` / `en` 在本文件另一个作用域里定义，这里取自己的）。
+const i18nZhCN = readFileSync(join(ROOT, "apps/desktop/src/app_ui/i18n/zh-CN.ts"), "utf8");
+const i18nZhTW = readFileSync(join(ROOT, "apps/desktop/src/app_ui/i18n/zh-TW.ts"), "utf8");
+const i18nEn = readFileSync(join(ROOT, "apps/desktop/src/app_ui/i18n/en.ts"), "utf8");
+
+check(
+  "程序行有**自己的分支**，不再落到 `mp-thumb-placeholder` 的「program」灰字",
+  (() => {
+    // 判据要落在 **JSX 里那个程序分支自己那一段**。两次踩坑都是锚点太宽：
+    // ① 第一版用 `[\s\S]{0,400}` 往后贪婪匹配——分支后面紧跟音频分支，而音频分支之后
+    //    本来就有 `mp-thumb-placeholder`（图片/视频的加载期占位），断言恒为假；
+    // ② 第二版锚 `file.media_type === "program" ?`，匹配到的却是**钩子调用**里那处
+    //    （`useProgramIcons(repoId, file.media_type === "program" ? file.id : "")`），
+    //    切出来的"分支"是整个组件体。
+    // 因此锚到三元链上带前缀的那一处，并把注释剥掉（分支的注释里**提到**了那个类名）。
+    const stripped = stripComments(mediaCellSrc);
+    const start = stripped.indexOf(') : file.media_type === "program" ? (');
+    if (start < 0) return false;
+    const end = stripped.indexOf(') : file.media_type === "audio" ? (', start);
+    const branch = stripped.slice(start, end < 0 ? undefined : end);
+    return (
+      /useProgramIcons\(/.test(mediaCellSrc) &&
+      /iconUrl !== undefined/.test(branch) &&
+      /<TextCover/.test(branch) &&
+      // 程序分支里不得出现那个类型占位（它是"没处理"的形态）。
+      !/mp-thumb-placeholder/.test(branch)
+    );
+  })(),
+);
+
+check(
+  "失败兜底**复用** `ProgramIcon.tsx` 导出的 `TextCover`（不复制一份，两处色相算法不会漂移）",
+  /import \{ TextCover \} from "\.\/programpreview\/ProgramIcon"/.test(mediaCellSrc) &&
+    // `TextCover` 的定义只在 `ProgramIcon.tsx` 里（没有第二份实现）。
+    (() => {
+      const owners = [mediaCellSrc, programIconsSrc].filter((src) =>
+        /export (const|function) TextCover/.test(src),
+      );
+      return owners.length === 0;
+    })(),
+);
+
+check(
+  "`useProgramIcons` 有**进程内 Map 缓存**、并发去重，且**失败也缓存**",
+  (() => {
+    // 第一版自建了一张在途表，`check:media-url`（D208）立刻红了——"命中/合并/落缓存"
+    // 的骨架只能有一份。因此判据改成：**必须复用 `createUrlResolver`**，
+    // 而"失败也缓存"体现为 `load` 里把异常 catch 成 `null`（骨架只缓存兑现值）。
+    const bad = [];
+    if (!/createUrlResolver<\[string, string, number\], string \| null>/.test(programIconsSrc)) {
+      bad.push("没有复用 shared/urlCache 的 createUrlResolver");
+    }
+    if (/new Map<string, Promise</.test(programIconsSrc)) bad.push("自建了在途表（D208 禁止）");
+    if (!/return null;/.test(programIconsSrc)) bad.push("load 没有把失败折成 null（失败不进缓存）");
+    if (!/catch/.test(programIconsSrc)) bad.push("load 没有 catch（失败会抛 ⇒ 骨架不缓存）");
+    // per-file 刷新：种子进缓存键，而不是全局清空。
+    // 判据要落在**键函数**上：`seed)` 这个字样在 `load` 的参数表里也有，
+    // 只查它的话，把种子从键里拿掉断言照样 green（变异实测抓到过）。
+    const keyFn = programIconsSrc.match(
+      /\(repoId, fileId, seed\) => `([^`]*)`/,
+    );
+    if (!keyFn) {
+      bad.push("找不到缓存键函数");
+    } else if (!keyFn[1].includes("${seed}")) {
+      bad.push("刷新种子没有进缓存键（键 = " + keyFn[1] + "）");
+    }
+    if (/\.clear\(\)/.test(programIconsSrc)) bad.push("调用了全局 clear（应按 fileId 换键）");
+    // 同步初值：虚拟化重挂时不能又闪一下文字封面。
+    if (!/iconResolver\.peek\(/.test(programIconsSrc)) bad.push("没有用 peek 取同步初值");
+    if (bad.length > 0) console.log("  " + bad.join("\n  "));
+    return bad.length === 0;
+  })(),
+  "缓存是相册场景（一次几百个程序行）的必要条件；程序预览的「每格自己取」在那里不可行",
+);
+
+check(
+  "相册节点的**空心**角标：判据是 `program_count`，且 `title` 写清「含已登记的程序」",
+  /node\.program_count > 0/.test(albumPanelSrc) &&
+    /<ProgramBadgeIcon form="hollow"/.test(albumPanelSrc) &&
+    /title=\{t\("album\.containsProgram"\)\}/.test(albumPanelSrc) &&
+    /"album\.containsProgram":/.test(i18nZhCN) &&
+    /"album\.containsProgram":/.test(i18nZhTW) &&
+    /"album\.containsProgram":/.test(i18nEn),
+);
+
+check(
+  "`AlbumItem.program_count` 与 `member_count` **同一个计数函数**（只开 `program` 档）",
+  /program_count: i64/.test(albumBridgeSrc) &&
+    /count_visible_album_members\(a\.id\.as_str\(\), false, false, false, false, true\)/.test(
+      albumBridgeSrc,
+    ) &&
+    /program_count: number/.test(albumTypesSrc),
+  "复用 D-7 修好的那条计数 ⇒ 不会出现「角标说有 3 个程序、点进去一个也没有」",
+);
+
+// ============ 目录卡片的实心角标（裁决 1 的 (b)） ============
+//
+// 阶段 4 的出口判据是「**源树与媒体预览对同一目录给出同一档角标**」。卡片那条路径
+// 没有 `isProgram`（它拿不到 `source.tree` 的节点），只靠 `roots` 的相等 / 前缀比对，
+// 因此这条一致性必须**按行为**验证，不能只读源码。
+
+const foldersSrc = stripComments(
+  readFileSync(join(ROOT, "apps/desktop/src/app_ui/panels/mediaPreviewFolders.tsx"), "utf8"),
+);
+const mediaPanelFullSrc = readFileSync(
+  join(ROOT, "apps/desktop/src/app_ui/panels/MediaPreviewPanel.tsx"),
+  "utf8",
+);
+const sourceBadge = await import(
+  pathToFileURL(join(ROOT, "apps/desktop/src/app_ui/panels/sourceProgramBadge.ts")).href
+);
+/** 三态判据本体（`programLink.ts`，零依赖）。 */
+const link = await import(
+  pathToFileURL(join(ROOT, "apps/desktop/src/app_ui/panels/programpreview/programLink.ts")).href
+);
+
+check(
+  "目录卡片画角标：图标包在 `.tree-folder` 里（角标贴**图标**右下角，不是卡片右下角）",
+  /<span className="tree-folder">/.test(foldersSrc) &&
+    /<ProgramBadgeIcon form=\{tier\}/.test(foldersSrc) &&
+    // 定位父级只能给"只包图标的那层"，给了整张卡片角标就跑到卡片右下角去。
+    !/^\.mp-folder\s*\{[^}]*position:\s*relative/m.test(stylesSource) &&
+    /^\.tree-folder\s*\{[^}]*position:\s*relative/m.test(stylesSource),
+);
+
+check(
+  "**同一目录、同一档**：源树与目录卡片对同一路径给出相同的档位",
+  (() => {
+    // 两条路径的输入不同（源树有 `is_program`、卡片没有），但判据是同一个函数。
+    // 卡片**多**出来的 `isProgram` 只影响 `inner`（后端说在子树内而清单过期时），
+    // 不影响 `root` / `none`——而"是不是根"正是两边必须一致的那一档。
+    const roots = [{ sourceId: "s1", relativePath: "SLG/多娜多娜", fileId: "f1" }];
+    const cases = [
+      // [当前层级前缀, 卡片名, 期望档位]
+      ["", "SLG", "none"],
+      ["SLG", "多娜多娜", "root"],
+      ["SLG/多娜多娜", "ver1.1", "inner"],
+      ["SLG", "多娜多娜ver1.1", "none"],
+      ["RPG", "别的游戏", "none"],
+    ];
+    const treeNode = (rel, isProgram) => ({
+      key: `dir:s1/${rel}`,
+      name: rel.split("/").pop(),
+      local_path: null,
+      relative_path: rel,
+      source_id: null,
+      file_count: 0,
+      is_program: isProgram,
+      program_file_id: isProgram ? "f1" : null,
+      children: [],
+    });
+    for (const [prefix, folder, expected] of cases) {
+      const rel = prefix ? `${prefix}/${folder}` : folder;
+      // 源树那一侧：`is_program` 取后端会给的值（根与后代为 true，别处 false）。
+      const isProgram = rel === "SLG/多娜多娜" || rel.startsWith("SLG/多娜多娜/");
+      const fromTree = sourceBadge.sourceBadgeTier(treeNode(rel, isProgram), "s1", roots);
+      // 卡片那一侧：**没有** `isProgram`，只靠 roots。
+      const fromCard = link.programBadgeTier({
+        sourceId: "s1",
+        relativePath: rel,
+        roots,
+      });
+      if (fromTree !== expected || fromCard !== expected) {
+        console.log(
+          `  ${rel}: 源树=${fromTree} 卡片=${fromCard} 期望=${expected}`,
+        );
+        return false;
+      }
+    }
+    return true;
+  })(),
+  "卡片多出来的 `is_program` 只影响 `inner`，不影响「是不是根」——两处必须同档",
+);
+
+check(
+  "卡片角标的路径拼接与 `openFolder` **同一规则**（当前层级为空 = 直接文件夹名）",
+  /prefix \? `\$\{prefix\}\/\$\{folder\}` : folder/.test(mediaPanelFullSrc) &&
+    // `openFolder` 的目录分支是同一写法（app.dirPath 为空时直接 folder）。
+    /app\.setDirPath\(app\.dirPath \? `\$\{app\.dirPath\}\/\$\{folder\}` : folder\)/.test(
+      mediaPanelFullSrc,
+    ),
+  "拼接口径若不同，同一目录在两个面板就会得到不同档位",
+);
+
+check(
+  "相册视图的卡片**恒不画角标**（那里的 `folder` 是相册 id，不是路径）",
+  /if \(albumCards \|\| !folderScope\) return "none";/.test(mediaPanelFullSrc) &&
+    /badgeTierOf=\{badgeTierOf\}/.test(mediaPanelFullSrc),
+);
+
+check(
+  "目录卡片的清单取数依赖**具体字段**而不是 `app`（否则每点一次别的面板就重发一条命令）",
+  /const rootsRepoId = app\.repoId;/.test(mediaPanelFullSrc) &&
+    /const rootsRefreshKey = app\.refreshKey;/.test(mediaPanelFullSrc) &&
+    /\}, \[rootsRepoId, folderScope, rootsRefreshKey\]\);/.test(mediaPanelFullSrc) &&
+    !/sourceProgramRoots\(app\.repoId\)/.test(mediaPanelFullSrc),
+  "`ctxValue` 的依赖含 selectedFile / selectedIds 等高频字段，依赖 `app` 会让命令随每次点选重发",
+);
 }

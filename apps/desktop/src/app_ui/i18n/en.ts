@@ -241,6 +241,7 @@ export const en: Record<keyof DictZhCN, string> = {
   // 2026-12-08（D262）：两档新属性。
   "album.media.document": "Document",
   "album.media.program": "Program",
+  "album.containsProgram": "Contains registered programs",
   "album.inherit": "Inherit",
   "album.rename": "Rename album",
   "album.delete": "Delete album",

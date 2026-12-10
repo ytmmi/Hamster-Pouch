@@ -18,6 +18,8 @@
 //! - `register.rs`：登记、取消登记、列表、详情、更新、统计（读写两侧）；
 //! - `cover.rs`：封面（`program.cover` / `program.setCover`）与主 exe 候选
 //!   （`program.exeCandidates`）——D268 补的三个既有缺陷（D-1 / D-3）；
+//! - `roots.rs`：**全仓库已登记的程序根**（`source.programRoots`）——源树与媒体预览
+//!   目录视图共用的**角标判据源**（D272 / 规划 §15.12 裁决 1 的连带项）；
 //! - `candidates.rs`：**候选发现**（exe 优先枚举 + 程序根边界判定，判据在 `hp-core`）；
 //! - `scan.rs`：**候选探测的命令侧**（异步、可取消、带进度的一条长任务）；
 //! - `icon.rs`：图标三档回落与缓存；
@@ -37,6 +39,7 @@ pub(crate) mod cover;
 pub(crate) mod icon;
 pub(crate) mod launch;
 pub(crate) mod register;
+pub(crate) mod roots;
 pub(crate) mod scan;
 pub(crate) mod scoped_scan;
 

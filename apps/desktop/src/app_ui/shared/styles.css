@@ -606,6 +606,70 @@ button.danger {
   display: block;
 }
 
+/* ============================== 程序角标（D272 / 规划 §15.8） ==============================
+ *
+ * 三档形态必须**在小尺寸下相互可辨**——这正是规划要求人眼确认的那一条，CSS 能做的是
+ * 把三种差异做成**正交的三个维度**，而不是只靠颜色深浅：
+ *
+ *   档位     尺寸   填充           不透明度   描边
+ *   root     10px   实心           1.0        ——
+ *   inner    9px    实心           0.35       ——   （缩一档 + 明显变淡）
+ *   hollow   10px   **不填充**     1.0        有描边
+ *
+ * 只用不透明度会让 root / inner 在浅色底上几乎一样；空心档与另两档的差异是**填充方式**，
+ * 因此它不会与"变淡"混淆。
+ *
+ * 叠加位置：右下角（`position: absolute`），所以父容器要有 `position: relative`——
+ * 那层是 `.tree-folder`（只包图标）。**不要**把 `position: relative` 加到整张卡片上：
+ * 角标必须贴**图标**的右下角，否则会跑到卡片右下角去（源树与媒体预览目录卡片共用
+ * 这一条规则，落点因此一致）。
+ */
+.pb-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  /* 图标只认 currentColor（`panels/shared/icons` 的纪律）；这里给一个与文件夹区分开的
+   * 色相：程序是"可执行的东西"，用强调色比沿用 `--fg-dim` 更容易在树里被一眼找到。 */
+  color: var(--accent, #7aa2f7);
+  pointer-events: none;
+}
+
+.pb-badge-root {
+  opacity: 1;
+}
+
+.pb-badge-inner {
+  /* 半透明 + 缩一档（9px 写在组件里）：两个维度一起变，才不会与 root 混淆。 */
+  opacity: 0.35;
+}
+
+.pb-badge-hollow {
+  /* **不**降透明度：它说的是"这里装着一个程序"，与"这个目录是程序"是两件事，
+   * 两者的差异必须落在**填充方式**上，而不是"更淡"。 */
+  opacity: 1;
+}
+
+/* 角标要有定位父级才能贴到右下角。
+   `.tree-folder` 是"只包图标"的那一层（源树用它，媒体预览的目录卡片也复用它）——
+   角标必须贴**图标**的右下角，不是整张卡片的右下角。 */
+.tree-folder {
+  position: relative;
+}
+
+/* `root` 档的文字标记（§15.8.4）：只有程序**根**出文字，`inner` 不出。 */
+.source-program-tag {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--accent, #7aa2f7);
+  border-radius: 3px;
+  color: var(--accent, #7aa2f7);
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+
 .tree-count {
   margin-left: auto;
   flex: none;
@@ -1477,6 +1541,21 @@ button.danger {
   max-height: 100%;
   object-fit: contain;
 }
+
+/* 程序格子（D272）：图标按比例落在格子里，文字封面（`.pp-icon-text`）铺满格子。
+   `.mp-thumb` 已是 `display: flex` + 居中，因此这里只钉尺寸约束。 */
+.mp-thumb .mp-program-icon {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.mp-thumb .pp-icon-text {
+  /* 文字封面在媒体预览里按格子边长铺满（`.pp-icon-text` 本来就是 100% × 100%）。 */
+  width: 100%;
+  height: 100%;
+}
+
 
 /*
  * 音频波形图（2026-10-17 / D115）：图由**后端** ffmpeg `showwavespic` 生成
