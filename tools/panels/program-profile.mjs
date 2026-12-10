@@ -159,10 +159,15 @@ export default async function run() {
       /\.pf-chip-tag \.tag-pill-x\s*\{/.test(stylesCss),
   );
   check(
-    "标记候选**由清单渲染**（`program` / `game` / `tool`），不是手写一串字符串",
-    /MARK_CHOICES/.test(panelSrc) &&
-      /blueprint\.mark\.\$\{mark\}/.test(panelSrc) &&
-      /"program",\s*"game",\s*"tool"/.test(panelSrc),
+    "标记候选**由 `BLUEPRINT_MARK_TREE` 派生**（D268 / F5），不再写死三个串",
+    // 真值只有一处：`程序` 节点的 `children`（`game` / `tool` 就在那里）。
+    // 旧版写死 `["program","game","tool"]`——加 `game`/`tool` 时那份清单**恰好也要改**，
+    // 只改一处就会让标记菜单少一项，而**没有任何门禁会发现**（两边都是合法 TS）。
+    /programMarkChoices\(/.test(panelSrc) &&
+      /BLUEPRINT_MARK_TREE\.find\(/.test(panelSrc) &&
+      // 反向：不得再出现写死三个 id 的数组字面量。
+      !/"program",\s*"game",\s*"tool"/.test(panelSrc),
+    "写死的清单与树是两个真值源，漂移后菜单会少一项且无人发现",
   );
 
   // ------------------------------ 3b. tag 块可增删（阶段 6） ------------------------------
@@ -430,5 +435,168 @@ export default async function run() {
   check(
     "程序档案 `has_class = false`（只「看一个程序」，挑程序在程序预览里做——与 bookreader 同一分工）",
     config.panelSpec(PANEL_ID)?.hasClass === false,
+  );
+
+  // ============================== 7. D268 阶段 3：F1–F8 ==============================
+
+  // ---- F1 真封面（修 D-3）----
+  check(
+    "F1 封面用 `program.cover` 的**原图**，与 `program.icon` 的图标**分开取**（D-3 的形态是两个分支同值）",
+    /programCover\(/.test(panelSrc) &&
+      /setCoverPath\(/.test(panelSrc) &&
+      // 反向：不得再出现"三元两个分支都返回 iconPath"的写法。
+      !/cover_file_name !== null && iconPath !== null/.test(panelSrc),
+    "那条三元表达式两个分支返回同一个值 ⇒ 设了封面也看不出区别（D-3）",
+  );
+
+  // ---- F2 主 exe 可设（修 D-1）----
+  check(
+    "F2 主 exe 是**常驻下拉**（候选来自 `program.exeCandidates`），不是靠启动失败来补",
+    /programExeCandidates\(/.test(panelSrc) &&
+      /setExeCandidates\(/.test(panelSrc) &&
+      /setMainExe\(/.test(panelSrc) &&
+      // 下拉里必须有"当前没设"的空值项，否则看不出当前是未设置。
+      /program\.profile\.noExeSet/.test(panelSrc),
+    "旧版只能靠「未设时点启动」补，而那条路是死代码（needs_setup 恒空，D-1）",
+  );
+  check(
+    "F2 设主 exe 走 `program.update`；**清空**走 `clear` 而不是空串（三态不混）",
+    /setMainExe = useCallback\(/.test(panelSrc) &&
+      /\{ clear: \["exeRelativePath"\] \}/.test(panelSrc),
+  );
+
+  // ---- F3 备用启动项（修 D-2）----
+  check(
+    "F3 备用启动项有**写入口**（`altLaunches` 整体替换；这一列此前从没被写进过，D-2）",
+    /altLaunches:/.test(panelSrc) &&
+      /addAltLaunch\(/.test(panelSrc) &&
+      /removeAltLaunch\(/.test(panelSrc) &&
+      // 整体替换：两次写都传的是**整组**，不是单条。
+      (panelSrc.match(/altLaunches: \[\.\.\./g) ?? []).length >= 1,
+    "`alt_launches_json` 建了列、`ProgramPatch` 也有字段，但入参没暴露 ⇒ 用户改不了",
+  );
+  check(
+    "F3 备用项与主 exe **不重复**（主 exe 在 `exe_relative_path`，备用项只放其余那些）",
+    /it\.path !== detail\.item\.exe_relative_path/.test(panelSrc),
+  );
+
+  // ---- F4 简介可折叠 ----
+  check(
+    "F4 简介的「展开 / 收起」与「编辑」是**两个独立按钮**（不再把两个手势挂在同一块文本上）",
+    /pf-desc-actions/.test(panelSrc) &&
+      /descExpanded/.test(panelSrc) &&
+      /program\.profile\.expandDesc/.test(panelSrc) &&
+      /program\.profile\.collapseDesc/.test(panelSrc) &&
+      /program\.profile\.edit"/.test(panelSrc) &&
+      // 反向：简介元素上不得再挂 `onDoubleClick`（那正是两个手势打架的地方）。
+      !/className="pf-desc"[\s\S]{0,200}onDoubleClick/.test(panelSrc),
+  );
+
+  // ---- F5 标记块从树派生 ----
+  check(
+    "F5 标记候选由 `BLUEPRINT_MARK_TREE` 派生（`programMarkChoices`），不写死三个串",
+    /BLUEPRINT_MARK_TREE/.test(panelSrc) &&
+      /export function programMarkChoices\(/.test(panelSrc) &&
+      !/"program",\s*"game",\s*"tool"/.test(panelSrc),
+  );
+  check(
+    "F5 `programMarkChoices` 的**行为**：取 `程序` 分支自己 + 它的 children（顺序与树一致）",
+    (() => {
+      // 不 import .tsx（Node 的 TS 剥离不处理 JSX），因此按源码锚点断言派生写法，
+      // 并以 TS 侧的树作为真值核对它确实含 game / tool。
+      const tree = config.BLUEPRINT_MARK_TREE;
+      const branch = tree.find((n) => n.id === "program");
+      return (
+        branch !== undefined &&
+        Array.isArray(branch.children) &&
+        branch.children.map((c) => c.id).join(",") === "game,tool" &&
+        /\[branch\.id, \.\.\.\(branch\.children \?\? \[\]\)\.map\(/.test(panelSrc)
+      );
+    })(),
+  );
+
+  // ---- F6 设为封面 ----
+  check(
+    "F6 封面右键给「设为封面 / 清除封面」，候选是 `program.cover` 返回的目录内图片",
+    /openCoverMenu\(/.test(panelSrc) &&
+      /coverCandidates\.map\(/.test(panelSrc) &&
+      /applyCover\(/.test(panelSrc) &&
+      /programSetCover\(/.test(panelSrc) &&
+      /program\.profile\.clearCover/.test(panelSrc),
+  );
+  check(
+    "F6 清除封面传**空串**（后端据此走 `Some(None)` 清空那一列，而不是写一个空名字）",
+    /applyCover\(""\)/.test(panelSrc),
+  );
+
+  // ---- F7 取消登记入口 ----
+  check(
+    "F7 档案工具条有「取消登记」（此前只在程序预览的右键里）",
+    /programUnregister\(/.test(panelSrc) &&
+      /pf-btn danger/.test(panelSrc) &&
+      // 取消登记之后要清掉全局选中（那一行已经不在了），否则面板停在一个空壳上。
+      /app\.setSelectedFile\(null\)/.test(panelSrc),
+  );
+
+  // ---- F8 样式 2 真的变样 ----
+  check(
+    "F8 样式 2（列表式）**共用同一棵 DOM**、只换排布（每一条取值都有消费点）",
+    // 面板根节点仍按 `data-style` 分流；CSS 侧的两条选择器已在阶段 1 落地
+    // （`program-link.mjs` 断言它们存在），这里钉住"面板确实按样式渲染"。
+    /data-style=\{style\}/.test(panelSrc) &&
+      /\.pf-panel\[data-style="list"\]\s*\.pf-hero\s*\{/.test(stylesCss),
+  );
+
+  // ---- i18n：阶段 3 的新文案三语齐备 ----
+  check(
+    "阶段 3 的新文案三语齐备（封面 / 主 exe / 备用项 / 简介折叠）",
+    (() => {
+      const dicts = ["zh-CN.ts", "zh-TW.ts", "en.ts"].map((f) =>
+        readFileSync(join(ROOT, `apps/desktop/src/app_ui/i18n/${f}`), "utf8"),
+      );
+      const needed = [
+        "program.profile.coverHint",
+        "program.profile.noCoverCandidates",
+        "program.profile.clearCover",
+        "program.profile.exe",
+        "program.profile.exeHint",
+        "program.profile.noExeSet",
+        "program.profile.addAlt",
+        "program.profile.addAltHint",
+        "program.profile.removeAlt",
+        "program.profile.expandDesc",
+        "program.profile.collapseDesc",
+        "program.profile.edit",
+      ];
+      const missing = [];
+      for (const [i, src] of dicts.entries()) {
+        const lang = ["zh-CN", "zh-TW", "en"][i];
+        for (const key of needed) {
+          if (!new RegExp(`"${key.replace(/\./g, "\\.")}":`).test(src)) {
+            missing.push(`${lang}:${key}`);
+          }
+        }
+      }
+      if (missing.length > 0) console.log(`  缺失键: ${missing.join(", ")}`);
+      return missing.length === 0;
+    })(),
+  );
+
+  // ---- D-8：范围提示不再写死层数 ----
+  check(
+    "D-8 候选范围提示**不写死层数**（原写「及其下三层」，而 `CANDIDATE_MAX_DEPTH` 实测已是 6）",
+    (() => {
+      const dicts = ["zh-CN.ts", "zh-TW.ts", "en.ts"].map((f) =>
+        readFileSync(join(ROOT, `apps/desktop/src/app_ui/i18n/${f}`), "utf8"),
+      );
+      // 正向：三语都在说"及其子目录"这一层意思（不绑定具体数字）。
+      const ok = dicts.every((src) => /scopeHint\.(dir|source)":\s*"[^"]*[子sub]/i.test(src));
+      // 反向：任何一语的 scopeHint 都不得再出现具体层数。
+      const hardcoded = dicts.some((src) =>
+        /scopeHint\.(dir|source)":\s*"[^"]*(三层|三層|three levels|three)/i.test(src),
+      );
+      return ok && !hardcoded;
+    })(),
+    "写死层数 ⇒ 那个常量一改文案就撒谎，而没有任何门禁比对它",
   );
 }

@@ -78,8 +78,19 @@ export interface ProgramUpdatePatch {
   displayName?: string;
   coverFileName?: string;
   /**
+   * **备用启动项**（D268 修 D-2）：**整体替换**，不是增量。
+   *
+   * `alt_launches_json` 这一列从迁移 `0017` 就建好了，但此前**没有任何写入口**——
+   * `Game_CN.exe` / `Game_JP.exe` 这类"同名不同用途"的启动项只能靠登记时的建议值，
+   * 用户改不了（那是缺陷 D-2 的形态）。
+   *
+   * 语义是"这一组"而不是"一条"：增量会让"删掉中间一条"变成两条命令。
+   * 每一项都要过后端与主 exe 同一道校验（相对路径、不逃逸、是文件）。
+   */
+  altLaunches?: { path: string; label?: string }[];
+  /**
    * 要**清空**的字段名（`exeRelativePath` / `version` / `description` /
-   * `displayName` / `coverFileName`）。
+   * `displayName` / `coverFileName` / `altLaunches`）。
    *
    * 三态全靠这两个字段表达：**字段缺省 = 不动**、**出现在 `clear` 里 = 清空**、
    * **给值 = 写入**。不要用空串代替"清空"——`displayName` 的空串与 `null` 语义不同

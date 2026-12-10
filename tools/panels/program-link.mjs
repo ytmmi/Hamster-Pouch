@@ -502,19 +502,29 @@ export default async function run() {
       !/ProgramPreviewPanel|ProgramCell|ProgramIcon/.test(selectionSrc),
   );
   check(
-    "阶段 1 未新增任何后端命令（`program.*` 仍是九条 + 按需扫描，契约文档未改）",
+    "封面 / exe 候选 / 设为封面三条命令**只有契约允许的来源**（D268 阶段 3 已接）",
     (() => {
       const apiSrc = readFileSync(
         join(ROOT, "apps/desktop/src/app_ui/shared/api/program.ts"),
         "utf8",
       );
-      // 阶段 3 才会加 `program.cover` / `program.exeCandidates` / `program.roots`。
+      // 阶段 3 加的这三条：必须走 `invokeApi`（check:commands 的同一口径），
+      // 且**前端不传路径**——`programSetCover` 只传文件名。
       return (
-        !/programCover|programExeCandidates|programProgramRoots|programSetCover/.test(apiSrc) &&
-        /export function programIcon\(/.test(apiSrc)
+        /export function programCover\(/.test(apiSrc) &&
+        /export function programSetCover\(/.test(apiSrc) &&
+        /export function programExeCandidates\(/.test(apiSrc) &&
+        /invokeApi<[^>]*>\("program_cover"/.test(apiSrc) &&
+        /invokeApi<[^>]*>\("program_set_cover"/.test(apiSrc) &&
+        /invokeApi<[^>]*>\("program_exe_candidates"/.test(apiSrc) &&
+        // 安全边界：setCover 的签名里**没有** path / exe 这类参数。
+        (() => {
+          const fn = /export function programSetCover\(([\s\S]*?)\):/.exec(apiSrc);
+          return fn !== null && /fileName/.test(fn[1]) && !/\bpath\b/.test(fn[1]);
+        })()
       );
     })(),
-    "命令面越界会让 check:commands 与契约文档对不上",
+    "命令面与契约文档 / 安全边界对不上",
   );
   check(
     "程序预览的**设置项**未在阶段 1 抢先声明（「跟随源」下拉属于阶段 2，声明了却没人消费 = 改了没反应）",

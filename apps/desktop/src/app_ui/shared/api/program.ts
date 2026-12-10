@@ -17,6 +17,7 @@ import type {
   ProgramDetail,
   ProgramIconOutcome,
   ProgramLaunchArgs,
+  ProgramLaunchItem,
   ProgramLaunchOutcome,
   ProgramListResult,
   ProgramRegisterArgs,
@@ -133,6 +134,62 @@ export function programLaunch(args: ProgramLaunchArgs): Promise<ProgramLaunchOut
 /** 运行统计明细（最近 N 次 + 聚合，含 `estimatedRunSeconds`）。 */
 export function programRunStats(repoId: string, fileId: string): Promise<ProgramRunStats> {
   return invokeApi<ProgramRunStats>("program_run_stats", { repoId, fileId });
+}
+
+/**
+ * 取**封面**（D268 / 规划 §15.6）。
+ *
+ * 与 [`programIcon`] **是两件事**，不要混用：
+ * - 这条返回 `programs.cover_file_name` 指向的**原图绝对路径**（用户指定的那张脸）；
+ * - `programIcon` 返回缓存里的 **WebP 图标**（从 exe 或目录图生成）。
+ *
+ * 档案面板此前把两者混在一起（三元表达式两个分支返回同一个值），于是
+ * "设了封面也看不出区别"——那正是缺陷 D-3。
+ *
+ * `candidates` 是程序根这一层里可用作封面的图片（裸文件名），供「设为封面」。
+ */
+export function programCover(
+  repoId: string,
+  fileId: string,
+): Promise<{ path: string | null; candidates: string[] }> {
+  return invokeApi<{ path: string | null; candidates: string[] }>("program_cover", {
+    repoId,
+    fileId,
+  });
+}
+
+/**
+ * 把某个**裸文件名**定为封面（只改索引，**不复制、不改名任何磁盘文件**）。
+ *
+ * 传空串 = 清除封面（回落到图标 → 文字封面）。
+ *
+ * 前端只传文件名、**不传路径**：后端会校验它是裸文件名、就在程序根这一层、且是图片
+ * （见 `commands/program/cover.rs` 的三道校验）。这条纪律与 `programLaunch` 同源。
+ */
+export function programSetCover(
+  repoId: string,
+  fileId: string,
+  fileName: string,
+): Promise<ProgramDetail> {
+  return invokeApi<ProgramDetail>("program_set_cover", { repoId, fileId, fileName });
+}
+
+/**
+ * 主 exe 的候选（**读文件系统、不落库**；D268 修 D-1）。
+ *
+ * 与 `programCandidates` 的 `exeCandidates` 同一套判据，但作用对象是**已登记**的程序根
+ * ——那正是"补设主 exe"最需要它的时刻（旧版只有未登记的目录拿得到候选）。
+ *
+ * **当前主 exe 恒排第一**（哪怕它已不在磁盘上：用户才知道"设过但没了"）。
+ */
+export function programExeCandidates(
+  repoId: string,
+  fileId: string,
+): Promise<{ candidates: ProgramLaunchItem[] }> {
+  return invokeApi<{ candidates: ProgramLaunchItem[] }>("program_exe_candidates", {
+    repoId,
+    fileId,
+  });
 }
 
 /**

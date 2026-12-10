@@ -1508,6 +1508,45 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+### 第 149 轮 · D268：程序档案的**阶段 3 落地**——三条新命令（封面 / 设为封面 / 主 exe 候选）+ F1–F8 + D-8（2026-12-10）
+
+本轮执行 `docs/roadmap/program-panels-plan.md` §15.13 的**阶段 3**（"程序档案 F1–F8 + 三条新命令"）。
+规划 §15.9 列出的八个既有缺陷里，**D-1 / D-2 / D-3 / D-8 四个在本轮修掉**；D-5 属阶段 4（与角标同批），
+D-4 / D-6 / D-7 按裁决留待阶段 4（D-7 单独提交）。
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **① 三条新命令**（规划 §15.6）：`program.cover` / `program.setCover` / `program.exeCandidates`，落在新文件 `commands/program/cover.rs`。 | `program.cover` 返回**封面原图**绝对路径 + 目录内图片候选；`program.setCover` 收**裸文件名**、只改索引；`program.exeCandidates` 只 `read_dir` 程序根一层。三条都先过 `program_root_of`（校验是程序行 + 源还在）。 | **为什么封面要与图标分开**：`program.icon` 返回的是**缓存 WebP 图标**（从 exe 或目录图生成），封面是**用户指定的原图**。档案面板此前把它们混用，于是三元表达式的两个分支返回同一个 `iconPath`——"设了封面也看不出区别"（D-3 的完整形态）。<br>**为什么 `setCover` 只改索引**：规划 §15.11 第 1 条——封面是"指定哪张图"，不是"生成一张图"。复制/改名磁盘文件会让"取消登记"留下孤儿。 | `cover.rs` **6 条单测**：封面候选只读根层且只认图片（子目录里的 `art.png` 不得进候选）、名字校验拒绝路径/上跳/盘符/非图片/子目录文件、当前主 exe 恒排第一、库里记着但磁盘上没有的 exe 仍显示、黑名单 exe 不进候选、`exe_label` 只去扩展名。<br>`cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml program` **35 → 41 passed**。 |
+| **② `setCover` 的三道校验**（缺一条都不能上线）。 | ① 必须是**裸文件名**（不含分隔符、不是绝对路径、不是 `..`）；② 必须真的在程序根**这一层**；③ 后缀必须是图片。传空串 = 清除（`Some(None)`）。 | 前端只传文件名、**不传路径**——这与 `program.launch` 同一条纪律。若后端不校验"裸文件名"，这条命令就变成"让用户机器上任意文件被当成封面打开"的通道；若不校验"就在这一层"，一个 `sub/../../secret.png` 就能逃出去。<br>**空串与清空分开**：`ProgramPatch` 是三态（缺省=不动 / `Some(None)`=清空 / `Some(Some)`=写入），用空串表达"清空"会写进一个空名字。 | 单测 `cover_name_validation_rejects_paths_and_non_images` 覆盖全部六种拒绝；门禁断言前端封装签名里**没有** `path` 参数。 |
+| **③ F1 真封面 + F6 设为封面**。 | `reload` 里 `programGet` / `programIcon` / `programCover` / `programExeCandidates` **并行**取；`coverSrc` 三级回落（原图 → 图标 → 文字封面）。封面右键 → 候选菜单 → `program.setCover`。 | 旧版那条三元表达式的两个分支同值，等于**封面这一档从来没生效过**。现在三级回落里第一档是真实可达的。 | 门禁断言 `programCover` 被调、`setCoverPath` 存在，且**反向**断言 `cover_file_name !== null && iconPath !== null` 这种写法不得再出现。<br>**变异实测**：把那行改回"两个分支都 `assetUrl(iconPath)`" ⇒ 该条转红（719/720）。 |
+| **④ F2 主 exe 可设（修 D-1）**。 | 启动块里加**常驻下拉**（值 = `exe_relative_path`，空值项「（未设置）」），候选来自 `program.exeCandidates`；选中即 `program.update`。清空走 `clear: ["exeRelativePath"]`。 | 旧版只能靠"未设时点启动 → 就地展开候选"，而那条路是**死代码**：`launch.rs` 的 `needs_setup(Vec::new())` 恒回空候选（D-1）。**为什么下拉必须有空值项**：下拉框必须能表达"当前没设"——否则用户看不出现在是未设置还是设了一个叫空的文件。 | 门禁断言 `programExeCandidates` 被调、`setMainExe` 存在、`noExeSet` 空值项在、清空走 `clear` 而不是空串。 |
+| **⑤ F3 备用启动项可增删（修 D-2）**。 | `ProgramUpdateArgs` 加 `alt_launches: Option<Vec<AltLaunchArg>>`，语义**整体替换**；每一项都过与主 exe **同一道** `validate_exe_relative`；按 `path` 去重；缺省 label 走新抽出的 `default_launch_label`。 | **`alt_launches_json` 建了列、`ProgramPatch` 也有字段，但入参从没暴露过它**——于是 `Game_CN.exe` / `Game_JP.exe` 这类"同名不同用途"的启动项用户改不了（D-2）。<br>**为什么是整体替换而不是增量**：备用项是"这一组"而不是"一条"；增量会让"删掉中间一条"变成两条命令、且中间态可被观测到。<br>**为什么每一项都要校验**：备用项也是要被执行的东西，它不能成为绕过 `program.launch` 三道边界的那条缝。 | 门禁断言 `altLaunches` 有写入口、两个动作都在、写的是**整组**（`altLaunches: [...`）、且备用项与主 exe 不重复。<br>**变异实测**：把 `altLaunches` 改成 `undefined` ⇒ 该条转红（719/720）。<br>`default_launch_label` 的抽取顺带消掉了"主 exe 显示 `Game`、备用项显示 `Game.exe`"这种不对称。 |
+| **⑥ F4 简介可折叠**：展开/收起 + 编辑**两个独立按钮**。 | `descExpanded` 状态 + `.pf-desc.expanded` 取消 `-webkit-line-clamp`；编辑走单独的铅笔按钮。只有简介超过 60 字才给「展开」。 | 旧版把"双击改"挂在 `.pf-desc` 上、而 `.pf-desc` 又带 4 行截断——**两个手势在同一块文本上打架**：想双击编辑的人可能先触发折叠，想展开的人双击就进了编辑态。 | 门禁断言两个按钮的文案键都在，且**反向**断言 `.pf-desc` 上不得再挂 `onDoubleClick`。 |
+| **⑦ F5 标记块从 `BLUEPRINT_MARK_TREE` 派生**。 | 新导出 `programMarkChoices()`：取 `程序` 分支自己 + 它的 `children`。删掉写死的 `MARK_CHOICES = ["program","game","tool"]`。 | 那三个 id 的**真值**在那棵树里。写死的清单与树是两个真值源——D262 加 `game`/`tool` 时那份清单**恰好也需要改**，若只改一处，标记菜单就少一项，而**没有任何门禁会发现**（两边都是合法 TS）。 | 门禁断言 `BLUEPRINT_MARK_TREE.find` 与 `programMarkChoices` 都在、**反向**断言写死三个串的数组字面量不得出现；另有一条按**行为**核对树的 `程序` 分支 children 恰好是 `game,tool`。<br>**变异实测**：把派生改回写死 ⇒ **两条转红**（718/720）。 |
+| **⑧ F7 取消登记入口**。 | 档案工具条加一个 `.pf-btn danger` 按钮 → `program.unregister` → **清掉 `app.selectedFile`** + `app.refresh()`。 | 此前这个入口只在程序预览的右键里——用户在档案里看完一个程序想解绑，得先回预览面板找到它。<br>**为什么必须清选中**：取消登记之后那一行已经不存在了，不清就会让档案面板停在一个空壳上（`program.get` 会 404）。 | 门禁断言 `programUnregister` / `pf-btn danger` / `setSelectedFile(null)` 三处都在。 |
+| **⑨ F8 样式 2 真的变样**。 | 阶段 1 已落取值域与 CSS；本轮确认面板仍按 `data-style` 分流、且 `.pf-panel[data-style="list"] .pf-hero` 那条选择器在。 | 样式 2 若只有取值域而没有消费点，就是 panel-standard 点名的"改了设置没反应"。 | 门禁断言两处同时存在（面板分流 + CSS 选择器）。 |
+| **⑩ D-8：范围提示不写死层数**。 | 三语的 `program.candidates.scopeHint.{dir,source}` 从「及其下三层」改成「及其子目录」。 | `CANDIDATE_MAX_DEPTH` 在 D265 已从 3 调到 **6**，而文案还写"三层"——**写死一个数字就要跟着那个常量走，而没有任何门禁比对它**（`check:doc-facts` 的三类事实表不含它）。改成不绑定数字的说法，这条漂移就永久消失。 | 门禁按**行为**断言三语的 scopeHint 都在说"子目录"这一层意思，且**反向**断言任何一语都不再出现具体层数。 |
+
+**顺带把上一轮我写的一条阶段边界断言改成正向契约**：D266 的 `program-link.mjs` 里有一条
+"阶段 1 未新增任何后端命令"——它在阶段 3 落地后**按设计转红**（那是它的用途：越界要看得见）。
+本轮把它改成"这三条命令**只有契约允许的来源**"（走 `invokeApi`、`setCover` 签名里没有 `path`），
+即从"还没做"翻成"做了且做对了"。
+
+**本轮验证汇总**：`pnpm check:panels` **706 → 720 全绿**；`pnpm typecheck` exit 0；`pnpm build` 成功；
+**全部 65 条 `check:*` 一次跑完零失败**；`check:fmt` 2/2（`cargo fmt` 后）；`check:clippy` 2/2 零 warning；
+`cargo test -p hp-core` **175 passed**；桥接层 program 测试 **35 → 41 passed**（新增 6 条）。
+变异实测四条（F1 封面回退 D-3 / F3 去掉 altLaunches / F5 改回写死 / 上一轮那三条阶段 2 变异）——
+全部转红后恢复全绿。
+
+**如实登记的边界**：
+- **未做真机走查**：封面右键菜单的位置与候选数量、主 exe 下拉在长文件名下的可读性、
+  备用项 chip 的宽度、列表式在窄面板下的观感，都需要人眼确认（规划 §15.14 末段）。
+- **D-5 / D-6 / D-7 未做**：`is_program` 的注释语义修正与角标同批（阶段 4）；
+  相册 `program_count` 与计数口径不一致（D-7）按裁决**单独提交**。
+- **蓝图 `open` 动作与默认图 v10 未做**：属阶段 5 / 6。
+- **`program.setCover` 不做图片转码**：它只指定"哪张图"，原图多大就多大。
+  若要限制封面体积（比如统一缩到 2:3），那是另一条命令、另一个决策。
+
 ### 第 148 轮 · D267：程序预览面板的**阶段 2 接线**——跟随源 / 全局刷新 / 运行态 / per-file 图标 / 信息密度 / 工具条 / 抽屉拆分 / 蓝图三处上报（2026-12-10）
 
 本轮执行 `docs/roadmap/program-panels-plan.md` §15.13 的**阶段 2**（"程序预览 P1–P7 + §15.4 上报 +

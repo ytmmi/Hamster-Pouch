@@ -420,8 +420,11 @@ pub(crate) fn program_get(
     api_from_hp(outcome)
 }
 
-/// 组装 [`ProgramDetail`]（`program.get` 与 `program.update` 共用同一份形状）。
-fn build_program_detail(db: &hp_repo::RepoDb, file_id: &str) -> HpResult<ProgramDetail> {
+/// 组装 [`ProgramDetail`]（`program.get` / `program.update` / `program.setCover` 共用同一份形状）。
+///
+/// `pub(crate)`：`cover.rs` 的 `program.setCover` 也要返回同一个形状（前端直接替换状态），
+/// 因此共用这一份而不是再拼一遍——两份拼法迟早漂移（"设封面之后统计没了"这类症状）。
+pub(crate) fn build_program_detail(db: &hp_repo::RepoDb, file_id: &str) -> HpResult<ProgramDetail> {
     let row = db
         .get_file(file_id)?
         .ok_or_else(|| hp_core::HpError::NotFound(format!("文件不存在: {file_id}")))?;
@@ -469,6 +472,20 @@ fn program_tag_names(db: &hp_repo::RepoDb, file_id: &str) -> HpResult<Vec<String
     Ok(names)
 }
 
+/// 启动项的**缺省显示标签**：取路径末段的文件名、去扩展名。
+///
+/// 抽成函数而不是内联两份（D268）：主 exe 与备用启动项各拼一次的话，
+/// 迟早会出现"主 exe 显示 `Game`、备用项显示 `Game.exe`"这种不对称。
+fn default_launch_label(path: &str) -> String {
+    path.rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path)
+        .rsplit_once('.')
+        .map(|(stem, _)| stem.to_string())
+        .unwrap_or_else(|| path.to_string())
+}
+
+/// 主 exe 与备用启动项 → 统一列表（主 exe 恒为第一项）。
 /// 主 exe 与备用启动项 → 统一列表（主 exe 恒为第一项）。
 fn program_launch_items(ext: Option<&ProgramRow>) -> Vec<ProgramLaunchItem> {
     let Some(ext) = ext else {
@@ -482,13 +499,7 @@ fn program_launch_items(ext: Option<&ProgramRow>) -> Vec<ProgramLaunchItem> {
         .filter(|s| !s.is_empty())
     {
         out.push(ProgramLaunchItem {
-            label: main
-                .rsplit(['/', '\\'])
-                .next()
-                .unwrap_or(main)
-                .rsplit_once('.')
-                .map(|(stem, _)| stem.to_string())
-                .unwrap_or_else(|| main.to_string()),
+            label: default_launch_label(main),
             path: main.to_string(),
         });
     }
@@ -570,9 +581,26 @@ pub(crate) struct ProgramUpdateArgs {
     pub(crate) description: Option<String>,
     pub(crate) display_name: Option<String>,
     pub(crate) cover_file_name: Option<String>,
+    /// **备用启动项**（D268 修 D-2）。
+    ///
+    /// `alt_launches_json` 这一列从迁移 `0017` 就建好了、`ProgramPatch` 也有字段，
+    /// 但 `ProgramUpdateArgs` **从没暴露过它**——于是 `Game_CN.exe` / `Game_JP.exe`
+    /// 这类"同名不同用途"的启动项永远只能靠 `register` 时的建议值，用户改不了。
+    ///
+    /// 口径：传数组即**整体替换**（不是增量）——备用项是"这一组"而不是"一条"，
+    /// 增量语义会让"删掉中间一条"变成两条命令。
+    pub(crate) alt_launches: Option<Vec<AltLaunchArg>>,
     /// 要**清空**的字段名，取值域：
-    /// `exeRelativePath` / `version` / `description` / `displayName` / `coverFileName`。
+    /// `exeRelativePath` / `version` / `description` / `displayName` / `coverFileName`
+    /// / `altLaunches`。
     pub(crate) clear: Option<Vec<String>>,
+}
+
+/// 一个备用启动项（`program.update` 的入参）。
+#[derive(serde::Deserialize)]
+pub(crate) struct AltLaunchArg {
+    pub(crate) path: String,
+    pub(crate) label: Option<String>,
 }
 
 /// `program.update`：改版本 / 简介 / 主 exe / 封面 / 显示名（**索引侧**，不碰磁盘）。
@@ -633,11 +661,50 @@ pub(crate) fn program_update(
             Some(None) => Some(None),
             None => None,
         };
+        // 备用启动项（D268 修 D-2）：**整体替换**；每一项都要过与主 exe 同一道校验。
+        // 主 exe 由 `exe_relative_path` 单独管，这里只放"其他那几个"。
+        let alt_launches_json = if clear.contains("altLaunches") {
+            Some(None)
+        } else if let Some(list) = patch.alt_launches.as_deref() {
+            let source = db
+                .get_source(row.source_id.as_str())?
+                .ok_or_else(|| hp_core::HpError::NotFound("媒体源不存在".into()))?;
+            let program_root = PathBuf::from(&source.local_path).join(&row.relative_path);
+            let mut items: Vec<hp_dto::ProgramLaunchItem> = Vec::new();
+            for item in list {
+                let path = item.path.trim();
+                if path.is_empty() {
+                    continue;
+                }
+                // 与主 exe 同一道校验（相对路径、不逃逸、是文件）——备用项也是要被执行的东西，
+                // 它不能成为绕过 `program.launch` 边界的那条缝。
+                validate_exe_relative(&program_root, path)?;
+                if items.iter().any(|it| it.path == path) {
+                    continue;
+                }
+                let label = item
+                    .label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| default_launch_label(path));
+                items.push(hp_dto::ProgramLaunchItem {
+                    path: path.to_string(),
+                    label,
+                });
+            }
+            Some(Some(serde_json::to_string(&items).map_err(|e| {
+                hp_core::HpError::InvalidArgument(format!("备用启动项序列化失败: {e}"))
+            })?))
+        } else {
+            None
+        };
         db.update_program(
             &file_id,
             &ProgramPatch {
                 exe_relative_path: exe,
-                alt_launches_json: None,
+                alt_launches_json,
                 version,
                 version_source,
                 display_name: text(patch.display_name.as_deref(), "displayName"),

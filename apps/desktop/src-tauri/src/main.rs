@@ -304,6 +304,11 @@ fn main() {
             commands::program::launch::program_launch,
             commands::program::launch::program_reveal,
             commands::program::scoped_scan::program_scoped_scan,
+            // D268 补的三条（规划 §15.6）：封面（真数据，修 D-3 的空转）/
+            // 设为封面（只改索引，不碰磁盘）/ 已登记程序根的主 exe 候选（修 D-1）。
+            commands::program::cover::program_cover,
+            commands::program::cover::program_set_cover,
+            commands::program::cover::program_exe_candidates,
             commands::fsops::fsops_copy,
             commands::fsops::fsops_move,
             commands::plugin::plugin_list,

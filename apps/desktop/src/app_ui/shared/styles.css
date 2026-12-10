@@ -5977,6 +5977,46 @@ button.danger {
   resize: vertical;
 }
 
+/* F4：简介的「展开 / 收起 / 编辑」与简介本体**分开**（D268）。
+   旧版把"双击改"与"单击折"挂在同一个元素上——两个手势在同一块文本上互相打架。 */
+.pf-desc-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pf-desc-actions {
+  display: flex;
+  gap: 10px;
+}
+
+/* 行内文字按钮（「展开」「编辑」「加备用启动项」）：不是主操作，做成链接样式。 */
+.pf-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pf-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.pf-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 展开态取消 4 行截断（折叠态由 `.pf-desc` 的 `-webkit-line-clamp: 4` 管）。 */
+.pf-desc.expanded {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+
 .pf-edit {
   font-size: 13px;
   padding: 2px 6px;
@@ -6021,6 +6061,77 @@ button.danger {
 .pf-launch-hint {
   font-size: 11px;
   color: var(--fg-dim);
+}
+
+/* F2：常驻的「启动文件」下拉（D268）。未设主 exe 时下拉的值为空串 + 一条「（未设置）」项
+   ——"这一项可以没有"必须在控件本身体现出来，否则用户看不出当前是未设置。 */
+.pf-launch-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pf-launch-label {
+  font-size: 11px;
+  color: var(--fg-dim);
+  flex: 0 0 auto;
+}
+
+.pf-select {
+  height: 24px;
+  max-width: 100%;
+  padding: 0 8px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg-control);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+/* F3：备用启动项的 chip（点名字启动、点 × 移除）。 */
+.pf-alt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-control);
+  overflow: hidden;
+}
+
+.pf-alt-run {
+  padding: 1px 8px;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pf-alt-run:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.pf-alt-x {
+  padding: 1px 6px;
+  border: none;
+  border-left: 1px solid var(--line);
+  background: none;
+  color: var(--fg-dim);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pf-alt-x:hover:not(:disabled) {
+  color: var(--danger, #e05252);
+}
+
+/* 危险动作的按钮（F7「取消登记」）：会删索引行，用户需要一眼看出它不一样。 */
+.pf-btn.danger {
+  border-color: color-mix(in srgb, var(--danger, #e05252) 45%, var(--line));
+  color: var(--danger, #e05252);
 }
 
 /* tag / 标记两块：并列排布，但**各自独立**（裁决 2）。 */
