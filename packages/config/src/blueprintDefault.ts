@@ -19,10 +19,10 @@ import {
 // ============================== 内置默认蓝图 ==============================
 
 /**
- * 内置默认蓝图 v8：**与随包分发的「演示布局」同一份编辑**（RFC 0007 决策 5 / D32 / D47 / D51 / D155）。
+ * 内置默认蓝图 v10：**与随包的「出厂布局」同一份编辑**（RFC 0007 决策 5 / D32 / D47 / D51 / D155 / D271）。
  *
  * 这份图取自演示布局所绑定的那份蓝图（2026-11-10 保存「媒体-测试」布局时，
- * `layout.syncBlueprint` 在同一次保存里既写布局、也写蓝图）：**2 层 / 60 节点 / 53 边**。
+ * `layout.syncBlueprint` 在同一次保存里既写布局、也写蓝图）：**2 层 / 58 节点 / 54 边**。
  * 布局与蓝图必须同源——只更新一半，全新安装就会看到「界面 2」有标签页、蓝图里却没有该层画布。
  * `tools/package-build.mjs` 打包时逐层比对，缺层即失败退出。
  *
@@ -38,6 +38,11 @@ import {
  * 版本：v7 → v8 补齐了随包演示布局的第二层（`l_2`）及随之新增的面板/类目/浮层节点；
  * 旧库里的内置默认由引擎按 `default_version` 静默升级，用户改过的图（`forUserSave` 已去掉该标记）
  * 不会被覆盖。
+ *
+ * **v9 → v10（D271）**：`l_main` 多出「程序预览」「程序档案」两个面板，以及**一条链**
+ * `c_pp ⊃ k_program ⊃ o_program_dbl → e_program_dbl → a_open_profile`——它复现的是
+ * **现状已经硬编码**的那一条联动（双击程序 → 打开程序档案）。
+ * 按游戏 / 工具分流的落点**刻意不预置**（D32：默认图只复现现状，不预置用户没要的行为）。
  */
 export const DEFAULT_BLUEPRINT: BlueprintGraph = {
   schema_version: BLUEPRINT_SCHEMA_VERSION,
@@ -99,6 +104,28 @@ export const DEFAULT_BLUEPRINT: BlueprintGraph = {
     { key: "o_1_media", type: "mark", layer: "l_main", mark: "document", position: { x: 1537, y: 210 }, object: "o_1" },
     { key: "o_1_event", type: "event", layer: "l_main", trigger: "click", position: { x: 1837, y: 210 }, target: "o_1_media" },
     { key: "o_1_event_show", type: "action", layer: "l_main", op: "show", position: { x: 2137, y: 210 }, target: "c_1_5" },
+    // 程序预览 / 程序档案（D271，v9 → v10）：**只画现状已硬编码的那一条联动**
+    // 「双击程序 → 打开程序档案」。按游戏 / 工具分流的落点**不预置**（D32）——
+    // 默认图复现的是"现状行为"，用户没要的分支不该以节点的形式先替他决定。
+    //
+    // **为什么链上必须有 `m_program` 这个标记节点**（规划 §15.10.3 的既定画法）：
+    // 程序预览的类目域只有 `unlimited` / `empty`（D262 裁决 7 不扩类目类型），因此
+    // 类目本身**分不出"这是程序条目"**——`unlimited` 匹配一切媒体类型，而引擎的类目
+    // 匹配**不看上报来自哪个面板**。实测过不带标记的写法：双击图像会得到
+    // `[show imageviewer; open programprofile]`、双击音频会多出 `open programprofile`
+    // ——用户双击一张图却弹出了程序档案。
+    // 标记把命中集收敛回程序：程序行登记时**恒带 `program` 标记**（`program.register`），
+    // 图像/音频条目的 `marks` 里没有它。这正是 §15.10.3 写下的那句
+    // "程序在蓝图里只能用 `类目(unlimited) → 标记` 表达"。
+    { key: "c_pp", type: "control", layer: "l_main", panel_id: "programpreview", title_key: "panel.programpreview", position: { x: 637, y: 1230 } },
+    { key: "c_pf", type: "control", layer: "l_main", panel_id: "programprofile", title_key: "panel.programprofile", position: { x: 2437, y: 1230 } },
+    { key: "k_program", type: "class", layer: "l_main", control: "c_pp", media_type: "unlimited", position: { x: 1237, y: 1230 } },
+    { key: "o_program_dbl", type: "object", layer: "l_main", class: "k_program", scope: "double_clicked", position: { x: 1537, y: 1230 } },
+    { key: "m_program", type: "mark", layer: "l_main", mark: "program", object: "o_program_dbl", position: { x: 1837, y: 1230 } },
+    { key: "e_program_dbl", type: "event", layer: "l_main", trigger: "double_click", target: "o_program_dbl", position: { x: 2137, y: 1230 } },
+    // `payload.panel` 是 `open` 的**全部语义所在**（D269）：缺了它执行器没有面板可开；
+    // 而"开哪个面板"由载荷指名、不由 target 的 panel_id 推——那正是 open 与 show 的分工。
+    { key: "a_open_profile", type: "action", layer: "l_main", op: "open", target: "c_pf", payload: { panel: "programprofile" }, position: { x: 2437, y: 1060 } },
     // 层 l_2（界面 2）：3 节点
     { key: "ui_2", type: "interface", layer: "l_2", position: { x: 153.33969130004868, y: 1450 } },
     { key: "c_1_2", type: "control", layer: "l_2", panel_id: "sources", position: { x: 753.3396913000487, y: 1450 } },
@@ -154,6 +181,18 @@ export const DEFAULT_BLUEPRINT: BlueprintGraph = {
     { from: "o_1", to: "o_1_media", kind: "contains", order: 53 },
     { from: "o_1_media", to: "o_1_event", kind: "on", order: 54 },
     { from: "o_1_event", to: "o_1_event_show", kind: "fires", order: 55 },
+    // v10（D271）：程序预览挂在 `g_media` 里与 `c_media` 并列；"双击程序 → 打开程序档案"
+    // 走 `contains`（面板 → 类目 → 对象 → 标记）+ `on`（对象 → 事件）+ `fires`（事件 → 动作）。
+    { from: "g_media", to: "c_pp", kind: "contains", order: 56 },
+    { from: "c_pp", to: "k_program", kind: "contains", order: 57 },
+    { from: "k_program", to: "o_program_dbl", kind: "contains", order: 58 },
+    // 标记挂在**对象之下**（v3 / D137），且它是这条链的**命中收敛点**（见上文注释）。
+    { from: "o_program_dbl", to: "m_program", kind: "contains", order: 59 },
+    { from: "m_program", to: "e_program_dbl", kind: "on", order: 60 },
+    { from: "e_program_dbl", to: "a_open_profile", kind: "fires", order: 61 },
+    // `c_pf` 只作为 `a_open_profile` 的 target 存在（`open` 的 target 允许 `control`，D269），
+    // 因此**没有**入边：它不挂在任何布局块 / 标签组下——`open` 会在面板不存在时按需创建，
+    // 这正是"默认图上不必先有一个控件实例"的语义（否则 `show` 就够了）。
   ],
 };
 

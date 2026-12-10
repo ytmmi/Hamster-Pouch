@@ -127,6 +127,13 @@ const has = (doc, key) => doc.nodes.some((n) => n.key === key);
     collapsePanels: () => ops.push("collapse"),
     expandPanels: () => ops.push("expand"),
     playFile: () => ops.push("play"),
+    // D269 新增的两条（`open` 动作）。**本桩必须补**：蓝图接口新增方法后，
+    // 不补的桩会在执行 `open` 动作时抛 `executor.openPanel is not a function`——
+    // 那会让断言以"TypeError"的形式红，而不是以"删了动作却还有动作"的形式红，
+    // 后者才是本门禁要观测的东西。默认图 v10 起就带一条 `open`（D271），
+    // 因此这一条从"可选"变成了"必然踩到"。
+    openPanel: (panelId) => ops.push(`open ${panelId}`),
+    openProgram: (fileId) => ops.push(`launch ${fileId}`),
   });
   engine.dispatch({ trigger: "double_click", target: { mediaType: "image", fileId: "f1" } });
   check("删 a_show_viewer 后：双击图像不再有任何动作", ops.length === 0, ops.join("; ") || "（无动作）");

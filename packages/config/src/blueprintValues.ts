@@ -25,8 +25,12 @@ export const BLUEPRINT_SCHEMA_VERSION = 3;
  * - **8**（D155，2026-11-10）：2 层 / 51 节点 / 48 边。
  * - **9**（D166，2026-11-13）：`l_main` 新增 `c_music`（独立音乐播放器面板），
  *   音频双击的落点从「元数据」改为「音乐播放器」——52 节点 / 49 边。
+ * - **10**（D271，2026-12-10）：`l_main` 新增 `c_pp`（程序预览）+ `c_pf`（程序档案）
+ *   与一条链 `c_pp ⊃ k_program ⊃ o_program_dbl → e_program_dbl → a_open_profile`——
+ *   58 节点 / 54 边。**只画现状已硬编码的那一条联动**（双击程序 → 打开程序档案），
+ *   按游戏 / 工具分流的落点**不预置**（D32：默认图只复现现状，不预置用户没要的行为）。
  */
-export const DEFAULT_BLUEPRINT_VERSION = 9;
+export const DEFAULT_BLUEPRINT_VERSION = 10;
 
 /**
  * **宿主内置**节点类型取值域（RFC 0007 决策 1 / D46/D47/D50）——封闭清单，**12 种**。

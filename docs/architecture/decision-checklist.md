@@ -1508,6 +1508,42 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+### 第 152 轮 · D271：默认蓝图 v9 → v10——程序预览 / 程序档案与「双击程序 → 打开档案」那一条链（阶段 6，2026-12-10）
+
+本轮执行 `docs/roadmap/program-panels-plan.md` §15.13 的**阶段 6**（"默认蓝图 v10，**独立提交**"）
+与 §15.10.4。**只画一条链**：`双击程序 → 打开程序档案`。按游戏 / 工具分流的落点**不预置**
+（D32：默认图只复现现状硬编码联动）。
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **① 默认图升 v10**（`packages/config/src/blueprintValues.ts` 的 `DEFAULT_BLUEPRINT_VERSION` 9 → 10）。 | `blueprintDefault.ts` 新增 `c_pp` / `c_pf` 两个 `control`，以及 `c_pp ⊃ k_program ⊃ o_program_dbl ⊃ m_program → e_program_dbl → a_open_profile` 一条链。**59 节点 / 55 边**。 | 版本号是"旧库按 `default_version` 静默升级"的唯一判据（`isObsoleteDefaultBlueprint`）；**用户改过的图（`forUserSave` 已去掉该标记）不受影响**，因此这次升版对既有用户是安全的。 | `cargo test -p hp-repo --test m6_blueprint` **13 passed**（原 12 + 新增 1 条链用例）。 |
+| **② 出厂布局同批改**（`packages/config/src/layoutDefault.ts`）。 | `l_main` 的中心叶片加 `programpreview`、右栏第一叶片加 `programprofile`，并在该层 `panels` 登记两条；**`""` 层无关快照同步**。注释里的面板数 13 → **16**（实测这个数字本来就是错的：原注释写 13，实际 14）。 | **这是硬约束不是选择**：`tools/check-blueprint-pair.mjs` 逐层比对"布局的面板集合 == 蓝图里 `control` 节点的 `panel_id` 集合"。加了 `control` 却不同步布局 ⇒ pair 红；反之亦然（D155/D158 的整个来由）。 | **变异实测**：只改蓝图不改布局 ⇒ `check:blueprint-pair` **红**（"层 l_main：蓝图有面板 programpreview，布局未挂载"）；恢复后 green。 |
+| **③ 链上必须有 `m_program` 标记节点**（**实测修正了规划原文的画法**）。 | 规划 §15.10.4 的草图是 `o_program_dbl → e_program_dbl` 直接连。实测发现那样会**跨面板误命中**，因此中间插一个 `mark: "program"` 节点挂在对象之下，事件从标记出发。 | **这是本轮唯一一处与规划原文不同的落地**，且是实测逼出来的：程序预览的类目域只有 `unlimited` / `empty`（D262 裁决 7 不扩类目类型），而引擎的**类目匹配不看上报来自哪个面板**——`unlimited` 对一切媒体类型都命中。不带标记的版本实测输出：<br>`double_click program → [open programprofile]`<br>`double_click image → [show imageviewer; open programprofile]`<br>`double_click audio → [show player; play a1; open programprofile]`<br>即**双击一张图片也会弹出程序档案**。加上标记后前两行不变、后两行回到 `[show imageviewer]` / `[show player; play a1]`。<br>**为什么标记能收敛**：程序行登记时**恒带 `program` 标记**（`program.register` 的 `add_file_mark(PROGRAM_MARK)`），而图像 / 音频条目的 `marks` 里没有它。这正是规划 §15.10.3 写下的那句"程序在蓝图里只能用 `类目(unlimited) → 标记` 表达"——草图漏了它。<br>**为什么不改引擎**（那样更"根本"）：让类目也按 `control` 声明的面板做选择加入式过滤，等于给所有既有用户的类目链加一道新闸——那是**行为变更**，会让"媒体预览里的图双击到查看器"这类既有规则在某些图上失效。默认图的正确写法是标记，不是改匹配语义。 | 探针脚本三次 dispatch（program / image / audio）逐条比对；`m6_blueprint` 新增用例里断言 `m_program` 的 `node_type` / `mark` / `object` 三个字段与两条边。**变异实测**：删掉 `m_program` 节点与它的两条边（把 `on` 边接回对象）⇒ 该用例红（"默认蓝图缺少节点 m_program"）+ 节点计数红。 |
+| **④ 不预置游戏 / 工具分流**（D32）。 | 默认图里 `c_pp` 下**只有一个**类目、`e_program_dbl` 出发**只有一条**动作。 | 用户要的分流落点是他自己的判断；预置意味着"默认就替他决定了一半分支"，而现状硬编码的联动本来就不分流。 | 新增用例断言 `c_pp` 的 `contains` 出边恰为 `["k_program"]`、`e_program_dbl` 的 `fires` 出边恰为 `["a_open_profile"]`。**变异实测**：加一个 `k_program_game` 类目节点 + 它的 `contains` 边 ⇒ 该断言红（"程序预览下只应有一个类目"）。 |
+| **⑤ 门禁桩补两条方法**（`tools/blueprint-delete-check.mjs` 的执行器桩加 `openPanel` / `openProgram`）。 | — | 蓝图执行器接口自 D269 起有两个 `open` 相关方法；**默认图 v10 起就带一条 `open` 动作**，因此那个桩从"可选补齐"变成"必然踩到"——不补时抛 `TypeError: executor.openPanel is not a function`，断言以 TypeError 的形式红，而不是以"删了动作却还有动作"的形式红（后者才是该门禁要观测的东西）。 | `check:blueprint-delete` **14/14**。 |
+
+**本机「演示布局」预设的同步**（维护机一次性操作，`apps/desktop/src-tauri/target/` 是 gitignored 的构建数据）：
+`check:blueprint-pair` 的第二段比对 `layout_presets` 里 `layout.default` 指向的那份预设。本次给它补了
+两个面板与它们的 `title`——**`title` 必须写**：`layoutDefault.ts` 的注释说"文案随语言变化，播种时由
+`panelTitle(id, t)` 现填"，那说的是**播种**路径；库里已有的预设不会重走播种，而 `check:layouts`
+断言每个 `panels` 条目自带 `title`。这条由门禁实际抓到（第一次同步漏了 `title`，`check:layouts` 立即红）。
+
+**本轮验证汇总**：`check:panels` **720/720**（本阶段不动面板事实表，数字不变）；`check:blueprint-pair`
+（两段）green；`check:blueprint-fixture` green；`check:blueprint-delete` **14/14**；`check:layouts`
+**13/13**；`cargo test -p hp-repo --test m6_blueprint` **13 passed**；**全部 65 条 `check:*` 零失败**；
+`cargo fmt` 后重跑 m6 仍 13 passed。
+
+**如实登记的边界**：
+- **规划原文的草图与实现有一处不同**（`m_program` 标记那一环）。这不是"顺手加的东西"，而是实测证明
+  不加会跨面板误命中；理由与实测数据都写在上表 ③。规划文件 §15.10.4 的草图**未回写**（它是私人本地
+  文档，本轮按"只改代码与 spec"的口径处理），本决策记录是唯一写清差异的地方。
+- **类目匹配不看面板这件事本身没改**：它是既有语义（`unlimited` 的定义就是"匹配一切媒体类型"），
+  改它属于行为变更、影响所有既有蓝图，不在阶段 6 的范围。
+- **未做真机走查**：默认图的"双击程序 → 程序档案弹出"在真机上的观感（面板是否已存在、是否复用同一实例）
+  由阶段 4 与后续真机验证覆盖；本轮只保证图结构与引擎求值正确。
+- **本机预设的同步不进提交**：它在 `target/` 下、被 `.gitignore:50` 排除；CI 走的是 `layoutDefault.ts`
+  那一份（`check:blueprint-pair` 的第一段），因此 CI 与全新安装不受本机预设状态影响。
+
 ### 第 151 轮 · D270：相册计数与列表**同口径**——`count_visible_album_members` 吃同一组属性布尔（D-7，2026-12-10）
 
 本轮执行 `docs/roadmap/program-panels-plan.md` §15.12 **裁决 4**（"D-7 本轮一起修，单独提交"）
@@ -1972,7 +2008,6 @@ D262 只解决了"**已登记**的程序根不递归索引"（`program_shallow`�
 | 决定 | 做法 | 为什么 | 验证 |
 | --- | --- | --- | --- |
 | **口径变更（用户 2026-11-24 指令）**：媒体预览面板顶端的「预览图 / 文件名」**切换取消**，文件名并入「视图」下拉——即视图增加一项「文件名」（列表）。同日追加：媒体预览的**其他选择窗**（视图 / 排序下拉）也改为**左边缘与其所属按钮左边缘平齐**。 | ① `mediaPreviewView.ts`：`MEDIA_VIEW_MODES` 由 `[``tile``,``adaptive``,``masonry``]` 扩为四项（追加 `name`）；新增类型 `MediaPreviewMode`（`thumb` / `name`）与**纯函数** `mediaPreviewMode(view)`（`name` → `name`，其余 → `thumb`）。<br>② `mediaPreviewVirtual.ts` 的 `thumbPixelSize` 补 `case "name"`（按方块返回；列表不画缩略图，返回 0 会被下游当异常值）。<br>③ `mediaPreviewToolbar.tsx`：删掉 `.mp-toggle` 那对按钮与 `MediaPreviewMode` 的本地定义（改为从 `mediaPreviewView` 引入），props 由 `viewMode` / `onViewModeChange` 换成只读的 `previewMode`；尺寸滑条改按 `previewMode !== "thumb"` 置灰并给出原因（`media.sizeOnlyInThumb`），「视图」下拉**不再置灰**。<br>④ `MediaPreviewPanel.tsx`：删 `useState` 的 `viewMode`，改为 `const viewMode = mediaPreviewMode(view);`；容器渲染、滚动恢复、三套虚拟化与 `useSelection` 全部沿用同一个派生值（无逻辑改动）。<br>⑤ `packages/config/src/panels.ts`：`media.settings.view` 的候选追加 `{ value: "name", title_key: "media.settings.view.name" }`，并 `pnpm gen:setting-facts` 重生成 `panel_settings_generated.rs`。<br>⑥ 三语 i18n：加 `media.settings.view.name`、`media.sizeOnlyInThumb`，删 `media.viewThumb` / `media.viewName` / `media.viewOnlyInThumb`（已无引用）。<br>⑦ `styles.css` 删 `.mp-toggle` 三条规则。<br>⑧ `mediaPreviewDropdown.tsx`：锚点由 `rect.right` 改为 `rect.left`——**视图 / 排序两个下拉与后缀筛选弹层**因此全部左边缘对齐各自按钮。 | **为什么不保留两套控件**：模式开关与视图下拉都在决定"怎么排"，是**同一件事的两个入口**——用户得先切模式再切视图，且存在"列表模式 + 瀑布流视图"这种无意义的组合（列表根本不消费视图的列分配）。合并后只剩一个下拉，四种排布并列，**状态空间里不再有矛盾组合**（这也顺带删掉一个 `useState` 与两条"模式与视图不一致"的防御）。<br>**为什么用纯函数派生而不是散落 `view === "name"`**：容器渲染（三处）、滚动恢复（两处）、三套虚拟化、缩略图请求都需要知道"这是不是列表"。写成一个可被门禁直接 import 的函数，`name` 新增时只要它对了，四处消费点就自动对；散落判定则要改四处、漏一处就是"某个容器永远不渲染"。<br>**为什么尺寸滑条改为置灰**：列表没有缩略图，图片宽度对它毫无作用。此前它跟着"模式"置灰，现在跟着**派生的容器形态**置灰——判据还是同一个事实（有没有缩略图），只是不再需要"模式"这个中间变量。<br>**为什么「视图」下拉不再置灰**：列表现在是它的第四项，在列表下置灰等于"把用户刚选中的那一项禁掉"，无处可点。<br>**为什么所有弹层都锚左边缘**：右键对齐是照抄"贴着面板右边界"的旧假设，而工具条按钮并不都靠右；右对齐让弹层主要向**左**伸展，观感像"从右边滑出来的下拉"，与"点这里就在这下面展开"的空间预期相反。左对齐后弹层从按钮下方展开；右越界时 `ContextMenu` 仍会翻到左侧兜底，窄窗口不会出界。 | `pnpm check:panels` **513 → 512 项中改判 2 项**（"工具条顺序"改为"筛选 → 计数 → 尺寸 → 视图/排序"；"「视图」仅在预览图模式有效"改为"模式开关已删除、列表并入视图、尺寸按派生形态置灰"），最终仍 **513/513**。新断言含：`mediaView.mediaPreviewMode` 四个取值的行为、`const viewMode = mediaPreviewMode(view);` 的接线、工具条源码里**不得**再出现 `mp-toggle` / `onViewModeChange`、面板里**不得**再出现 `setViewMode`、`MEDIA_VIEW_MODES` 逐项等于四视图、以及**两个组件都锚 `rect.left`** 且都不得出现 `rect.right`。<br>**变异实测**（四处，均被点名后恢复全绿）：把 `.mp-toggle` 加回工具条（511/513，两条同时红）、把 `mediaPreviewDropdown` 的锚点改回 `rect.right`（512/513）、后缀筛选锚点改回 `rect.right`（此前已实测）。<br>其余门禁：`tsc --noEmit` exit 0、`check:setting-facts`（38 项一致）、`check:panel-facts`（17 面板一致）、`check:encoding` OK（972 文件）、`check:line-count` / `check:doc-status` / `check:status` exit 0、`check:settings` 56/56。<br>**未做**：真机走查（列表视图在第四项下的观感、尺寸滑条置灰的实际样子）。 |
-
 
 
 

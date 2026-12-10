@@ -1,7 +1,7 @@
 /**
  * 出厂默认布局（D158）：随包「演示仓库」首次播种用的布局形状。
  *
- * 与 `blueprintDefault.ts` 的 `DEFAULT_BLUEPRINT` **逐层配对**——`l_main`（主界面）挂 13 个面板，
+ * 与 `blueprintDefault.ts` 的 `DEFAULT_BLUEPRINT` **逐层配对**——`l_main`（主界面）挂 16 个面板，
  * `l_2`（界面 2）只挂 `sources`。两者必须一起改：只改一侧，全新安装就会出现「界面有面板、
  * 画布无节点」（或反之），这正是 v7 时代默认蓝图停在单层留下的缺陷（D155/D158）。
  *
@@ -72,6 +72,7 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
                 "media",
                 "player",
                 "music",
+                "programpreview",
                 "imageviewer",
                 "bookpreview",
                 "bookreader"
@@ -88,7 +89,8 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
                 "type": "leaf",
                 "data": {
                   "views": [
-                    "color"
+                    "color",
+                    "programprofile"
                   ],
                   "activeView": "color",
                   "id": "6"
@@ -172,6 +174,18 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
         "minimumHeight": 22,
         "minimumWidth": 6
       },
+      "programpreview": {
+        "id": "programpreview",
+        "contentComponent": "programpreview",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "programprofile": {
+        "id": "programprofile",
+        "contentComponent": "programprofile",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
       "imageviewer": {
         "id": "imageviewer",
         "contentComponent": "imageviewer",
@@ -187,6 +201,18 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
       "bookreader": {
         "id": "bookreader",
         "contentComponent": "bookreader",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "programpreview": {
+        "id": "programpreview",
+        "contentComponent": "programpreview",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "programprofile": {
+        "id": "programprofile",
+        "contentComponent": "programprofile",
         "minimumHeight": 22,
         "minimumWidth": 6
       },
@@ -286,33 +312,35 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
           {
             "type": "leaf",
             "data": {
-              "views": [
-                "media",
-                "player",
-                "music",
-                "imageviewer",
-                "bookpreview",
-                "bookreader"
-              ],
-              "activeView": "media",
-              "id": "4"
-            },
-            "size": 825
-          },
-          {
-            "type": "branch",
-            "data": [
-              {
-                "type": "leaf",
-                "data": {
-                  "views": [
-                    "color"
-                  ],
-                  "activeView": "color",
-                  "id": "6"
-                },
-                "size": 93
+                "views": [
+                  "media",
+                  "player",
+                  "music",
+                  "programpreview",
+                  "imageviewer",
+                  "bookpreview",
+                  "bookreader"
+                ],
+                "activeView": "media",
+                "id": "4"
               },
+              "size": 825
+            },
+            {
+              "type": "branch",
+              "data": [
+                {
+                  "type": "leaf",
+                  "data": {
+                    "views": [
+                      "color",
+                      "programprofile"
+                    ],
+                    "activeView": "color",
+                    "id": "6"
+                  },
+                  "size": 93
+                },
               {
                 "type": "leaf",
                 "data": {

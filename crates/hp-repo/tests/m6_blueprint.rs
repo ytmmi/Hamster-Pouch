@@ -434,13 +434,13 @@ fn default_blueprint_fixture_validates() {
     let graph = BlueprintGraph::from_json(json).expect("解析默认蓝图失败");
     let errors = graph.validate();
     assert!(errors.is_empty(), "默认蓝图校验失败: {errors:?}");
-    // 数量随随包「演示布局」走：布局增删面板时这里与夹具一并更新（D155）。
-    assert_eq!(graph.nodes.len(), 52, "默认蓝图应有 52 个节点");
-    assert_eq!(graph.edges.len(), 49, "默认蓝图应有 49 条边");
+    // 数量随随包「出厂布局」走：布局增删面板时这里与夹具一并更新（D155）。
+    assert_eq!(graph.nodes.len(), 59, "默认蓝图应有 59 个节点");
+    assert_eq!(graph.edges.len(), 55, "默认蓝图应有 55 条边");
     assert_eq!(
         graph.default_version,
-        Some(9),
-        "新增独立音乐播放器面板后内置默认升版（D51 / D155 / D166）"
+        Some(10),
+        "加入程序预览 / 程序档案与「双击程序 → 打开档案」那一条链后升版（D271）"
     );
     assert_eq!(graph.schema_version, BLUEPRINT_SCHEMA_VERSION);
 
@@ -603,13 +603,15 @@ fn default_blueprint_fixture_validates() {
             "metadata",
             "music",
             "player",
+            "programpreview",
+            "programprofile",
             "repo",
             "sources",
             "tags",
             "tasks",
             "viewer",
         ],
-        "内置默认蓝图的面板集合必须与演示布局一致（含「界面 2」的 sources）"
+        "内置默认蓝图的面板集合必须与出厂布局一致（含「界面 2」的 sources）"
     );
 }
 
@@ -686,6 +688,152 @@ fn default_blueprint_nodes_do_not_overlap() {
             );
         }
     }
+}
+
+/// **v10 的那一条链必须完整**（D271）。
+///
+/// 默认蓝图 v9 → v10 的唯一实质内容就是这条链：
+///
+/// ```text
+/// c_pp (programpreview, control) ⊃ k_program (class, unlimited) ⊃ o_program_dbl (object, double_clicked)
+///   ⊃ m_program (mark, program) → e_program_dbl (event, double_click)
+///   → a_open_profile (action, open { panel: "programprofile" })
+/// ```
+///
+/// 它复现的是**现状已经硬编码**的那一条联动（双击程序 → 打开程序档案）。
+/// 逐环断言而不是只数节点，是因为"少了中间一环"仍然能让校验通过——`o_program_dbl`
+/// 没有 `on` 边就是一条永远求值不到的链，界面上表现为"蓝图里画了、双击却没反应"。
+///
+/// ## `m_program` 这一环**不是可选装饰**（实测结论，规划 §15.10.3 的既定画法）
+///
+/// 程序预览的类目域只有 `unlimited` / `empty`（D262 裁决 7 不扩类目类型），而引擎的
+/// 类目匹配**不看上报来自哪个面板**——`unlimited` 对一切媒体类型都命中。不带标记的
+/// 版本实测为：`double_click image → [show imageviewer; open programprofile]`、
+/// `double_click audio → [show player; play a1; open programprofile]`，
+/// 即"双击一张图片也会弹出程序档案"。
+///
+/// 标记把命中集收敛回程序，原因是**程序行登记时恒带 `program` 标记**
+/// （`program.register` 的 `add_file_mark(PROGRAM_MARK)`），而图像 / 音频条目的
+/// `marks` 里没有它。删掉这一环，本用例与下面的"程序条目不再泄漏到图像"两条都会红。
+///
+/// **按游戏 / 工具分流的落点不预置**（D32）：这条用例同时断言默认图里**没有**第二套
+/// 程序类目 / 第二个程序动作——预置分支等于替用户先决定了他没要的行为。
+#[test]
+fn default_blueprint_carries_the_program_open_chain() {
+    let json = include_str!("default_blueprint.json");
+    let graph = BlueprintGraph::from_json(json).expect("解析默认蓝图失败");
+    assert!(graph.validate().is_empty(), "{:?}", graph.validate());
+
+    let node = |key: &str| {
+        graph
+            .nodes
+            .iter()
+            .find(|n| n.key == key)
+            .unwrap_or_else(|| panic!("默认蓝图缺少节点 {key}"))
+    };
+    let has_edge = |from: &str, to: &str, kind: hp_core::EdgeKind| {
+        graph
+            .edges
+            .iter()
+            .any(|e| e.from == from && e.to == to && e.edge_kind == kind)
+    };
+
+    // ① 面板与类目。
+    assert_eq!(node("c_pp").panel_id.as_deref(), Some("programpreview"));
+    assert_eq!(node("c_pf").panel_id.as_deref(), Some("programprofile"));
+    assert_eq!(node("k_program").node_type, NodeType::Class);
+    assert_eq!(node("k_program").control.as_deref(), Some("c_pp"));
+    assert_eq!(
+        node("k_program").media_type.as_deref(),
+        Some("unlimited"),
+        "程序预览的类目域只有 unlimited / empty（D262 裁决 7 不扩类目类型）"
+    );
+    // 程序预览挂在 g_media 里，与 c_media 并列（用户口径：中栏标签组）。
+    assert!(has_edge("g_media", "c_pp", hp_core::EdgeKind::Contains));
+    assert!(has_edge("c_pp", "k_program", hp_core::EdgeKind::Contains));
+
+    // ② 对象 → 事件 → 动作，三环缺一不可。
+    assert_eq!(node("o_program_dbl").node_type, NodeType::Object);
+    assert_eq!(node("o_program_dbl").class.as_deref(), Some("k_program"));
+    assert_eq!(
+        node("o_program_dbl").scope.as_deref(),
+        Some("double_clicked"),
+        "双击才是现状的落点；单击是选中，不打开档案"
+    );
+    assert!(has_edge(
+        "k_program",
+        "o_program_dbl",
+        hp_core::EdgeKind::Contains
+    ));
+    // 标记挂在**对象之下**（v3 / D137），且它是这条链的**命中收敛点**：
+    // 少了它，`unlimited` 类目会让"双击图像"也弹出程序档案（见上方文档）。
+    assert_eq!(node("m_program").node_type, NodeType::Mark);
+    assert_eq!(node("m_program").mark.as_deref(), Some("program"));
+    assert_eq!(node("m_program").object.as_deref(), Some("o_program_dbl"));
+    assert!(has_edge(
+        "o_program_dbl",
+        "m_program",
+        hp_core::EdgeKind::Contains
+    ));
+    assert_eq!(node("e_program_dbl").node_type, NodeType::Event);
+    assert_eq!(
+        node("e_program_dbl").trigger.as_ref().map(|t| t.as_str()),
+        Some("double_click")
+    );
+    assert!(has_edge(
+        "m_program",
+        "e_program_dbl",
+        hp_core::EdgeKind::On
+    ));
+
+    let action = node("a_open_profile");
+    assert_eq!(action.node_type, NodeType::Action);
+    assert_eq!(
+        action.op,
+        Some(hp_core::ActionOp::Open),
+        "「打开程序档案」只能用 open 表达（show 只能显隐图上已有的控件，D269）"
+    );
+    assert_eq!(action.target.as_deref(), Some("c_pf"));
+    // `payload.panel` 是 open 的全部语义所在：缺了它执行器没有面板可开。
+    assert_eq!(
+        action
+            .payload
+            .as_ref()
+            .and_then(|p| p.get("panel"))
+            .and_then(|v| v.as_str()),
+        Some("programprofile"),
+        "载荷必须指名要打开的面板（open 与 show 的分工就在这个字段上）"
+    );
+    assert!(has_edge(
+        "e_program_dbl",
+        "a_open_profile",
+        hp_core::EdgeKind::Fires
+    ));
+
+    // ③ 不预置分流（D32）：默认图里除 k_program 之外没有第二个挂在 c_pp 下的类目，
+    //    也没有第二个由 e_program_dbl 触发的动作。用户要"游戏/工具分流"，自己去画。
+    let program_classes: Vec<&str> = graph
+        .edges
+        .iter()
+        .filter(|e| e.from == "c_pp" && e.edge_kind == hp_core::EdgeKind::Contains)
+        .map(|e| e.to.as_str())
+        .collect();
+    assert_eq!(
+        program_classes,
+        ["k_program"],
+        "程序预览下只应有一个类目——分流落点由用户自己加（D32）"
+    );
+    let program_actions: Vec<&str> = graph
+        .edges
+        .iter()
+        .filter(|e| e.from == "e_program_dbl" && e.edge_kind == hp_core::EdgeKind::Fires)
+        .map(|e| e.to.as_str())
+        .collect();
+    assert_eq!(
+        program_actions,
+        ["a_open_profile"],
+        "双击程序只应有一条动作——按游戏/工具分流的第二条属于用户的分支（D32）"
+    );
 }
 
 /// 工厂夹具必须通过真实校验：`tools/blueprint-node-check.mjs` 用编辑器真实的
