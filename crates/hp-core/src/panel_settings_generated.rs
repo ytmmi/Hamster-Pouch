@@ -404,7 +404,7 @@ pub const PANEL_SETTING_DECLS: &[SettingDeclFact] = &[
         owner_id: Some("programpreview"),
         kind: "select",
         scope: SettingScope::App,
-        options: &["name", "lastLaunched", "runTime", "launchCount"],
+        options: &["name", "lastLaunched", "runTime", "launchCount", "size"],
         requires_capability: None,
     },
     SettingDeclFact {
@@ -423,7 +423,7 @@ pub const PANEL_SETTING_DECLS: &[SettingDeclFact] = &[
         owner_id: Some("programprofile"),
         kind: "select",
         scope: SettingScope::App,
-        options: &["poster"],
+        options: &["poster", "list"],
         requires_capability: None,
     },
     SettingDeclFact {

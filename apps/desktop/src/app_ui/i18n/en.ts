@@ -81,6 +81,8 @@ export const en: Record<keyof DictZhCN, string> = {
   "program.preview.noCandidates": "No candidate folders found.",
   "program.preview.registerSelected": "Register selected",
   "program.preview.nestedHint": "A subfolder looks more like the program: {dir}",
+  "program.preview.section.dir": "Current folder",
+  "program.preview.section.source": "Current source",
   // Candidate probe scope / progress / program-root basis (D262 stage 3).
   "program.candidates.scope": "Probe scope",
   "program.candidates.scope.dir": "Current folder",
@@ -140,11 +142,13 @@ export const en: Record<keyof DictZhCN, string> = {
   "program.settings.sortKey.lastLaunched": "Last launched",
   "program.settings.sortKey.runTime": "Total run time",
   "program.settings.sortKey.launchCount": "Launch count",
+  "program.settings.sortKey.size": "Size (directory entry)",
   "program.settings.sortDir": "Sort direction",
   "program.settings.sortDir.asc": "Ascending",
   "program.settings.sortDir.desc": "Descending",
   "program.settings.style": "Style",
   "program.settings.style.poster": "Poster",
+  "program.settings.style.list": "List",
   "program.settings.showStats": "Show run stats",
   "panel.tasks": "Tasks",
 

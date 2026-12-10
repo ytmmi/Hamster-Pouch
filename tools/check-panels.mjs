@@ -41,6 +41,7 @@ import runMusic from "./panels/music.mjs";
 import runBlueprintLayout from "./panels/blueprint-layout.mjs";
 import runProgramPreview from "./panels/program-preview.mjs";
 import runProgramProfile from "./panels/program-profile.mjs";
+import runProgramLink from "./panels/program-link.mjs";
 import runSourceMenu from "./panels/source-menu.mjs";
 
 await runRegistry();
@@ -58,6 +59,9 @@ await runMusic();
 await runBlueprintLayout();
 await runProgramPreview();
 await runProgramProfile();
+// D266 阶段 1：程序面板的**联动判据层**（跟随源 / 三态角标 / 选中顺序 / 样式 2）。
+// 排在两个面板段之后：它断言的是那两个面板依赖的判据，先读面板再读判据更贴近阅读顺序。
+await runProgramLink();
 await runSourceMenu();
 
 summarize();

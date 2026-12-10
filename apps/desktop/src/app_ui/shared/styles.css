@@ -5768,10 +5768,15 @@ button.danger {
 }
 
 /*
- * ===== 程序档案面板（D262，2026-12-08）=====
+ * ===== 程序档案面板（D262，2026-12-08；样式 2 = D266，2026-12-10）=====
  *
- * 前缀 `.pf-`。样式 1 = 海报式：封面左、信息右；**窄面板改竖排**用容器查询
- * （D224 / D226 已定的口径：判据是容器宽度，不是窗口宽度）。
+ * 前缀 `.pf-`。两套样式由面板根节点的 `data-style` 分流（`--` 之外**没有**
+ * 别的分流判据：一条设置在面板里只有一处消费点）：
+ *
+ * - `poster`（样式 1，海报式）：封面左、信息右；**窄面板改竖排**用容器查询
+ *   （D224 / D226 已定的口径：判据是容器宽度，不是窗口宽度）。
+ * - `list`（样式 2，列表式）：封面缩成一行高的小图、信息按行堆叠。
+ *   窄面板本来就是它的主场，因此它**不需要**另写窄面板分支。
  */
 
 .pf-panel {
@@ -6031,6 +6036,40 @@ button.danger {
   .pf-blocks {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/*
+ * ---- 样式 2：列表式（D266）----
+ *
+ * 与海报式**共用同一棵 DOM**，只改封面与信息两块的排布：封面从 2:3 的大图缩成
+ * 一行高的方图，其余（tag / 标记 / 统计）仍在下面。这样样式切换是"换排布"
+ * 而不是"换面板骨架"——加样式 3 时同样只需一段 CSS。
+ *
+ * 封面用 `aspect-ratio: 1` + `width: 100%`：小图在窄面板里按可用宽度收缩，
+ * 不会被 2:3 的比例撑成一条竖带（那正是海报式在窄面板里的观感问题）。
+ */
+.pf-panel[data-style="list"] .pf-hero {
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.pf-panel[data-style="list"] .pf-cover {
+  aspect-ratio: 1;
+  border-radius: 6px;
+}
+
+.pf-panel[data-style="list"] .pf-cover-img {
+  object-fit: cover;
+}
+
+/* 列表式下名字与版本各占一行、间距收紧（海报式那 8px 的 gap 是为大名字留的）。 */
+.pf-panel[data-style="list"] .pf-info {
+  gap: 4px;
+}
+
+.pf-panel[data-style="list"] .pf-name {
+  font-size: 15px;
 }
 
 /*

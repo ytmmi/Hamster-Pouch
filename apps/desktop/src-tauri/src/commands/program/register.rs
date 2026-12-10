@@ -329,6 +329,8 @@ fn program_item_of(row: &hp_core::FileIndexRow, ext: Option<&ProgramRow>) -> Pro
             .or_else(|| derive_version_from_name(&row.relative_path)),
         icon_status: ext.map(|e| e.icon_status).unwrap_or(0),
         marks: row.marks.iter().map(|m| m.as_str().to_string()).collect(),
+        // 目录项自身的字节数（非递归；见 DTO 上那条注释与规划 §5.1）。
+        size: row.size,
         launch_count: ext.map(|e| e.launch_count).unwrap_or(0),
         total_run_seconds: ext.map(|e| e.total_run_seconds).unwrap_or(0),
         last_launched_at: ext.and_then(|e| e.last_launched_at.clone()),
@@ -819,5 +821,23 @@ mod tests {
             missing_status: 0,
             media_info_json: None,
         }
+    }
+
+    /// `ProgramItem.size` 必须取**目录项自身**的字节数（`files.size`），
+    /// 而不是某个聚合值——它是 D266 新增的排序键 `size` 的数据来源。
+    ///
+    /// 这条断言的存在理由：`size` 落在 `files` 上（不在 `programs` 扩展行），
+    /// 而 `program_item_of` 的两个入参**都能提供**一个叫 size 的东西
+    /// （扩展行没有，但"顺手加一列"这种改动很容易把它接到别的聚合计上）。
+    /// 接错了不会报错，只会让"按体积排序"排出一个与磁盘无关的顺序。
+    #[test]
+    fn program_item_size_comes_from_the_directory_entry_not_an_aggregate() {
+        let mut row = sample_row("Games/Alice");
+        row.size = 4096;
+        let item = program_item_of(&row, None);
+        assert_eq!(item.size, 4096);
+        // 缺扩展行时（"只登记、未配置"的合法状态）size 照常给出——
+        // 它来自 `files`，与有没有 `programs` 行无关。
+        assert!(item.exe_relative_path.is_none());
     }
 }

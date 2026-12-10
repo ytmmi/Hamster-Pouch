@@ -80,6 +80,8 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "program.preview.noCandidates": "沒有找到候選目錄。",
   "program.preview.registerSelected": "登記選取",
   "program.preview.nestedHint": "其下還有更像程式的目錄：{dir}",
+  "program.preview.section.dir": "目前目錄",
+  "program.preview.section.source": "目前來源",
   // 候選探測的範圍 / 進度 / 程式根判定依據（D262 階段 3）。
   "program.candidates.scope": "探測範圍",
   "program.candidates.scope.dir": "目前目錄",
@@ -139,11 +141,13 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "program.settings.sortKey.lastLaunched": "最近啟動",
   "program.settings.sortKey.runTime": "累計執行時長",
   "program.settings.sortKey.launchCount": "啟動次數",
+  "program.settings.sortKey.size": "體積（目錄項）",
   "program.settings.sortDir": "排序方向",
   "program.settings.sortDir.asc": "遞增",
   "program.settings.sortDir.desc": "遞減",
   "program.settings.style": "樣式",
   "program.settings.style.poster": "海報式",
+  "program.settings.style.list": "列表式",
   "program.settings.showStats": "顯示執行統計",
   "panel.tasks": "工作",
 

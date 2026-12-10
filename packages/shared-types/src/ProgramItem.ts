@@ -31,4 +31,14 @@ icon_status: number,
 /**
  * 该程序文件行的**标记集合**（`file_marks`；`program` / `game` / `tool` …）。
  */
-marks: Array<string>, launch_count: number, total_run_seconds: number, last_launched_at: string | null, };
+marks: Array<string>, 
+/**
+ * 目录项**自身**的字节数（`files.size`，**非递归**）。
+ *
+ * 口径见规划 §5.1：程序行的 `size` 是**目录项本身**的大小，不对整棵子树求和
+ * ——递归求和要把 GB 级目录读一遍，那是 §3.2 ⑦ 明令不做的性能黑洞。
+ *
+ * 因此它是**排序键 `size` 的数据来源**，不是"这个游戏占多少磁盘"。
+ * NTFS 上目录项常常是 0，排在末尾是诚实的结果，不是缺陷。
+ */
+size: number, launch_count: number, total_run_seconds: number, last_launched_at: string | null, };

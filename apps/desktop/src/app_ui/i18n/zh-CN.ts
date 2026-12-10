@@ -82,6 +82,12 @@ export const zhCN = {
   "program.preview.noCandidates": "没有找到候选目录（程序要么都登记过了，要么这个源里没有可执行文件）。",
   "program.preview.registerSelected": "登记选中",
   "program.preview.nestedHint": "其下还有更像程序的目录：{dir}",
+  // 「跟随源」置顶分节的两条标题（D266 阶段 1）：由 `programLink.partitionByLink`
+  // 的 `headingKey` 产出，取值域与 `PROGRAM_LINK_MODES` 一一对应（`off` 无标题）。
+  // 「跟随源」的**设置项声明**属于阶段 2（工具条下拉），届时它的 `program.settings.follow.*`
+  // 三条才随之进来——本阶段不预置，避免"字典里有、代码里没人读"。
+  "program.preview.section.dir": "当前目录",
+  "program.preview.section.source": "当前源",
   // 候选探测的范围 / 进度 / 程序根判定依据（D262 阶段 3）。
   "program.candidates.scope": "探测范围",
   "program.candidates.scope.dir": "当前目录",
@@ -141,11 +147,13 @@ export const zhCN = {
   "program.settings.sortKey.lastLaunched": "最近启动",
   "program.settings.sortKey.runTime": "累计运行时长",
   "program.settings.sortKey.launchCount": "启动次数",
+  "program.settings.sortKey.size": "体积（目录项）",
   "program.settings.sortDir": "排序方向",
   "program.settings.sortDir.asc": "升序",
   "program.settings.sortDir.desc": "降序",
   "program.settings.style": "样式",
   "program.settings.style.poster": "海报式",
+  "program.settings.style.list": "列表式",
   "program.settings.showStats": "显示运行统计",
   "panel.tasks": "任务",
 

@@ -757,6 +757,9 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
           { value: "lastLaunched", title_key: "program.settings.sortKey.lastLaunched" },
           { value: "runTime", title_key: "program.settings.sortKey.runTime" },
           { value: "launchCount", title_key: "program.settings.sortKey.launchCount" },
+          // D266 新增：目录项自身的字节数（`files.size`，**非递归**）。
+          // 取值域与 `programView.ts` 的 `PROGRAM_SORT_KEYS` 逐项对齐（门禁断言）。
+          { value: "size", title_key: "program.settings.sortKey.size" },
         ],
       },
       {
@@ -784,15 +787,20 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
     defaultSize: { width: 720, height: 560 },
     settings: [
       {
-        // 样式槽位（规划 §8.2）：当前**只有一项** —— 这是**如实登记的过渡态**，
-        // 不是半成品。加样式 2 时只需「加一个 option + 加一段 CSS + 在
-        // `PROGRAM_STYLES` 加一项」，**零结构改动**。没有这个槽位，
-        // 第二个样式会变成"改面板骨架"的活。
+        // 样式（规划 §8.2）：D262 建槽位、**D266 落地样式 2**。
+        //
+        // D262 的注释写着"加样式 2 时只需「加一个 option + 加一段 CSS + 在
+        // `PROGRAM_STYLES` 加一项」，**零结构改动**"——本轮正是按那句话做的，
+        // 结构一动不动。原"当前只有一项 / 待样式 2 定了应删除这一条"的过渡态说明
+        // 已按它自己写下的条件删除（留着就是"文档说一项、代码有两项"的腐坏）。
         key: "style",
         kind: "select",
         title_key: "program.settings.style",
         default: "poster",
-        options: [{ value: "poster", title_key: "program.settings.style.poster" }],
+        options: [
+          { value: "poster", title_key: "program.settings.style.poster" },
+          { value: "list", title_key: "program.settings.style.list" },
+        ],
       },
       {
         // 运行统计整块的开关（R7 的第 7 块）：关掉即**整块不渲染**。

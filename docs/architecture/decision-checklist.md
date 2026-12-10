@@ -1508,6 +1508,44 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+### 第 147 轮 · D266：程序面板的**联动判据层**——跟随源 / 三态角标 / 显示顺序 / 样式 2（2026-12-10）
+
+本轮执行 `docs/roadmap/program-panels-plan.md` §15 的**阶段 1**（同文件 §15.13 的出口判据）。
+用户口径（逐字）：「程序预览、程序档案的优化，以及与"源"、"相册"面板的联动逻辑，并补充对应的蓝图元素」
+——阶段 1 只做那四块的**纯判据层**，面板接线（阶段 2/3）与蓝图 `open` 动作（阶段 5）不在本轮。
+
+**用户 2026-12-10 的四项预先裁决**（开工前逐项问过）：① **只做纯判据层**（不做面板接线）；
+② 样式 2 做到「取值域 + `panels.ts` 选项 + 三语 + 一段最小 CSS 骨架」；③ `size` 排序键**顺带**给
+`ProgramItem` 加字段（否则那个键只能排出"全都相等"）；④ 整个阶段 **一个提交**。
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **① 前缀判据必须是"相等 **或** 以 `prefix + /` 开头"，不是裸 `startsWith`**。 | `apps/desktop/src/app_ui/panels/programpreview/programLink.ts` 的 `isSameOrUnderPrefix`：归一两侧路径（反斜杠 → `/`、去首尾斜杠、折叠重复分隔符）后比 `p === base \|\| p.startsWith(\`${base}/\`)`。 | 裸 `startsWith` 会让 **`a/bc` 命中前缀 `a/b`**——于是同级的另一个目录被当成程序目录的后代：置顶把无关条目拎上来、角标刷到不该刷的节点上。**这两种症状都不报错**，只表现为"界面显示的东西不对"。<br>**归一为什么一起做**：`files.relative_path` 是 `/` 分隔，而用户上下文与部分命令回传的是 `\`；带尾斜杠时"这是程序根"的**相等**判据会静默失效（症状 = 角标不出现）。 | 门禁 `tools/panels/program-link.mjs` 按**行为**断言 `a/bc ∉ a/b`、`a/b/c ∈ a/b`、`a/b ∈ a/b`、反向 `any/path ∈ ""`（源根）。<br>**变异实测**：把判据换成 `p.startsWith(base)` ⇒ **2 条转红**（前缀判据那条 + `dir` 档命中判据那条），退出码 1；恢复后 688/688。 |
+| **② 角标是**三态**，判据只有一处**。 | `programBadgeTier({sourceId, relativePath, isProgram, roots}) → "root" \| "inner" \| "none"`。`root` = 自己就是某个已登记根（**相等**判据）；`inner` = 在某个根之下但自己不是根；`none` = 都不成立。**源根恒 `none`**。 | 后端 `is_program` 是**前缀语义**（"在不在某个根之下"），直接拿它上角标，`demo/犬公主/game_Data/...` 的**每个后代**都会带角标——它们说的是真话，但视觉上等于"整个程序目录的子树刷满标记"，而用户要找的恰恰是"**这一棵的根在哪**"（规划 §15.8.3）。<br>**为什么 `inner` 取两条来源的并集**：`roots` 是一份**快照**（`source.programRoots` 阶段 4 才接线），过期时不该让"后端说这里是程序"的节点**丢掉**角标；反过来媒体预览的目录卡片**没有** `isProgram`，只靠前缀也认得出 `inner`。 | `program-link.mjs` 断言三档取值域是闭集、`root`/`inner`/`none` 各自命中、源根（`null` 与空串）恒 `none`、`inner` 的两条来源各单独成立。<br>**变异实测**：把 `root` 分支改成返回 `"inner"` ⇒ 该条转红。 |
+| **③ Shift 范围按**当前显示顺序**，不是任何"原始序"**。 | `programSelection.ts` 的 `selectProgramIds(current, fileId, order, anchor, mods)`：`order` 由面板算（`sortPrograms` → `partitionByLink` 置顶之后的**屏幕顺序**），范围只按 `order` 的下标取。 | 面板的排序是**前端**的，而且"跟随源"还会把命中项**置顶**。用户按住 Shift 点第二格时，他要的是"**屏幕上**这两格之间的所有格子"；用 `program.list` 的返回顺序或未置顶的排序序会在**别处**选出一段——那不是"顺序略有不同"，是**选错了东西**。<br>**锚点不可用时退化单选**（不是全选）：锚点被筛选掉之后"全选"是用户**从未请求过**的事。 | `program-link.mjs` 用「显示序 `d,b,a,c` + 原始序 `a,c,b,d,z`」两个夹具：正确结果必须是 `[d,b,a,c]`，并**反向断言**原始序给出的那段与它不同——证明这条断言真的在分辨顺序。<br>**变异实测**：把 `order` 换成 `[...order].sort()` ⇒ 该条转红；恢复后全绿。<br>另断 Shift 反向（从下往上）取同一段、锚点 `Shift` 保持不动（否则第二次 Shift 范围越来越窄）、方向键越界停在原地。 |
+| **④ `size` 排序键必须**有数据来源****。 | `hp-dto` 的 `ProgramItem` 加 `size: i64`（`#[ts(type = "number")]`），取值来自 `files.size`（**目录项自身**，非递归）；`programView.ts` 的 `PROGRAM_SORT_KEYS` 加 `size`、`ProgramSortable` 加 `size`、`sortPrograms` 加分支；`panels.ts` 的 `sortKey` 候选同步。 | **`size` 落在 `files` 上而不是 `programs`**：它是**目录项本身**的字节数（规划 §5.1），不对整棵子树求和——递归求和要把 GB 级目录读一遍（§3.2 ⑦）。因此 NTFS 上常常是 0，排在末尾是诚实的结果，不是缺陷。<br>**为什么必须加字段而不是"先加个键"**：没有字段那个键只能排出"全都相等"（稳定排序会把它退化成名称序），看起来像"这个键没生效"——那正是"改了设置没反应"的一种。 | `program-link.mjs` 断言声明候选 ↔ 实现取值域逐项相等、`size` 排序真的按字节数排且同值按名兜底、三处源码锚点（DTO 有字段 / 生成的 TS 有字段 / 取值来自 `row.size`）。<br>桥接层新增单测 `program_item_size_comes_from_the_directory_entry_not_an_aggregate`（`row.size = 4096` ⇒ `item.size == 4096`，且缺扩展行时 size 照常给出）；`cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml program` **35 passed**。 |
+| **⑤ 样式 2（`list`）落地，同时**删掉** D262 留下的过渡态说明**。 | `programStyle.ts` 的 `PROGRAM_STYLES` 从 `["poster"]` 扩到 `["poster", "list"]`；`panels.ts` 加一个 option；三语加 `program.settings.style.list`；`styles.css` 加 `.pf-panel[data-style="list"]` 的封面/信息排布（**共用同一棵 DOM**，只换排布）。**缺省仍是 `poster`**。 | **过渡态说明按它自己写下的条件删除**（D262 原文"待样式 2 定了，这一条应删除"）：留着就是「文档说一项、代码有两项」的腐坏，而这类腐坏**没有任何门禁会发现**（它是注释，不是事实表）。门禁为此加了一条反向断言——`programStyle.ts` 不得再出现那几句话。<br>**为什么只给最小 CSS 骨架**：用户裁决是"取值域 + 选项 + 三语 + 一段最小 CSS"，精修（F8）属于阶段 3；但**必须**给出真实可辨的排布差异，否则"选了列表式而界面毫无变化"就是 panel-standard 反复点名的头号缺陷。 | `program-link.mjs` 断言声明 ↔ 实现逐项相等（`poster,list`）、缺省仍 `poster`、**每个取值都有消费点**（`[data-style="list"]` 的两条选择器）、海报式的核心选择器一条都没被削掉（样式 2 不得把窄面板那段删掉）、过渡态说明已删除。 |
+| **⑥ 阶段 1 **不越界**：不加后端命令、不抢先声明设置项**。 | `program-link.mjs` 最后三条断言：两个判据模块不 import 面板；`shared/api/program.ts` 里没有 `programCover` / `programExeCandidates` / `programRoots`；`programpreview` 的设置项里**没有** `follow`。 | 「跟随源」的**设置项声明**属于阶段 2（工具条下拉）。阶段 1 就把它声明出来，会在这一段时间里变成"设置能选、面板没人读"——那正是本标准点名的那类缺陷。判据先落地、消费点随后接上，是本轮刻意的顺序。 | 三条断言在 `program-link.mjs` 里，全部通过；`pnpm check:commands` **18/18**（命令面未变）。 |
+
+**门禁接线**：新增 `tools/panels/program-link.mjs`（**34 条断言**），在 `tools/check-panels.mjs` 里排在
+`program-profile.mjs` **之后**、`source-menu.mjs` **之前**（先读面板、再读它们依赖的判据）。
+`check:panels` **654 → 688**。
+
+**本轮验证汇总**：`pnpm check:panels` **688/688**；`pnpm typecheck` exit 0；`pnpm build` 成功；
+`pnpm check:commands` 18/18、`check:settings` 56/56、`check:setting-facts` 2/2、`check:doc-facts` 15/15、
+`check:line-count` exit 0、`check:encoding` OK（1093 文件）、`check:i18n-literals` 85 个 `.tsx` 无中文硬编码、
+`check:fmt` 2/2、`check:clippy` 2/2 零 warning、`cargo test -p hp-core` **175 passed**、
+`cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml program` **35 passed**。
+变异实测三条（见上表 ①②③）均**转红 → 恢复后全绿**。
+
+**如实登记的边界**：
+- **`size` 不是"这个游戏占多少磁盘"**：它是目录项自身的字节数（非递归），NTFS 上常为 0——这是口径，不是缺陷；
+- **「跟随源」在本轮只有判据、没有消费点**：`partitionByLink` 已可驱动，但工具条下拉与磁贴置顶渲染属于阶段 2；
+- **角标判据已就绪、渲染未接**：`programBadgeTier` 由源树与媒体预览目录卡片**共用**，两处接线都在阶段 4；
+- **样式 2 只到"可辨的排布差异"**：精修（F8）与真机观感走查属阶段 3；
+- **`check:doc-status` 在本轮的失败与本次改动无关**：命中项是 `docs/roadmap/program-panels-plan.md`
+  里两处未决措辞（那是本轮开工前就存在的私有路线图文档，未修改、也不入库），不属于本轮的代码事实。
+
 ### 第 146 轮 · D265：真机实测抓到的三个缺陷（候选深度预算 / 程序档筛不出来 / 程序目录不在树里）（2026-12-10）
 
 本轮是 D262–D264 那一整轮（程序预览 / 程序档案两个面板 + 三档扫描策略 + 按需扫描接线）

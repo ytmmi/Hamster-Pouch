@@ -39,8 +39,22 @@ export function normalizeProgramView(raw: unknown): ProgramViewMode {
     : DEFAULT_PROGRAM_VIEW;
 }
 
-/** 程序预览的排序键（与 `panels.ts` 的 `programpreview.sortKey` 候选逐项对齐）。 */
-export const PROGRAM_SORT_KEYS = ["name", "lastLaunched", "runTime", "launchCount"] as const;
+/**
+ * 程序预览的排序键（与 `panels.ts` 的 `programpreview.sortKey` 候选逐项对齐）。
+ *
+ * `size` 是 D266 新增的第五个键：程序行在 `files` 里是**目录自身**的一行，
+ * `size` 是**目录项自身的字节数**（非递归——递归求和要把 GB 级目录读一遍，
+ * 规划 §3.2 ⑦ 明令不做）。因此它排出来的是"目录项本身多大"，
+ * **不是**"这个游戏占了多少磁盘"：后者在 NTFS 上恒为 0 或一个极小的值，
+ * 排在末尾才是诚实的表现（数值来自 `files.size`，口径见 §5.1）。
+ */
+export const PROGRAM_SORT_KEYS = [
+  "name",
+  "lastLaunched",
+  "runTime",
+  "launchCount",
+  "size",
+] as const;
 export type ProgramSortKey = (typeof PROGRAM_SORT_KEYS)[number];
 export const DEFAULT_PROGRAM_SORT_KEY: ProgramSortKey = "name";
 
@@ -74,6 +88,14 @@ export interface ProgramSortable {
   last_launched_at: string | null;
   total_run_seconds: number;
   launch_count: number;
+  /**
+   * 目录项自身的字节数（`files.size`，**非递归**）。
+   *
+   * 加进排序形状是 D266 的连带项：排序键 `size` 若要能排，字段就必须在形状里
+   * ——否则那个键只能排出一个"全都相等"的结果（稳定排序会把它排成名称序，
+   * 看起来"这个键没生效"）。
+   */
+  size: number;
 }
 
 /**
@@ -119,6 +141,9 @@ export function sortPrograms<T extends ProgramSortable>(
         return a.launch_count === b.launch_count
           ? byName(a, b)
           : sign * (a.launch_count - b.launch_count);
+      case "size":
+        // 目录项自身的字节数（非递归）：同值时仍按 name 兜底，网格不抖。
+        return a.size === b.size ? byName(a, b) : sign * (a.size - b.size);
       default:
         return byName(a, b);
     }
