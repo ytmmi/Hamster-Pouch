@@ -303,6 +303,20 @@ id，标记之间不建立父子引用（D102 已定"可多值、互不嵌套"�
   比删节点更适合"先留着但先别生效"。**位置不是装饰**：首/末两项让下拉呈现
   "最粗 → 具体 → 最窄"的梯度；插在中间会让"越来越窄"的直觉失效。
 
+> **口径澄清（D268）：`media_type` 是**类目类型**，**不是**扫描器的媒体类型**
+> （规划 §15.10.3）。因此蓝图里**没有** `media_type == program` 这种写法——`program`
+> 是扫描器类型与**标记**，不在上面那 9 项类目类型里。
+>
+> 要表达"在程序预览里、对某个程序"，**唯一正确的画法**是：
+>
+> ```
+> 类目(unlimited) → 标记(game)     // 程序预览面板的类目域只有 unlimited / empty
+> ```
+>
+> 这一条必须写清，否则用户画 `media_type == program` 只会得到"不支持的条件表达式"，
+> 而不知道为什么。**不加新谓词**的理由：那会让 `condition.expr` 出现**两套类型词汇表**
+> （`media_type` 既是类目类型、又要能写扫描器类型），是同一类歧义的复发。
+
 **按面板分域（候选收窄）**：全量表回答"哪些取值合法"，**分域**回答"这个面板下该出现哪几个"。
 唯一权威是 TS `classMediaTypesForPanel(panelId)` 与 Rust 镜像
 `class_media_types_for_panel(panel_id) -> &'static [&'static str]`；两侧**逐面板逐项相等**
@@ -376,9 +390,9 @@ id，标记之间不建立父子引用（D102 已定"可多值、互不嵌套"�
 | `trigger` | `event` | enum | `click` / `double_click` / `selection_change` | —（必需） |
 | `target` | `event` | key 引用 | 必须指向 `class` / `object` / `mark`（v3 / D137 扩；兼容旧图；正常来源是 `on` 入边） | — |
 | `expr` | `condition` | string | 固定最小集，见第 5 节 | —（必需） |
-| `op` | `action` | enum | `show` / `hide` / `toggle` / `collapse` / `expand` / `navigate` | —（必需） |
+| `op` | `action` | enum | `show` / `hide` / `toggle` / `collapse` / `expand` / `navigate` / `open` | —（必需） |
 | `target` | `action` | key 引用 | 按 `op` 决定，见 2.2 | —（必需） |
-| `payload` | `action` | object | 已知键：`play`(bool)、`floating`(bool)；未知键忽略 | `{}` |
+| `payload` | `action` | object | 已知键：`play`(bool)、`floating`(bool)、`panel`(string，仅 `open`)、`launch`(bool，仅 `open`)；未知键忽略 | `{}` |
 | `visible` | `overlay` | bool | 初始显隐 | `false` |
 | `height` | `overlay` | int | 1–10（**叠放高度**，值大者在上，D57） | `1` |
 | `size` | `overlay` | `{width, height}` | 正数、≤ 10000；小于最小 `240×160` 夹紧并软告警 | `240×160` |
@@ -397,8 +411,34 @@ id，标记之间不建立父子引用（D102 已定"可多值、互不嵌套"�
 | `collapse` | `group` | 组最小化至 6px（标签条保留，D25/D29） |
 | `expand` | `group` | 恢复收起前记录的尺寸 |
 | `navigate` | `interface` | 界面跳转（跨层，D48）；`target` **只能**由属性面板指定，画布连线不产生 |
+| `open` | `control` | **带载荷打开某个面板**（D268）：`payload.panel` 指定开哪个（宿主内置面板 id），`payload.launch: true` 时再启动当前选中的程序 |
 
 `collapse` / `expand` / `navigate` 指向 `overlay`，或 `navigate` 指向非 `interface`，均为**硬错误**。
+
+### 2.2.1 `open` 与 `show` 的分工（D268，**两者不互相替代**）
+
+| | `show` | `open` |
+| --- | --- | --- |
+| 开哪个面板 | 由 `target` 节点的 `panel_id` 决定 | 由 `payload.panel` 决定 |
+| 前提 | 图上**必须有**那个控件节点 | 图上**不需要**存在对应控件 |
+| 用途 | 显隐布局里已有的面板 | **跨面板导航**："双击一个程序 → 打开程序档案" |
+
+`open` 的 `payload` 三条硬约束（**缺一条都打不开，且都不会报错**，因此都按硬错误校验）：
+
+1. **`payload.panel` 必须存在**——`open` 的全部语义就在这个字段上，缺了它这条动作没有任何意义；
+2. **`payload.panel` 必须是宿主内置面板 id**（`BUILTIN_PANEL_FACTS`，19 个）——插件面板 id 不在白名单内：
+   蓝图是**用户可编辑的文档**，若允许任意插件面板 id，卸载插件后那条动作就变成一个指向不存在目标的
+   悬空载荷，而它在保存时是合法的；
+3. **`payload.launch` 若给必须是布尔**——字符串 `"true"` 会被执行器当成真值，那是"看起来配了、实际靠猜"。
+
+> **安全边界（`launch: true`）**：执行器只把 `fileId` 交给 `program.launch`，**蓝图文档里不出现任何路径**。
+> 因此这条动作**绕不过** `program.launch` 的三道校验（只启动库里的值 / `canonicalize` 后仍在程序根下 /
+> `hidden_command` + `arg`）。若允许载荷携带路径，`open` 就成了那三道校验旁边的一条缝。
+
+**为什么 `open` 是新增 op 而不是新增第 13 种节点类型**：程序需要的三种语义
+（"在哪个面板上" / "对什么条目" / "打开什么"）分别由**类目 `media_type`**、**标记**、**动作 op** 表达。
+新增节点类型要同步 TS 清单、Rust `NodeType::BUILTINS: [NodeType; 12]`（**长度写在类型里**）、
+`check:doc-facts` 的锚点句与本文 5 处计数——代价与 D262 那次标记扩容同形，而收益为零。
 
 ### 2.3 节点类型注册表：声明参数列表（RFC 0010 决策 5）
 
@@ -660,7 +700,7 @@ has_tag == <tag_name>
 - **端口推导一致性（两条门禁，防"连线被静默丢弃"）**：
   - `portIdFor 只返回 PORT_DEFS 声明过的端口`：遍历全部已注册类型 × 2 侧 × 5 边类型。画布渲染连线时按 `portMap.get(`${key}::${side}::${portIdFor(type, side, kind)}`)` 找端口坐标，而 DOM 标记用 `PORT_DEFS` 里的 id —— 返回一个未声明的 id 会让查表落空、连线被 `return null` 丢掉。**真实回归**：输入侧曾被边类型名覆盖（`action.in.fires` 返回 `"fires"`，而操作节点的输入口实际是 `"in"`），导致「操作 → 状态」在画布上永远没有线；同一处错误还让"拖线到操作输入口"永远判不等（`in !== contains`），即用户反馈的"操作节点接不到触发节点"。
   - `每种规则边两端都能在画布上连出来（on/fires/guards/memberOf）`：遍历允许的端点组合。
-- 其余蓝图自检：`check:blueprint-engine`（**62 项**，2026-11-02 v3 + D138 落地后实测 62/62 通过：求值/浮层/navigate/hide_direction/**子类优先**/**标记两段式匹配**）、`check:blueprint-delete`（软删除，14/14）、`check:blueprint-runtime`（装载/升级/回退/补种，3/3）、`check:blueprint-geometry`（7/7）、`check:blueprint-slots`（5/5）、`check:blueprint-minimap`（11/11）、`check:blueprint-layout-sync`（43/43）。
+- 其余蓝图自检：`check:blueprint-engine`（**68 项**，2026-12-10 D268 后实测 68/68 通过：求值/浮层/navigate/hide_direction/**子类优先**/**标记两段式匹配**/**`open` 动作的载荷语义**）、`check:blueprint-delete`（软删除，14/14）、`check:blueprint-runtime`（装载/升级/回退/补种，3/3）、`check:blueprint-geometry`（7/7）、`check:blueprint-slots`（5/5）、`check:blueprint-minimap`（11/11）、`check:blueprint-layout-sync`（43/43）。
 - **解析层新增拦截**：字段用在**不支持它的节点类型**上即拒绝（由定义表驱动），与后端"引用存在但类型不符"的硬错误口径一致。
 - `cargo test --workspace`：存储往返、仓库隔离、默认蓝图、模板、validate 拒绝（悬空边/环/未知类型/key 重复/互斥组多默认可见/非法 `hide_direction`/状态冲突/主界面标记重复/类目挂无类目面板）。
 

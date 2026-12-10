@@ -93,9 +93,91 @@
         assert!(errors.iter().any(|e| e.contains("存在环")), "{errors:?}");
     }
 
+    /// **D268：`open` 动作的 payload 校验**。
+    ///
+    /// 三条硬约束各自对应一个"看起来配好了、实际打不开"的形态：
+    /// - `payload` 缺失 / `panel` 缺失 ⇒ 执行器没有面板可开（`open` 的全部语义就在这里）；
+    /// - `panel` 不是内置面板 id ⇒ 执行器拿到一个打不开的名字，用户双击之后什么都没发生；
+    /// - `launch` 不是布尔 ⇒ 字符串 `"true"` 会被当成真值，行为靠猜。
     #[test]
-    fn validate_rejects_exclusive_group_multi_default_visible() {
+    fn open_action_requires_a_builtin_panel_payload() {
+        /// 造一份「控制 + open 动作」的最小文档（`payload` 原样插进去）。
+        fn graph_with(payload_json: &str) -> BlueprintGraph {
+            let body = if payload_json.is_empty() {
+                String::new()
+            } else {
+                format!(r#","payload":{payload_json}"#)
+            };
+            BlueprintGraph::from_json(&format!(
+                r#"{{"schema_version":1,"nodes":[
+                  {{"key":"c","type":"control","panel_id":"programpreview"}},
+                  {{"key":"e","type":"event","trigger":"double_click","target":"c"}},
+                  {{"key":"a","type":"action","op":"open","target":"c"{body}}}
+                ],"edges":[{{"from":"e","to":"a","kind":"fires","order":1}}]}}"#
+            ))
+            .unwrap()
+        }
+
+        // 正向：内置面板 id + 布尔 launch ⇒ 无硬错误。
+        assert!(
+            graph_with(r#"{"panel":"programprofile","launch":true}"#)
+                .validate()
+                .is_empty()
+        );
+        // 不带 launch 也合法（它是一个可选项）。
+        assert!(
+            graph_with(r#"{"panel":"programprofile"}"#)
+                .validate()
+                .is_empty()
+        );
+        // `payload` 缺失 ⇒ 硬错误（不是软告警：这条动作没有任何意义）。
+        assert!(graph_with("")
+            .validate()
+            .iter()
+            .any(|e| e.contains("必须给出 payload.panel")));
+        // `panel` 缺失 ⇒ 硬错误。
+        assert!(graph_with(r#"{"launch":true}"#)
+            .validate()
+            .iter()
+            .any(|e| e.contains("payload.panel 缺失或不是字符串")));
+        // 非内置面板 id（含插件 id 的形态）⇒ 硬错误。
+        assert!(graph_with(r#"{"panel":"plugin.x.y"}"#)
+            .validate()
+            .iter()
+            .any(|e| e.contains("不是宿主内置面板 id")));
+        assert!(graph_with(r#"{"panel":"not_a_panel"}"#)
+            .validate()
+            .iter()
+            .any(|e| e.contains("不是宿主内置面板 id")));
+        // `launch` 不是布尔 ⇒ 硬错误。
+        assert!(graph_with(r#"{"panel":"programprofile","launch":"true"}"#)
+            .validate()
+            .iter()
+            .any(|e| e.contains("payload.launch 必须是布尔")));
+    }
+
+    /// `open` 的 `target` 与 `show` 同（面板控件）；指向组 / 界面都是硬错误。
+    ///
+    /// 这条与"`open` 与 `show` 不互相替代"是同一件事的两面：目标类型相同、
+    /// **载荷不同**。若允许 `open` 指向组，执行器就得猜"打开一个组"是什么意思。
+    #[test]
+    fn open_action_target_must_be_a_control() {
         let graph = BlueprintGraph::from_json(
+            r#"{"schema_version":1,"nodes":[
+              {"key":"g","type":"group","mode":"exclusive"},
+              {"key":"e","type":"event","trigger":"click","target":"g"},
+              {"key":"a","type":"action","op":"open","target":"g","payload":{"panel":"media"}}
+            ],"edges":[]}"#,
+        )
+        .unwrap();
+        assert!(graph
+            .validate()
+            .iter()
+            .any(|e| e.contains("open 不能指向 group")));
+    }
+
+    #[test]
+    fn validate_rejects_exclusive_group_multi_default_visible() {        let graph = BlueprintGraph::from_json(
             r#"{"schema_version":1,"nodes":[
               {"key":"c1","type":"control","panel_id":"viewer"},
               {"key":"c2","type":"control","panel_id":"player"},

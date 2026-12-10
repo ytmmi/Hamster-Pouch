@@ -1508,6 +1508,39 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+### 第 150 轮 · D269：蓝图新增 `open` 动作（带载荷打开面板）——阶段 5（2026-12-10）
+
+本轮执行 `docs/roadmap/program-panels-plan.md` §15.13 的**阶段 5**（"蓝图 `open` 动作：
+TS + Rust + 引擎 + 执行器 + 文档 + 门禁"）。这是**本轮唯一一次枚举扩容**，且刻意**不**扩节点类型。
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **① 新增动作 `op = "open"`**（TS `BLUEPRINT_ACTION_OPS` 与 Rust `ActionOp` 两端同步，`as_str` / `from_str` 各一条）。 | `payload` 形状 `{ panel: <panelId>, launch?: boolean }`；`target` 允许 `control`（与 `show` 同）。 | **为什么必须新增这个 op**：`show` 只能"显隐**图上已有**的控件"（按 target 的 `panel_id` 解析）。而"双击一个程序 → 打开**程序档案**"里的那个面板，**不一定在默认图上**、也不该因为这条规则就被绑成某个控件实例。`open` 让蓝图第一次能表达"打开 A 面板去看 B"这种**跨面板导航**。<br>**为什么 `show` 不能替代它**：两者的"开哪个面板"来源不同（target 解析 vs 载荷指名）。若强行用 `show`，用户就得先在画布上造一个指向 `programprofile` 的控件节点——那正是"为一个动作去改结构"的负担。 | `blueprint-engine-check` 新增一条**对照断言**：同一张图把 `op` 从 `open` 换成 `show`，执行器收到的是 `show programpreview`（target 的面板）而不是 `open programprofile`（载荷的面板）——两者若可互替，`open` 就没有存在的必要。 |
+| **② 三条硬校验**（`blueprint_validate/fields.rs`）：`payload.panel` 必须存在、必须是**宿主内置面板 id**、`payload.launch` 若给必须是布尔。 | `is_builtin_panel_id` 用 `BUILTIN_PANEL_FACTS`（由 `gen:panel-facts` 生成）判断——**不另抄一份面板 id 清单**。 | 三条各对应一个"看起来配好了、实际打不开，且**都不报错**"的形态：<br>① 缺 `panel` ⇒ 执行器没有面板可开（`open` 的全部语义就在这个字段上，不像 `show` 能靠 target 推）；<br>② 非内置 id ⇒ 执行器拿到一个打不开的名字，用户双击之后**什么都没发生**。**插件面板有意不在白名单**：蓝图是用户可编辑的文档，卸载插件后那条动作会变成指向不存在目标的悬空载荷，而它在保存时是合法的；<br>③ 字符串 `"true"` 会被执行器当成真值 ⇒ 行为靠猜。<br>**为什么不抄一份 id 清单**：抄一份之后"加了面板但 `open` 不认"会静默发生，而两处都是合法字符串（与 D262 那次标记清单、D268 的 F5 同一条理由）。 | `hp-core` 新增 **2 条**测试：`open_action_requires_a_builtin_panel_payload`（正向两种 + 四种拒绝：缺 payload / 缺 panel / 非内置 id / 非布尔 launch）与 `open_action_target_must_be_a_control`（指向组 = 硬错误）。<br>**变异实测**：把白名单判据改成 `false && !is_builtin_panel_id(...)` ⇒ 该测试**转红**（176 passed / 1 failed）。 |
+| **③ 引擎 `executeAction` 加 `case "open"`** + `BlueprintExecutor` 加两个方法 `openPanel(panelId)` / `openProgram(fileId)`。 | 执行器实现里 `openPanel` 复用 `focusPanel`（已存在则激活、不存在则按需创建）；`openProgram` 只拿 `fileId` 调 `program.launch`。 | **`openPanel` 复用 `focusPanel`**：因此它**不会**因为"默认图上没有这个面板"而失败——那正是 `open` 要解决的场景。<br>**`openProgram` 的安全边界**：蓝图是**用户可编辑的文档**，若这条动作能携带路径，它就成了绕过 `program.launch` 三道校验（只启动库里的值 / `canonicalize` 后仍在程序根下 / `hidden_command` + `arg`）的一条缝。因此执行器**不接收也不转交**任何路径，只有 `fileId`。<br>启动失败只写状态栏：缺 DLL / 需要管理员是用户能理解的结果，不该让蓝图执行链崩掉。 | `blueprint-engine-check` **6 条**新断言：载荷原样交给执行器 / `launch:true` 时先 open 再 launch 且**参数里没有路径** / 缺 `panel` 什么都不做 / `launch` 非 `true` 一律不启动（含字符串 `"true"`）/ `open` 与 `show` 不互替 / 两端取值域一致。<br>**变异实测三条**：`open` 回退到 target 的 `panel_id` ⇒ 1 条红；忽略 `payload.launch` ⇒ 2 条红；删掉 Rust 的 `from_str` 映射 ⇒ 1 条红（两端一致性那条）。 |
+| **④ 不改节点类型（12 种不动）**。 | 程序需要的三种语义分别由**类目 `media_type`** / **标记** / **动作 op** 表达。 | 新增第 13 种节点要同步 TS 清单、Rust `NodeType::BUILTINS: [NodeType; 12]`（**长度写在类型里**）、`check:doc-facts` 的锚点句与文档 5 处计数——**代价与 D262 那次标记扩容同形，而收益为零**（程序没有任何"只有新节点才能表达"的语义）。 | `check:blueprint-nodes` **114/114**（节点类型数不变）、`check:doc-facts` **15/15**（`nodeTypeCount` 锚点句未动）。 |
+| **⑤ 文档补两条口径**（`blueprint-node-standard.md`）。 | ① §2.2 的 `op` 取值域加 `open`，`payload` 已知键加 `panel` / `launch`，新增 **§2.2.1 `open` 与 `show` 的分工**（含三条硬约束与安全边界）；② §4 的类型取值域处补**口径澄清**：`media_type` 是**类目类型**不是扫描器媒体类型，因此蓝图里没有 `media_type == program`，正确画法是 `类目(unlimited) → 标记(game)`。 | **②这条是本轮最该写下来的一条**：程序预览的类目域只有 `unlimited` / `empty`（D262 裁决 7 不扩类目类型），所以程序在蓝图里**只能**用标记表达。不写清的话，用户画 `media_type == program` 只会得到"不支持的条件表达式"，而不知道为什么。<br>**不加新谓词**：那会让 `condition.expr` 出现**两套类型词汇表**（`media_type` 既是类目类型、又要能写扫描器类型），是同一类歧义的复发。 | `check:doc-facts` 15/15、`check:doc-status` exit 0、`check:status` OK。 |
+
+**门禁接线**：`tools/blueprint-engine-check.mjs` 的三处 `BlueprintExecutor` 桩都补上
+`openPanel` / `openProgram`（接口新增方法后，桩不补会**编译即红**——那是接口变更的正常代价，
+不是断言问题）。
+
+**本轮验证汇总**：`pnpm check:blueprint-engine` **62 → 68 全绿**；`pnpm check:blueprint-nodes` 114/114、
+`check:blueprint-connect` 24/24；**全部 65 条 `check:*` 一次跑完零失败**；`check:fmt` 2/2（`cargo fmt` 后）；
+`check:clippy` 2/2 零 warning；`cargo test -p hp-core` **175 → 177 passed**；
+桥接层 `cargo test` **161 passed**；`pnpm typecheck` exit 0；`pnpm build` 成功。
+变异实测五条（`open` 回退 target / 忽略 launch / 删 Rust `from_str` / 关掉面板白名单 / 上一轮的对照）——
+全部转红后恢复全绿。
+
+**如实登记的边界**：
+- **默认蓝图未升 v10**：`programpreview → 双击 → open programprofile` 这条链属于阶段 6
+  （独立提交，且要同批改 `layoutDefault.ts` 与 m6 夹具）。
+- **`open` 不接收任何额外载荷**：目前只有 `panel` + `launch`。要"打开面板并滚动到某个条目"
+  这类语义得再扩 payload——但那会让 `open` 逐渐变成一个小脚本语言，**刻意不做**。
+- **未做真机走查**：蓝图编辑器属性面板里 `open` 的 `payload.panel` 输入控件（下拉还是文本框）
+  尚未实现——本轮只做引擎与校验，**属性面板的编辑 UI 不是本轮范围**（规划 §15.10.2 只要求
+  TS + Rust + 引擎 + 执行器 + 文档 + 门禁）。用户目前可通过 JSON 视图编辑该字段。
+
 ### 第 149 轮 · D268：程序档案的**阶段 3 落地**——三条新命令（封面 / 设为封面 / 主 exe 候选）+ F1–F8 + D-8（2026-12-10）
 
 本轮执行 `docs/roadmap/program-panels-plan.md` §15.13 的**阶段 3**（"程序档案 F1–F8 + 三条新命令"）。

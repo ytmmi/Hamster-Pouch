@@ -937,6 +937,9 @@ if (dbPath && existsSync(dbPath)) {
       navigateLayer: (layerKey) => ops.push(`navigate ${layerKey}`),
       applyOverlay: () => ops.push("overlay"),
       showOverlayPanel: () => ops.push("float"),
+      // D268 新增的两条（`open` 动作）：执行器只按面板 id / fileId，**不带路径**。
+      openPanel: (panelId) => ops.push(`open ${panelId}`),
+      openProgram: (fileId) => ops.push(`launch ${fileId}`),
     });
     engine.dispatch({ trigger: "click", target });
     return ops;
@@ -1078,6 +1081,9 @@ if (dbPath && existsSync(dbPath)) {
       navigateLayer: (layerKey) => ops.push(`navigate ${layerKey}`),
       applyOverlay: () => ops.push("overlay"),
       showOverlayPanel: () => ops.push("float"),
+      // D268 新增的两条（`open` 动作）：执行器只按面板 id / fileId，**不带路径**。
+      openPanel: (panelId) => ops.push(`open ${panelId}`),
+      openProgram: (fileId) => ops.push(`launch ${fileId}`),
     });
     engine.dispatch(input);
     return ops.join(" ; ");
@@ -1219,6 +1225,9 @@ if (dbPath && existsSync(dbPath)) {
       navigateLayer: (layerKey) => ops.push(`navigate ${layerKey}`),
       applyOverlay: () => ops.push("overlay"),
       showOverlayPanel: () => ops.push("float"),
+      // D268 新增的两条（`open` 动作）：执行器只按面板 id / fileId，**不带路径**。
+      openPanel: (panelId) => ops.push(`open ${panelId}`),
+      openProgram: (fileId) => ops.push(`launch ${fileId}`),
     });
     engine.dispatch(input);
     return ops.join(" ; ");
@@ -1345,6 +1354,148 @@ if (dbPath && existsSync(dbPath)) {
     sourceDispatch("dir:src-1/manga", []) === "" &&
       sourceDispatch("dir:src-1/other", ["manga"]) === "",
     `无标记=${sourceDispatch("dir:src-1/manga", []) || "（无）"} 换 key=${sourceDispatch("dir:src-1/other", ["manga"]) || "（无）"}`,
+  );
+}
+
+// ============================== D268：`open` 动作（带载荷打开面板）==============================
+//
+// 规划 §15.10.2：`open` = **带载荷打开某个面板**，与 `show`（显隐图上已有的控件）不同。
+// 本节钉住四件事：
+//   ① `payload.panel` 原样交给执行器（"开哪个"由载荷说，不由 target 推）；
+//   ② `payload.launch: true` 才启动，且**只传 fileId**（安全边界：蓝图不携带路径）；
+//   ③ 缺 `payload.panel` ⇒ 什么都不做（不猜、不崩）；
+//   ④ **取值域与 Rust 同步**：`BLUEPRINT_ACTION_OPS` 含 `open`，且 `open` 落在
+//      `payload` 白名单之外时不可能通过校验（见 `blueprint-node-check`）。
+{
+  // `BlueprintEngine` 已在文件顶部 import（本节只是新增断言，不重复引入）。
+  const config = await import(pathToFileURL(`${ROOT}/packages/config/src/index.ts`).href);
+
+  /** 造一份最小的「程序预览 → 双击 → open」图（v3）。 */
+  const openGraph = (payload) => ({
+    schema_version: 3,
+    layers: [{ key: "l_main", name: "主界面" }],
+    nodes: [
+      { key: "ui", type: "interface", layer: "l_main" },
+      { key: "blk", type: "layout_block", layer: "l_main", name: "中栏" },
+      { key: "c_pp", type: "control", layer: "l_main", panel_id: "programpreview" },
+      { key: "k_prog", type: "class", layer: "l_main", control: "c_pp", media_type: "unlimited" },
+      { key: "o_prog", type: "object", layer: "l_main", class: "k_prog", scope: "double_clicked" },
+      { key: "e_prog", type: "event", layer: "l_main", trigger: "double_click", target: "o_prog" },
+      {
+        key: "a_open",
+        type: "action",
+        layer: "l_main",
+        op: "open",
+        target: "c_pp",
+        ...(payload === undefined ? {} : { payload }),
+      },
+    ],
+    edges: [
+      { from: "ui", to: "blk", kind: "contains", order: 1 },
+      { from: "blk", to: "c_pp", kind: "contains", order: 2 },
+      { from: "c_pp", to: "k_prog", kind: "contains", order: 3 },
+      { from: "k_prog", to: "o_prog", kind: "contains", order: 4 },
+      { from: "o_prog", to: "e_prog", kind: "on", order: 5 },
+      { from: "e_prog", to: "a_open", kind: "fires", order: 6 },
+    ],
+  });
+
+  /** 驱动并收集执行器收到的操作。 */
+  const driveOpen = (payload, fileId = "prog-1") => {
+    const engine = new BlueprintEngine();
+    engine.setGraph(openGraph(payload));
+    engine.setLayer("l_main");
+    const ops = [];
+    engine.setExecutor({
+      showPanel: (id) => ops.push(`show ${id}`),
+      hidePanel: (id) => ops.push(`hide ${id}`),
+      togglePanel: (id) => ops.push(`toggle ${id}`),
+      collapsePanels: () => ops.push("collapse"),
+      expandPanels: () => ops.push("expand"),
+      playFile: (id) => ops.push(`play ${id}`),
+      navigateLayer: (k) => ops.push(`navigate ${k}`),
+      applyOverlay: () => ops.push("overlay"),
+      showOverlayPanel: () => ops.push("float"),
+      openPanel: (panelId) => ops.push(`open ${panelId}`),
+      openProgram: (id) => ops.push(`launch ${id}`),
+    });
+    engine.dispatch({
+      trigger: "double_click",
+      target: { mediaType: "program", fileId, marks: [] },
+    });
+    return ops.join(" ; ");
+  };
+
+  check(
+    "D268 `open` 动作：`payload.panel` 原样交给执行器（不靠 target 推面板 id）",
+    driveOpen({ panel: "programprofile" }) === "open programprofile",
+    driveOpen({ panel: "programprofile" }) || "（无动作）",
+  );
+  check(
+    "D268 `open` + `payload.launch: true`：先打开面板、再**只带 fileId** 启动（蓝图不携带路径）",
+    (() => {
+      const got = driveOpen({ panel: "programprofile", launch: true });
+      // 顺序固定：先 open 再 launch；launch 的参数必须是 fileId 而不是任何路径。
+      return got === "open programprofile ; launch prog-1" && !/exe|\/|\\/.test(got.split("launch ")[1] ?? "");
+    })(),
+    driveOpen({ panel: "programprofile", launch: true }) || "（无动作）",
+  );
+  check(
+    "D268 `open` 缺 `payload.panel` ⇒ **什么都不做**（不猜、不崩）",
+    driveOpen({}) === "" && driveOpen(undefined) === "" && driveOpen({ launch: true }) === "",
+    `空载荷=${driveOpen({}) || "（无）"} 无载荷=${driveOpen(undefined) || "（无）"}`,
+  );
+  check(
+    "D268 `payload.launch` **不是 true 就不启动**（`false` / 缺省 / 非布尔一律不启动）",
+    driveOpen({ panel: "programprofile", launch: false }) === "open programprofile" &&
+      driveOpen({ panel: "programprofile" }) === "open programprofile" &&
+      // 非布尔（字符串 "true"）也不启动：那是"看起来配了、实际靠猜"的形态。
+      driveOpen({ panel: "programprofile", launch: "true" }) === "open programprofile",
+  );
+  check(
+    "D268 `open` 与 `show` **不互相替代**：`show` 按 target 解析 panel_id，`open` 按载荷",
+    // 同一张图里把 op 换成 show：走的是 target（c_pp）的 panel_id = programpreview。
+    (() => {
+      const g = openGraph({ panel: "programprofile" });
+      g.nodes = g.nodes.map((n) => (n.key === "a_open" ? { ...n, op: "show" } : n));
+      const engine = new BlueprintEngine();
+      engine.setGraph(g);
+      engine.setLayer("l_main");
+      const ops = [];
+      engine.setExecutor({
+        showPanel: (id) => ops.push(`show ${id}`),
+        hidePanel: () => {},
+        togglePanel: () => {},
+        collapsePanels: () => {},
+        expandPanels: () => {},
+        playFile: () => {},
+        navigateLayer: () => {},
+        applyOverlay: () => {},
+        showOverlayPanel: () => {},
+        openPanel: (id) => ops.push(`open ${id}`),
+        openProgram: () => {},
+      });
+      engine.dispatch({
+        trigger: "double_click",
+        target: { mediaType: "program", fileId: "prog-1", marks: [] },
+      });
+      // show → programpreview（target 的面板）；open → programprofile（载荷）。
+      return ops.join(" ; ") === "show programpreview";
+    })(),
+    "两者若可互替，`open` 就没有存在的必要了",
+  );
+  check(
+    "D268 `open` 的取值域两端一致：TS `BLUEPRINT_ACTION_OPS` 含 `open`，Rust `ActionOp` 也有",
+    config.BLUEPRINT_ACTION_OPS.includes("open") &&
+      (() => {
+        const src = readFileSync(
+          `${ROOT}/crates/hp-core/src/blueprint_types.rs`,
+          "utf8",
+        );
+        return (
+          /ActionOp::Open => "open"/.test(src) && /"open" => Some\(ActionOp::Open\)/.test(src)
+        );
+      })(),
   );
 }
 

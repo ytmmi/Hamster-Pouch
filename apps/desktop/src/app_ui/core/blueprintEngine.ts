@@ -105,6 +105,28 @@ export interface BlueprintExecutor {
    * （圆角/阴影/标签隐藏/叠放层级），并带上属于该浮层的内容面板。
    */
   applyOverlay: (request: OverlayHostRequest) => void;
+  /**
+   * **带载荷打开某个面板**（`open` 动作，D268）。
+   *
+   * 与 `showPanel` 的区别：那个是"显隐一个已经在图上的控件"（按节点解析出 panel_id），
+   * 这个是"按**面板 id**直接打开"——`open` 的全部语义就在 `payload.panel` 上，
+   * 不需要图上存在对应的控件节点。
+   *
+   * 宿主实现应当复用 `focusPanel`（已存在则激活、不存在则按需创建），
+   * 因此它**不会**因为"默认图上没有这个面板"而失败。
+   */
+  openPanel: (panelId: string) => void;
+  /**
+   * **启动一个已登记的程序**（`open` 动作 + `payload.launch: true`，D268）。
+   *
+   * ⚠️ **安全边界**：执行器只能拿 `fileId` 去调 `program.launch`——
+   * **绝不**把 `resolvedPath` 或任何路径回传到蓝图文档里。
+   *
+   * 理由：蓝图是**用户可编辑的文档**，若 `open` 的载荷能表达路径，
+   * 那它就变成绕过 `program.launch` 三道校验（只启动库里的值 / canonicalize 后仍在
+   * 程序根下 / `hidden_command` + `arg`）的一条通道。这里刻意只留 `fileId`。
+   */
+  openProgram: (fileId: string) => void;
 }
 
 /** dispatch 入参（单击/双击/选中变化 + 目标条目）。 */
@@ -551,6 +573,33 @@ export class BlueprintEngine {
             break;
           }
           executor.navigateLayer(layerKey);
+        }
+        break;
+      }
+      case "open": {
+        // **带载荷打开某个面板**（D268）。载荷形状 `{ panel, launch? }`。
+        //
+        // 与 `show` 的分工：`show` 显隐**图上已有**的控件（按节点→panel_id 解析）；
+        // `open` 直接按**面板 id** 打开——程序档案这类"不一定要在默认图上"的面板
+        // 因此能被"双击一个程序"打开。
+        //
+        // 校验已在前端（`validateActionPayload`）与 Rust（`blueprint_validate`）做过，
+        // 这里仍做一次**防御性判空**：引擎可能拿到旧文档或手改的 JSON。
+        const payload = action.payload as
+          | { panel?: string; launch?: boolean }
+          | undefined;
+        const panelId = payload?.panel;
+        if (typeof panelId !== "string" || panelId.length === 0) {
+          this.log(`[engine] open 动作 ${action.key} 缺 payload.panel，跳过`);
+          break;
+        }
+        executor.openPanel(panelId);
+        // `launch: true` = 再启动一次当前选中的程序（只对程序目标有意义）。
+        //
+        // ⚠️ 只传 `fileId`：路径由 `program.launch` 从库里取（三道边界不动）。
+        // 蓝图文档里**不出现任何路径**，因此这条动作绕不过那三道校验。
+        if (payload?.launch === true && input.target.fileId) {
+          executor.openProgram(input.target.fileId);
         }
         break;
       }

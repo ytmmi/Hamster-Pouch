@@ -11,6 +11,7 @@ import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
 import { PANEL_MIN_SIZE, resolveOverlayPosition } from "@hamster-pouch/config";
 
 import type { Translate } from "../i18n";
+import { programLaunch } from "../shared/api";
 import { collapseGroup, expandGroup } from "../shared/blueprintLayout";
 import { switchLayer } from "../shared/blueprintRuntime";
 import type { StatusType } from "../shared/types";
@@ -220,6 +221,46 @@ export function useBlueprintExecutor(deps: BlueprintExecutorDeps): BlueprintExec
           seen.add(panel.api.group.id);
           expandGroup(panel.api.group);
         }
+      },
+      /**
+       * **带载荷打开某个面板**（`open` 动作，D268）。
+       *
+       * 复用 `focusPanel`：已存在则激活、不存在则按需创建。因此它与 `showPanel`
+       * 的差别不在"怎么显示"，而在**来源**——`open` 按 `payload.panel` 直接指名，
+       * 不需要图上存在一个对应那个面板的控件节点。
+       *
+       * `floating` 固定 `false`：`open` 的语义是"打开这个面板"，不是"把它浮起来"；
+       * 要浮动请用 `show` + `payload.floating`。
+       */
+      openPanel: (panelId: string) => {
+        lastShownRef.current = panelId;
+        focusPanel(panelId, false);
+      },
+      /**
+       * **启动一个已登记的程序**（`open` 动作 + `payload.launch: true`，D268）。
+       *
+       * ⚠️ **安全边界**：这里**只能**拿 `fileId` 调 `program.launch`——路径由后端
+       * 从库里取（三道边界：只启动库里的值 / `canonicalize` 后仍在程序根下 /
+       * `hidden_command` + `arg`）。
+       *
+       * 蓝图是**用户可编辑的文档**：若这条动作能携带路径，它就成了绕过那三道校验的
+       * 一条缝。因此本方法**不接收**、也**不转交**任何路径。
+       *
+       * 失败只写状态栏：启动失败（缺 DLL / 需要管理员）是用户能理解的结果，
+       * 不该让蓝图执行链崩掉。
+       */
+      openProgram: (fileId: string) => {
+        if (!repoId) return;
+        void programLaunch({ repoId, fileId })
+          .then((outcome) => {
+            // `run === null` = 还没设主 exe（合法状态，不是错误）。
+            if (outcome.run === null) {
+              status(t("program.profile.noExe"), "info");
+            }
+          })
+          .catch((e: unknown) => {
+            status(e instanceof Error ? e.message : String(e), "error");
+          });
       },
       playFile: (fileId: string, mediaType?: string) => {
         // 双击媒体 = 显示对应面板并播放：两个面板都是 DOM `<video>`（与查看器同构，

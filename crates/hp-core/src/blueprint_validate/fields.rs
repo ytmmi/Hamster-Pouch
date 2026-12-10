@@ -14,7 +14,21 @@ use crate::blueprint_types::{
     ActionOp, CLASS_MEDIA_TYPES, NodeType, class_media_type_in_panel_domain,
     class_media_types_for_panel, is_valid_class_media_type, subclass_formats_for,
 };
+use crate::panel_facts_generated::BUILTIN_PANEL_FACTS;
 use std::collections::HashMap;
+
+/// 这个 id 是不是**宿主内置面板**（`open` 动作的 `payload.panel` 白名单）。
+///
+/// 判据用 `BUILTIN_PANEL_FACTS`（由 `pnpm gen:panel-facts` 从
+/// `packages/config/src/panels.ts` 生成）——**不是**另抄一份面板 id 清单：
+/// 抄一份之后"加了面板但 `open` 不认"会静默发生，而两处都是合法字符串。
+///
+/// **插件面板不在白名单内**：`open` 的载荷是**用户可编辑的蓝图文档**，若允许任意
+/// 插件面板 id，卸载插件后那条动作就变成一个指向不存在目标的悬空载荷——
+/// 而它在保存时是合法的。插件面板要用 `open` 时，走"先在内置面板里做入口"那条路。
+fn is_builtin_panel_id(id: &str) -> bool {
+    BUILTIN_PANEL_FACTS.iter().any(|fact| fact.0 == id)
+}
 
 /// 校验单个节点字段与引用（按注册表的 `severity` 分级）。
 ///
@@ -342,6 +356,9 @@ fn validate_node_fields(
                     }
                     // 界面跳转：目标必须是界面节点（D48）；指向浮层为硬错误（D50）。
                     Some(ActionOp::Navigate) => actual == NodeType::Interface,
+                    // **带载荷打开某个面板**（D268）：目标与 `show` 同（面板控件）；
+                    // "开哪个"由 `payload.panel` 说，见下面单独的 payload 校验。
+                    Some(ActionOp::Open) => actual == NodeType::Control,
                     None => true,
                 };
                 if !ok {
@@ -350,6 +367,42 @@ fn validate_node_fields(
                         op.map(|o| o.as_str()).unwrap_or("?"),
                         actual
                     ));
+                }
+            }
+            // **`open` 的 payload 校验**（D268）。
+            //
+            // 两条硬约束：
+            // 1. `payload.panel` 必须存在且是**宿主内置面板 id**——否则执行器拿到一个
+            //    打不开的名字，用户双击之后"什么都没发生"；
+            // 2. `payload.launch` 若给，必须是布尔（字符串 `"true"` 会被执行器当成真值，
+            //    那正是"看起来能配、实际行为靠猜"的形态）。
+            //
+            // **`panel` 缺失是硬错误**：`open` 的全部语义就在这个字段上，缺了它
+            // 这条动作没有任何意义（不像 `show` 可以靠 target 推出来）。
+            if matches!(op, Some(ActionOp::Open)) {
+                match &node.payload {
+                    None => {
+                        errors.push(format!(
+                            "动作节点 {key} 是 open，必须给出 payload.panel（要打开哪个面板）"
+                        ));
+                    }
+                    Some(payload) => {
+                        match payload.get("panel").and_then(|v| v.as_str()) {
+                            None => errors
+                                .push(format!("动作节点 {key} 的 payload.panel 缺失或不是字符串")),
+                            Some(panel) if !is_builtin_panel_id(panel) => {
+                                errors.push(format!(
+                                    "动作节点 {key} 的 payload.panel 不是宿主内置面板 id: {panel}"
+                                ));
+                            }
+                            Some(_) => {}
+                        }
+                        if let Some(launch) = payload.get("launch")
+                            && !launch.is_boolean()
+                        {
+                            errors.push(format!("动作节点 {key} 的 payload.launch 必须是布尔"));
+                        }
+                    }
                 }
             }
         }

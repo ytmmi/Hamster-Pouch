@@ -102,6 +102,23 @@ export const BLUEPRINT_TRIGGERS = ["click", "double_click", "selection_change"] 
 export type BlueprintTrigger = (typeof BLUEPRINT_TRIGGERS)[number];
 
 /** 动作取值域（动作节点 `op`；含界面跳转 `navigate`，D48）。 */
+/**
+ * 动作节点的 `op` 取值域（RFC 0007 决策 1 / D268）。
+ *
+ * ## `open` 是 D268 唯一新增的一档
+ *
+ * `open` = **带载荷打开某个面板**：`payload` 形状
+ * `{ panel: <panelId>, launch?: boolean }`。
+ *
+ * **与 `show` 的区别**（两者不互相替代）：
+ * - `show`：显示 / 激活一个**已经在图上**的面板控件（目标是一个节点 key）；
+ * - `open`：按**面板 id** 打开某个面板并可选地带载荷（目标是 `control`，载荷说"开哪个"）。
+ *
+ * 为什么需要它：程序预览要表达"双击程序 → 打开**程序档案**面板并载入这个程序"，
+ * 而 `show` 只能"把一个图上的控件显示出来"——程序档案在不在默认图上、是不是同一个
+ * 控件实例，都不是"双击一个程序"能决定的。`open` 让蓝图第一次能表达
+ * "打开 A 面板去看 B"这种**跨面板导航**。
+ */
 export const BLUEPRINT_ACTION_OPS = [
   "show",
   "hide",
@@ -109,6 +126,8 @@ export const BLUEPRINT_ACTION_OPS = [
   "collapse",
   "expand",
   "navigate",
+  // D268：带载荷打开某个面板（`payload.panel` + 可选 `payload.launch`）。
+  "open",
 ] as const;
 export type BlueprintActionOp = (typeof BLUEPRINT_ACTION_OPS)[number];
 

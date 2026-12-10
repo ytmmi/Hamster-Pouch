@@ -538,6 +538,21 @@ pub enum ActionOp {
     Expand,
     /// 界面跳转：切换到目标界面（页面）。
     Navigate,
+    /// **带载荷打开某个面板**（D268 / 规划 §15.10.2）。
+    ///
+    /// 与 [`ActionOp::Show`] 的区别（两者不互相替代）：
+    /// - `Show`：显隐一个**已经在图上**的面板控件（目标是节点 key）；
+    /// - `Open`：按**面板 id** 打开某个面板，载荷说明开哪个、要不要顺带启动。
+    ///
+    /// `payload` 形状：`{ "panel": <panelId>, "launch": <bool> }`。
+    /// `panel` ∈ `BUILTIN_PANEL_IDS`（宿主内置 19 个）——门禁与 `validate` 都按它校验。
+    ///
+    /// **为什么不是新增节点类型**（12 种不动）：程序需要的三种语义
+    /// （"在哪个面板上" / "对什么条目" / "打开什么"）分别由**类目 `media_type`**、
+    /// **标记**、**动作 op** 表达。新增第 13 种节点要同步 TS 清单、
+    /// Rust `NodeType::BUILTINS: [NodeType; 12]`（长度写在类型里）、`check-doc-facts`
+    /// 的锚点句与文档 5 处计数——代价与 D262 那次标记扩容同形，而收益为零。
+    Open,
 }
 
 impl ActionOp {
@@ -549,6 +564,7 @@ impl ActionOp {
             ActionOp::Collapse => "collapse",
             ActionOp::Expand => "expand",
             ActionOp::Navigate => "navigate",
+            ActionOp::Open => "open",
         }
     }
 
@@ -560,6 +576,7 @@ impl ActionOp {
             "collapse" => Some(ActionOp::Collapse),
             "expand" => Some(ActionOp::Expand),
             "navigate" => Some(ActionOp::Navigate),
+            "open" => Some(ActionOp::Open),
             _ => None,
         }
     }
