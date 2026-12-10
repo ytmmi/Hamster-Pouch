@@ -749,6 +749,30 @@ CREATE TABLE album_sync_state (
 );
 ```
 
+#### 4.6.1 相册「计数」与「列表」必须同口径（D270 / D-7）
+
+`album_member` 上的两条读路径必须**逐项同口径**，否则界面会出现"行尾的数字与点进去
+的条数不一致"：
+
+| 路径 | 落点 | 过滤条件 |
+| --- | --- | --- |
+| 列表（分页） | `RepoDb::query_album_members_page_with_owner` | 子树 CTE + 在线源 + `missing_status = 0` + 排除前缀 + **五个媒体属性布尔** |
+| 计数 | `RepoDb::count_visible_album_members` | **同上五项，一字不差**（只把 `SELECT` 列换成 `COUNT(*)`） |
+
+**修正了什么（D270）**：计数原本只吃 `album_id`，即"子树里所有可见成员行"，**不按属性过滤**；
+而分页有五个布尔。这在真实库里可达——相册属性会被子相册**继承**（`resolve_media_type` 沿
+`parent_album_id` 向上找），而 `set_media_type` 只在**被设置的那个相册**上移除不匹配成员；
+改父相册属性时子相册的成员**没有人清理**，于是有效属性变窄、成员行没变，计数就大过列表。
+
+**为什么形参是五个 `bool` 而不是一个集合**：与 `query_album_members_page` **顺序逐一对应**，
+调用方从 `AlbumMediaType::member_flags()` 一次展开；两处各写一遍 `match` 正是
+"列表与计数不一致"的来源（D113 记过的同形态缺陷）。`count_album_members`（原始成员行数、
+不做任何视图过滤）**不参与**这条口径——它服务存储层自检。
+
+**下游依赖**：`album.list` 的 `AlbumItem::member_count` 与阶段 4 的相册程序角标
+（`AlbumItem::program_count`）都从这条计数取数；两者共用 `program` 位，因此"角标说有 3 个程序"
+与"点进去的条数"由同一条 SQL 决定。
+
 ### 4.7 操作历史 `ops_history`
 
 ```sql

@@ -263,7 +263,11 @@ ratingCount, colorCount, aiUndoCount, syncAlbumCount, childSourceCount }`。
   （`hp-album` 的 `visible_members`）、以及 `source.tree` 建树**之前**的相对路径过滤。
   判定口径单点定义在 `EXCLUDED_PATH_PREDICATE`（`crates/hp-repo/src/source_exclusion_repo.rs`）。
 - `count_files` / `count_album_members` 这类**原始计数**刻意不带过滤（它们回答"库里有多少行"）；
-  界面数字请用过滤版本（如 `RepoDb::count_visible_album_members`）。
+  界面数字请用过滤版本 `RepoDb::count_visible_album_members`——**它自 D270（D-7）起与
+  `query_album_members_page` 吃同一组五个媒体属性布尔**（形参顺序与分页逐一对应，调用方从
+  `AlbumMediaType::member_flags()` 一次展开），因此"相册行尾的数字"恒等于"点进去的条数"。
+  修正前它只走子树 CTE、不按属性过滤，属性被子相册**继承**收窄时会计出比列表大的数
+  （界面表现：行尾写 3、点进去一个也没有）。
 - 排除整个源不在本功能范围内：那正是卸载。
 
 添加媒体源由**原生文件夹对话框选取目录**触发，UI **不传 `alias`**：源名称默认取所选文件夹名（`source_tree` 在 `alias` 为空时回退到路径末级段）。别名的创建入口只在「已添加的媒体源」条目上（`source.rename`），添加时不可填别名。`alias` 参数保留在命令契约中以兼容桥接层与嵌套源场景。

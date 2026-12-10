@@ -342,15 +342,32 @@ pub(crate) fn album_remove_member(
 /// album.list：列出仓库下全部相册。
 ///
 /// 每项的 `member_count` 是该相册**子树**的可见成员数（D244）：与 `album.members` 的
-/// 分页走同一个递归 CTE（`ALBUM_SUBTREE_CTE`），因此"行尾的数字"与"点进去看到的条数"
-/// 永不脱节——这正是缺陷 0051 的另一半。
+/// 分页走同一个递归 CTE（`ALBUM_SUBTREE_CTE`）**与同一组媒体属性布尔**（D270 / D-7），
+/// 因此"行尾的数字"与"点进去看到的条数"永不脱节——这正是缺陷 0051 的另一半。
+///
+/// **为什么计数也要属性布尔**：只走子树 CTE 而不按属性过滤，会让"属性收得比成员窄"的
+/// 相册出现"列表 10 条、行尾写 0"。这条在真实库里可达——属性会被子相册**继承**，
+/// 而 `set_media_type` 只在设置那一刻清理不匹配成员，继承关系改变时没人重跑那一步。
 #[tauri::command]
 pub(crate) fn album_list(repo_id: String, state: State<AppState>) -> ApiResponse<Vec<AlbumItem>> {
     let outcome = with_repo(&state, &repo_id, |db| {
         let albums = db.list_albums(&repo_id)?;
         let mut items = Vec::with_capacity(albums.len());
         for a in albums {
-            let count = db.count_visible_album_members(a.id.as_str())?;
+            // 计数与分页**取同一组布尔**：`effective_media_type` 解析继承、
+            // `member_flags` 展开成五位——两处各写一遍 `match` 正是"列表与计数不一致"
+            // 的来源（D113 记过的同形态缺陷），这里与 `album_members` 逐字同源。
+            let media_type = AlbumService::effective_media_type(db, a.id.as_str())?;
+            let (want_image, want_video, want_audio, want_document, want_program) =
+                media_type.member_flags();
+            let count = db.count_visible_album_members(
+                a.id.as_str(),
+                want_image,
+                want_video,
+                want_audio,
+                want_document,
+                want_program,
+            )?;
             items.push(album_to_item(a, count));
         }
         Ok(items)

@@ -274,7 +274,7 @@ fn subtree_members_include_child_albums_and_dedupe() {
         "父相册必须列出子相册的成员，且 shared 只出现一次"
     );
     assert_eq!(
-        db.count_visible_album_members(parent.id.as_str())
+        db.count_visible_album_members(parent.id.as_str(), true, true, true, true, true)
             .expect("统计失败"),
         3,
         "计数必须与分页同口径（子树聚合、按文件去重）"
@@ -285,7 +285,7 @@ fn subtree_members_include_child_albums_and_dedupe() {
         .expect("查询失败");
     assert_eq!(child_rows.len(), 2, "子相册不反向包含父相册的成员");
     assert_eq!(
-        db.count_visible_album_members(child.id.as_str())
+        db.count_visible_album_members(child.id.as_str(), true, true, true, true, true)
             .expect("统计失败"),
         2,
     );
@@ -312,7 +312,7 @@ fn moving_album_under_parent_updates_parent_membership() {
         .expect("加成员失败");
 
     assert_eq!(
-        db.count_visible_album_members(target.id.as_str())
+        db.count_visible_album_members(target.id.as_str(), true, true, true, true, true)
             .expect("统计失败"),
         0,
         "成为子相册之前，目标相册看不到它的成员"
@@ -322,7 +322,7 @@ fn moving_album_under_parent_updates_parent_membership() {
     db.update_album_parent(moving.id.as_str(), Some(target.id.as_str()))
         .expect("改父级失败");
     assert_eq!(
-        db.count_visible_album_members(target.id.as_str())
+        db.count_visible_album_members(target.id.as_str(), true, true, true, true, true)
             .expect("统计失败"),
         1,
         "成为子相册之后，目标相册的计数必须立刻包含它的成员"
@@ -489,5 +489,118 @@ fn missing_album_is_not_found() {
         matches!(err, hp_core::HpError::NotFound(_)),
         "应当是 NotFound，实际 {err:?}"
     );
+    db.close().expect("关闭失败");
+}
+
+/// **D-7（D270）回归**：计数必须吃**与分页同一组**媒体属性布尔。
+///
+/// ## 修的是什么
+///
+/// 旧签名 `count_visible_album_members(album_id)` 只走子树 CTE、**不按属性过滤**，
+/// 而 `query_album_members_page_with_owner` 有五个布尔。于是"属性收得比成员窄"时，
+/// 界面行尾的数字比列表条数大——用户看到"这里 3 个"，点进去一个也没有。
+///
+/// ## 为什么这在真实库里**可达**（不是假想的不变式）
+///
+/// `set_media_type` 只在**被设置的那个相册**上移除不匹配的成员；而属性会被子相册
+/// **继承**（`resolve_media_type` 沿 `parent_album_id` 向上找）。改父相册的属性时，
+/// 子相册的成员**没有人清理**——它的有效属性变了，成员行没变。本用例走的正是这条路。
+///
+/// 阶段 4 的相册角标（`AlbumItem.program_count`）依赖这条：不修的话角标会变成
+/// "说有 3 个程序、点进去一个也没有"。
+#[test]
+fn member_count_takes_the_same_media_type_flags_as_the_page() {
+    let path = temp_path("album_page_count_flags");
+    let mut db = RepoDb::create(&path, "仓库").expect("创建仓库失败");
+    let s = db
+        .mount_source("repo-1", "C:/photos", None, None)
+        .expect("挂载失败");
+
+    // 两条图片 + 一条程序：属性收窄成「程序」之后只该剩那一条。
+    let img_a = seed_file(&mut db, &s.id, "a.jpg", MediaType::Image);
+    let img_b = seed_file(&mut db, &s.id, "b.jpg", MediaType::Image);
+    let prog = seed_file(&mut db, &s.id, "Games/Alice", MediaType::Program);
+
+    let parent = db
+        .create_album(
+            "repo-1",
+            "父",
+            AlbumKind::Fixed,
+            Some(AlbumMediaType::Unlimited),
+            None,
+        )
+        .expect("创建相册失败");
+    // 子相册不设属性 ⇒ 继承父相册（这正是"继承会让计数与列表分叉"的入口）。
+    let child = db
+        .create_album(
+            "repo-1",
+            "子",
+            AlbumKind::Fixed,
+            None,
+            Some(parent.id.as_str()),
+        )
+        .expect("创建子相册失败");
+    for f in [&img_a, &img_b, &prog] {
+        db.add_album_member(child.id.as_str(), f.as_str(), AddedBy::User, false)
+            .expect("加成员失败");
+    }
+
+    // 起点：父相册「无限制」⇒ 三条全可见，计数 = 列表 = 3。
+    let (rows, _) = db
+        .query_album_members_page(child.id.as_str(), true, true, true, true, true, None, 50)
+        .expect("查询失败");
+    assert_eq!(rows.len(), 3);
+    assert_eq!(
+        db.count_visible_album_members(child.id.as_str(), true, true, true, true, true)
+            .expect("统计失败"),
+        3,
+    );
+
+    // 改**父相册**的属性 ⇒ 子相册继承「程序」，而它的成员行**没有被清理**。
+    db.update_album_media_type(parent.id.as_str(), Some(AlbumMediaType::Program))
+        .expect("改父级属性失败");
+
+    let (rows, _) = db
+        .query_album_members_page(
+            child.id.as_str(),
+            false,
+            false,
+            false,
+            false,
+            true,
+            None,
+            50,
+        )
+        .expect("查询失败");
+    assert_eq!(rows.len(), 1, "继承「程序」之后列表只剩那一条程序行");
+    assert_eq!(
+        db.count_visible_album_members(child.id.as_str(), false, false, false, false, true)
+            .expect("统计失败"),
+        1,
+        "计数必须与列表同窄；旧的「不过滤属性」口径会写 3（缺陷 D-7 的原始形态）"
+    );
+
+    // 反向：把五个布尔**全关**掉时两边都必须是 0——否则"属性一个都不收"的相册
+    // 仍会显示一个非零数字（同一个缺陷的另一种表现）。
+    let (rows, _) = db
+        .query_album_members_page(
+            child.id.as_str(),
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+            50,
+        )
+        .expect("查询失败");
+    assert!(rows.is_empty());
+    assert_eq!(
+        db.count_visible_album_members(child.id.as_str(), false, false, false, false, false)
+            .expect("统计失败"),
+        0,
+        "五个布尔全关时计数必须是 0（与列表一致）"
+    );
+
     db.close().expect("关闭失败");
 }

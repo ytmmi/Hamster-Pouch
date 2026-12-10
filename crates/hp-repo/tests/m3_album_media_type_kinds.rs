@@ -232,53 +232,107 @@ fn member_flags_are_derived_from_contains() {
     }
 }
 
-/// 计数与列表同口径：`count_visible_album_members` 不得比列表多或少。
+/// **D-7 / D270 修正后的口径**：计数与分页**逐项相等**，不再有"计数不过滤属性"这一说。
 ///
-/// **两处刻意不同的口径，本用例把边界说清**：
-/// - `count_visible_album_members` 数的是"子树里**可见**的成员行"（在线源 + 未缺失 +
-///   未被排除子目录），**不按媒体属性过滤**——它是相册树上的"这个相册有几个对象"，
-///   是**存储层事实**；
-/// - `album.members`（分页）还要再过一道**媒体属性**过滤。
+/// 修正前的形态（本用例原本写着的，也是缺陷本身）：`count_visible_album_members(album_id)`
+/// 只走子树 CTE、**不按属性过滤**，于是"属性收得比成员窄"时计数 > 列表——界面表现为
+/// "行尾写 3、点进去一个也没有"。用户在阶段 4 要用这个数字画相册角标（`program_count`），
+/// 不修就会被放大成"说有 3 个程序、点进去一个也没有"。
 ///
-/// 因此在"属性窄于成员集合"时两者**必然**不等，而这不是缺陷：设置属性时会
-/// **移除不匹配的成员**（`hp-album` 的 `set_media_type` 路径），所以真实的库里
-/// 不会出现"成员比属性多"。本用例诚实地把这个边界写出来，而不是造一个假的不变式。
+/// 现在两边取**同一组** `member_flags()`，因此对**每一种**属性都必须相等。
 #[test]
-fn member_count_counts_members_regardless_of_media_type() {
+fn member_count_matches_the_page_for_every_album_media_type() {
     let tmp = tempfile::tempdir().expect("临时目录");
-    for album_type in [
-        AlbumMediaType::Document,
-        AlbumMediaType::Program,
-        AlbumMediaType::Multimedia,
-    ] {
+    for album_type in ALL_ALBUM_MEDIA_TYPES {
         let dir = tempfile::tempdir_in(tmp.path()).expect("子目录");
         let (mut db, _source_id, ids) = setup(&dir);
-        let album_id = album_with(&mut db, album_type, &ids);
+        let album_id = album_with(&mut db, *album_type, &ids);
         let (i, v, a, d, p) = album_type.member_flags();
         let (rows, _) = db
             .query_album_members_page(&album_id, i, v, a, d, p, None, 100)
             .expect("查成员");
-        // 明细计数：`count_visible_album_members` 是**不加媒体属性过滤**的可见成员数。
-        let raw = db.count_visible_album_members(&album_id).expect("计数");
+        let count = db
+            .count_visible_album_members(&album_id, i, v, a, d, p)
+            .expect("计数");
         assert_eq!(
-            raw as usize,
-            ids.len(),
-            "属性 {} 的存储层计数应等于成员行数（它不按媒体属性过滤）",
-            album_type.as_str()
+            count as usize,
+            rows.len(),
+            "属性 {} 的计数 {count} 与列表 {} 必须相等（否则就是「列表 10 条、计数写 0」）",
+            album_type.as_str(),
+            rows.len()
         );
-        // 列表行数恰好等于 contains() 认下的那几档。
+        // 同时钉住"确实被属性过滤掉了东西"——否则相等可能只是因为全都收。
         let expected = ids
             .iter()
             .filter(|(mt, _)| album_type.contains(*mt))
             .count();
-        assert_eq!(
-            rows.len(),
-            expected,
-            "属性 {} 的列表行数必须与 contains() 逐项相等（区间 {:?}）",
-            album_type.as_str(),
-            rows.iter().map(|r| r.media_type).collect::<Vec<_>>()
-        );
+        assert_eq!(rows.len(), expected, "列表行数必须与 contains() 逐项相等");
     }
+}
+
+/// D-7 的**最小可复现场景**：属性比成员窄时，计数必须跟着窄。
+///
+/// 这里刻意构造真实库里可达的路径——相册**继承**父相册的属性（`resolve_media_type`），
+/// 而成员是在属性还没变的时候加进去的：`set_media_type` 只在**设置那一刻**移除不匹配成员，
+/// 继承关系改变时没人重跑那一步。此时若不按属性过滤计数，数字就比列表大。
+#[test]
+fn count_narrows_with_the_inherited_media_type() {
+    let tmp = tempfile::tempdir().expect("临时目录");
+    let dir = tempfile::tempdir_in(tmp.path()).expect("子目录");
+    let (mut db, _source_id, ids) = setup(&dir);
+
+    // 子相册：自己不设属性（`media_type = NULL`）⇒ 继承父相册。
+    let parent = db
+        .create_album(
+            "test-repo",
+            "父",
+            hp_core::AlbumKind::Fixed,
+            Some(AlbumMediaType::Unlimited),
+            None,
+        )
+        .expect("建父相册");
+    let child = db
+        .create_album(
+            "test-repo",
+            "子",
+            hp_core::AlbumKind::Fixed,
+            None,
+            Some(parent.id.as_str()),
+        )
+        .expect("建子相册");
+    // 全部六种媒体各一条成员（在"无限制"下都合法）。
+    for (_, id) in &ids {
+        db.add_album_member(child.id.as_str(), id, hp_core::AddedBy::User, false)
+            .expect("加成员");
+    }
+    // 父相册此时是"无限制"⇒ 六条全可见，计数 = 列表 = 6。
+    let (rows, _) = db
+        .query_album_members_page(child.id.as_str(), true, true, true, true, true, None, 100)
+        .expect("查成员");
+    assert_eq!(rows.len(), 6);
+    assert_eq!(
+        db.count_visible_album_members(child.id.as_str(), true, true, true, true, true)
+            .expect("计数"),
+        6
+    );
+
+    // 父相册改成「程序」⇒ 子相册继承它，而成员**没有被清理**（那一步只在
+    // `set_media_type` 的直接目标上跑，这里是"改父级"）。
+    db.update_album_media_type(parent.id.as_str(), Some(AlbumMediaType::Program))
+        .expect("改父级属性");
+
+    // 只有程序那一行还看得见。
+    let (i, v, a, d, p) = AlbumMediaType::Program.member_flags();
+    let (rows, _) = db
+        .query_album_members_page(child.id.as_str(), i, v, a, d, p, None, 100)
+        .expect("查成员");
+    assert_eq!(rows.len(), 1, "继承「程序」之后只应列出那一条程序行");
+    assert_eq!(
+        db.count_visible_album_members(child.id.as_str(), i, v, a, d, p)
+            .expect("计数"),
+        1,
+        "计数必须与列表同窄——旧的不过滤口径会写 6"
+    );
 }
 
 /// **真正要守住的那条一致性**：`set_media_type` 之后（成员已被移除到只剩匹配的），
@@ -309,7 +363,9 @@ fn after_applying_the_media_type_count_and_list_agree() {
         let (rows, _) = db
             .query_album_members_page(&album_id, i, v, a, d, p, None, 100)
             .expect("查成员");
-        let count = db.count_visible_album_members(&album_id).expect("计数");
+        let count = db
+            .count_visible_album_members(&album_id, i, v, a, d, p)
+            .expect("计数");
         assert_eq!(
             count as usize,
             rows.len(),

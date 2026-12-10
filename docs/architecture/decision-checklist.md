@@ -1508,6 +1508,29 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+### 第 151 轮 · D270：相册计数与列表**同口径**——`count_visible_album_members` 吃同一组属性布尔（D-7，2026-12-10）
+
+本轮执行 `docs/roadmap/program-panels-plan.md` §15.12 **裁决 4**（"D-7 本轮一起修，单独提交"）
+与 §15.9 的缺陷 **D-7**。它是阶段 4 的**前置**：相册角标（`AlbumItem.program_count`）要用这条
+计数，不先修就会被放大成"说有 3 个程序、点进去一个也没有"。
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **① 计数签名加五个媒体属性布尔**（`crates/hp-repo/src/album_repo.rs`）：`count_visible_album_members(album_id, want_image, want_video, want_audio, want_document, want_program)`。 | SQL 与 `query_album_members_page_with_owner` **逐字同构**——同走 `ALBUM_SUBTREE_CTE`、同四条过滤（`s.repo_id` / `s.mounted = 1` / `f.missing_status = 0` / `EXCLUDED_PATH_PREDICATE`）、同五组属性判据（`'image'` / `'video'` / `'audio'` / `IN ('text','pdf')` / `'program'`），只把 `SELECT` 列换成 `COUNT(*)`。形参顺序与分页**逐一对应**。 | **旧口径漏的正是属性这一项**：计数只走子树 CTE，于是"子树里所有可见成员行"都算上，而分页还过一道媒体属性。**这在真实库里可达**（不是假想的不变式）：属性会被子相册**继承**（`resolve_media_type` 沿 `parent_album_id` 向上找），而 `set_media_type` 只在**被设置的那个相册**上移除不匹配成员——改父相册属性时子相册的成员**没有人清理**，有效属性变窄、成员行没变，计数就大过列表。<br>**为什么用五个 `bool` 而不是一个集合或位标志**：与分页形参顺序逐一对应，调用方从 `AlbumMediaType::member_flags()` 一次展开；`clippy::too_many_arguments` 的豁免理由与分页那条完全一致（静态 SQL ⇒ 占位符个数固定、游标编号不随筛选集合浮动；而正确性恰恰依赖"哪一个布尔对应哪一档"）。 | `crates/hp-repo/tests/m3_album_media_type_kinds.rs` **9 条**（含改写后的 `member_count_matches_the_page_for_every_album_media_type`：对**每一种** `AlbumMediaType` 断言计数 == 列表，并追加"列表行数 == `contains()` 逐项相等"；新增 `count_narrows_with_the_inherited_media_type`：父相册 `Unlimited` → 改 `Program`，子相册继承后计数必须从 6 变 1）；`m3_album_members_paging.rs` **12 条**（新增 `member_count_takes_the_same_media_type_flags_as_the_page`：三条成员 / 继承收窄成「程序」后计数与列表都必须是 1，且五个布尔全关时必须都是 0）。<br>**变异实测**：把五组属性判据后面加一条 `OR 1 = 1`（等价于恢复旧口径）⇒ `member_count_matches_the_page_for_every_album_media_type`、`count_narrows_with_the_inherited_media_type`、`member_count_takes_the_same_media_type_flags_as_the_page` **三条全红**（7 passed / 2 failed + 11 passed / 1 failed）；恢复后 7 / 9 / 12 全绿。 |
+| **② `album.list` 的 `member_count` 改成走同一组布尔**（`apps/desktop/src-tauri/src/commands/album.rs`）。 | 每个相册先取 `AlbumService::effective_media_type`（解析继承），再用 `member_flags()` 展开成五元组传给计数。 | **展开只有一处实现**：与 `album.members` 的那三行**逐字同源**。若两处各写一个 `match`，"加了属性档位但只改了一边"会静默发生——那正是 D113 第 379 行记过的同形态缺陷。**为什么不把 `effective_media_type` 也下推进 SQL**：继承是沿 `parent_album_id` 向上找，SQL 里再写一遍递归就是第二套真值；`album.list` 的相册数量是"几十"量级，逐个解析没有成本问题。 | 桥接层 `cargo test` **161 passed**（既有用例覆盖 `album_list` 路径；`check:commands` 断言命令面形状不变，签名变化在仓储层不在命令层）。 |
+| **③ 文档补一条口径**（`docs/spec/database-schema.md` 新增 §4.6.1；`docs/spec/commands-events.md` 第 266 行改写）。 | 用一张表写清"列表与计数各自的过滤条件"，并点明 `count_album_members`（原始行数）**不参与**这条口径。 | 这两处原文都写着"界面数字请用过滤版本"却没说过滤什么——读者会以为它只是"排除了离线源与排除目录"，漏掉属性这一项正是缺陷本身。**写清下游依赖**（`member_count` 与阶段 4 的 `program_count` 同源）：否则后来的人会以为角标是另一条路。 | `check:doc-facts` **15/15**、`check:doc-status` exit 0、`check:status` OK。 |
+
+**本轮验证汇总**：`cargo test -p hp-repo`（三个相关测试文件）**7 / 9 / 12 全绿**；
+桥接层 `cargo test` **161 passed**；`check:fmt` 2/2（`cargo fmt` 后重跑测试仍全绿）。
+
+**如实登记的边界**：
+- **`visible_members`（`hp-album` 的全量路径）未改**：它本来就在 Rust 侧按 `media_type.contains(file.media_type)`
+  逐行过滤，口径已经是对的；本轮只修 SQL 侧那条计数。
+- **不改 `set_media_type` 的清理时机**：改父相册属性时子相册成员不清理，是"继承 + 只在直接目标上清理"
+  这个既有设计的必然后果，**不是本轮要改的东西**——计数与列表都如实反映"当前属性下看得见什么"，
+  用户把父相册属性改窄之后看到成员变少，才是正确行为。要"改父级时连带清理子树"是另一个决策。
+- **未做真机走查**：本轮判据全在仓储层与 SQL，界面表现（相册行尾数字）由阶段 4 的相册面板一并验证。
+
 ### 第 150 轮 · D269：蓝图新增 `open` 动作（带载荷打开面板）——阶段 5（2026-12-10）
 
 本轮执行 `docs/roadmap/program-panels-plan.md` §15.13 的**阶段 5**（"蓝图 `open` 动作：
@@ -1949,7 +1972,6 @@ D262 只解决了"**已登记**的程序根不递归索引"（`program_shallow`�
 | 决定 | 做法 | 为什么 | 验证 |
 | --- | --- | --- | --- |
 | **口径变更（用户 2026-11-24 指令）**：媒体预览面板顶端的「预览图 / 文件名」**切换取消**，文件名并入「视图」下拉——即视图增加一项「文件名」（列表）。同日追加：媒体预览的**其他选择窗**（视图 / 排序下拉）也改为**左边缘与其所属按钮左边缘平齐**。 | ① `mediaPreviewView.ts`：`MEDIA_VIEW_MODES` 由 `[``tile``,``adaptive``,``masonry``]` 扩为四项（追加 `name`）；新增类型 `MediaPreviewMode`（`thumb` / `name`）与**纯函数** `mediaPreviewMode(view)`（`name` → `name`，其余 → `thumb`）。<br>② `mediaPreviewVirtual.ts` 的 `thumbPixelSize` 补 `case "name"`（按方块返回；列表不画缩略图，返回 0 会被下游当异常值）。<br>③ `mediaPreviewToolbar.tsx`：删掉 `.mp-toggle` 那对按钮与 `MediaPreviewMode` 的本地定义（改为从 `mediaPreviewView` 引入），props 由 `viewMode` / `onViewModeChange` 换成只读的 `previewMode`；尺寸滑条改按 `previewMode !== "thumb"` 置灰并给出原因（`media.sizeOnlyInThumb`），「视图」下拉**不再置灰**。<br>④ `MediaPreviewPanel.tsx`：删 `useState` 的 `viewMode`，改为 `const viewMode = mediaPreviewMode(view);`；容器渲染、滚动恢复、三套虚拟化与 `useSelection` 全部沿用同一个派生值（无逻辑改动）。<br>⑤ `packages/config/src/panels.ts`：`media.settings.view` 的候选追加 `{ value: "name", title_key: "media.settings.view.name" }`，并 `pnpm gen:setting-facts` 重生成 `panel_settings_generated.rs`。<br>⑥ 三语 i18n：加 `media.settings.view.name`、`media.sizeOnlyInThumb`，删 `media.viewThumb` / `media.viewName` / `media.viewOnlyInThumb`（已无引用）。<br>⑦ `styles.css` 删 `.mp-toggle` 三条规则。<br>⑧ `mediaPreviewDropdown.tsx`：锚点由 `rect.right` 改为 `rect.left`——**视图 / 排序两个下拉与后缀筛选弹层**因此全部左边缘对齐各自按钮。 | **为什么不保留两套控件**：模式开关与视图下拉都在决定"怎么排"，是**同一件事的两个入口**——用户得先切模式再切视图，且存在"列表模式 + 瀑布流视图"这种无意义的组合（列表根本不消费视图的列分配）。合并后只剩一个下拉，四种排布并列，**状态空间里不再有矛盾组合**（这也顺带删掉一个 `useState` 与两条"模式与视图不一致"的防御）。<br>**为什么用纯函数派生而不是散落 `view === "name"`**：容器渲染（三处）、滚动恢复（两处）、三套虚拟化、缩略图请求都需要知道"这是不是列表"。写成一个可被门禁直接 import 的函数，`name` 新增时只要它对了，四处消费点就自动对；散落判定则要改四处、漏一处就是"某个容器永远不渲染"。<br>**为什么尺寸滑条改为置灰**：列表没有缩略图，图片宽度对它毫无作用。此前它跟着"模式"置灰，现在跟着**派生的容器形态**置灰——判据还是同一个事实（有没有缩略图），只是不再需要"模式"这个中间变量。<br>**为什么「视图」下拉不再置灰**：列表现在是它的第四项，在列表下置灰等于"把用户刚选中的那一项禁掉"，无处可点。<br>**为什么所有弹层都锚左边缘**：右键对齐是照抄"贴着面板右边界"的旧假设，而工具条按钮并不都靠右；右对齐让弹层主要向**左**伸展，观感像"从右边滑出来的下拉"，与"点这里就在这下面展开"的空间预期相反。左对齐后弹层从按钮下方展开；右越界时 `ContextMenu` 仍会翻到左侧兜底，窄窗口不会出界。 | `pnpm check:panels` **513 → 512 项中改判 2 项**（"工具条顺序"改为"筛选 → 计数 → 尺寸 → 视图/排序"；"「视图」仅在预览图模式有效"改为"模式开关已删除、列表并入视图、尺寸按派生形态置灰"），最终仍 **513/513**。新断言含：`mediaView.mediaPreviewMode` 四个取值的行为、`const viewMode = mediaPreviewMode(view);` 的接线、工具条源码里**不得**再出现 `mp-toggle` / `onViewModeChange`、面板里**不得**再出现 `setViewMode`、`MEDIA_VIEW_MODES` 逐项等于四视图、以及**两个组件都锚 `rect.left`** 且都不得出现 `rect.right`。<br>**变异实测**（四处，均被点名后恢复全绿）：把 `.mp-toggle` 加回工具条（511/513，两条同时红）、把 `mediaPreviewDropdown` 的锚点改回 `rect.right`（512/513）、后缀筛选锚点改回 `rect.right`（此前已实测）。<br>其余门禁：`tsc --noEmit` exit 0、`check:setting-facts`（38 项一致）、`check:panel-facts`（17 面板一致）、`check:encoding` OK（972 文件）、`check:line-count` / `check:doc-status` / `check:status` exit 0、`check:settings` 56/56。<br>**未做**：真机走查（列表视图在第四项下的观感、尺寸滑条置灰的实际样子）。 |
-
 
 
 

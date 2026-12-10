@@ -185,7 +185,9 @@ fn excluded_subtree_is_hidden_from_album_views() {
             .expect("查询成员失败");
         (
             rows.len() as i64,
-            db.count_visible_album_members(album.id.as_str())
+            // D270 / D-7：计数与分页**取同一组属性布尔**（生产代码同样从
+            // `member_flags` 一次展开）。这个相册的属性是 `Multimedia`。
+            db.count_visible_album_members(album.id.as_str(), true, true, true, false, false)
                 .expect("统计可见成员失败"),
         )
     };

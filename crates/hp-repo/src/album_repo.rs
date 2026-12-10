@@ -770,26 +770,72 @@ impl RepoDb {
             .map_err(|e| store_err("统计相册成员数", e))
     }
 
-    /// 统计相册**子树**中**可见**的成员数：与 [`Self::query_album_members_page`] 同一过滤口径
-    /// （相册自身 + 全部后代相册、按文件去重，离线源排除 + 被排除子目录排除，D149 / D244）。
+    /// 统计相册**子树**中**可见**的成员数：与 [`Self::query_album_members_page_with_owner`]
+    /// **逐项同口径**（相册自身 + 全部后代相册、按文件去重，离线源排除 + 被排除子目录排除 +
+    /// 缺失行排除，D149 / D233 / D244）。
     ///
-    /// 计数与分页必须**逐项同口径**：两侧都走 [`ALBUM_SUBTREE_CTE`]，否则列表里的条数
-    /// 与列表行尾的数字会对不上——那正是缺陷 0051 的一半（另一半是相册树上的数字）。
-    pub fn count_visible_album_members(&self, album_id: &str) -> HpResult<i64> {
+    /// ## 五个布尔是**必须**的（D-7 / D270 修正）
+    ///
+    /// 旧签名只吃 `album_id`，于是计数走的是"子树里所有可见成员行"，而分页还多一道
+    /// **媒体属性**过滤——两处口径不同，界面就出现"列表 10 条、行尾写 0"。这不是理论上
+    /// 的不一致，而是可达的：相册属性会被**继承**（`resolve_media_type` 让子相册跟着父相册走），
+    /// 而成员是在属性还没变的时候加进去的；`set_media_type` 只在**设置那一刻**移除不匹配的
+    /// 成员，继承关系改变时没人重跑那一步。此时计数把看不见的行一起数了。
+    ///
+    /// 形状与 [`Self::query_album_members_page`] 的五个形参**逐一对应**（顺序也一致），
+    /// 调用方从同一个 [`hp_core::AlbumMediaType::member_flags`] 取，因此不存在
+    /// "计数传了这一组、分页传了另一组"的可能。
+    ///
+    /// **原始成员行数**（不做任何视图过滤）请用 [`Self::count_album_members`]——它服务存储层
+    /// 自检，与界面数字不是一回事。
+    #[allow(clippy::too_many_arguments)]
+    pub fn count_visible_album_members(
+        &self,
+        album_id: &str,
+        want_image: bool,
+        want_video: bool,
+        want_audio: bool,
+        want_document: bool,
+        want_program: bool,
+    ) -> HpResult<i64> {
+        require_nonempty(album_id, "相册 ID")?;
+        let album = self
+            .get_album(album_id)?
+            .ok_or_else(|| HpError::NotFound(format!("相册不存在: {album_id}")))?;
+        // 判据与分页的 SQL **逐字同构**（只把 SELECT 列换成 COUNT(*)）：属性过滤五组、
+        // 在线源、缺失位、排除前缀四处必须一字不差，否则"计数与列表打架"会再次出现。
         let sql = format!(
             "{subtree}
              SELECT COUNT(*)
              FROM subtree_member m
              JOIN files f ON f.id = m.file_id
              JOIN sources s ON s.id = f.source_id
-             WHERE s.mounted = 1
+             WHERE s.repo_id = ?2
+               AND s.mounted = 1
                AND f.missing_status = 0
+               AND (   (?3 = 1 AND f.media_type = 'image')
+                    OR (?4 = 1 AND f.media_type = 'video')
+                    OR (?5 = 1 AND f.media_type = 'audio')
+                    OR (?6 = 1 AND f.media_type IN ('text', 'pdf'))
+                    OR (?7 = 1 AND f.media_type = 'program'))
                AND {excluded}",
             subtree = ALBUM_SUBTREE_CTE,
             excluded = EXCLUDED_PATH_PREDICATE
         );
         self.conn()
-            .query_row(&sql, params![album_id], |row| row.get(0))
+            .query_row(
+                &sql,
+                params![
+                    album_id,
+                    album.repo_id.as_str(),
+                    i64::from(want_image),
+                    i64::from(want_video),
+                    i64::from(want_audio),
+                    i64::from(want_document),
+                    i64::from(want_program)
+                ],
+                |row| row.get(0),
+            )
             .map_err(|e| store_err("统计相册可见成员数", e))
     }
 
