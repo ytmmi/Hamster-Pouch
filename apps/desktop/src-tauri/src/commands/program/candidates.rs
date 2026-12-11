@@ -34,13 +34,24 @@
 //!    引擎层作为 `nested_program_hint` 提示给用户。
 //!
 //! **这里绝不自动登记**：候选只是建议，落库由用户点确认（规划 §4.3 的裁决）。
+//!
+//! ## 什么算"能作为程序的目录"（2026-12-12 修正）
+//!
+//! 判据原来是"有指纹或有非黑名单 exe"，实测在 `F:\YX\新建文件夹\SLG`（4 个游戏）
+//! 上冒出 **99 条**候选：`Tool\node_modules` 下 95 个 npm 包目录个个带 `package.json`
+//! （指纹），把 4 个游戏压在列表底下。现在加了两道否决：
+//!
+//! 1. **噪声目录**（[`is_vendored_dir_name`]）不枚举：依赖 / 版本库 / 构建缓存不是程序；
+//! 2. **嵌套候选不单列**（[`drop_nested_groups`]）：外层候选已经代表这棵子树，
+//!    内层（`Tool`、`Tool\loaders`）不再各占一行；确实要单独登记内层时把「探测范围」
+//!    切到「当前目录」，让 `dirPrefix` 指到那一层。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use hp_core::program_probe::{
-    DirIndex, DirListing, FileEntry, ProgramRootKind, is_relevant_file, join_relative,
-    looks_like_launcher,
+    DirIndex, DirListing, FileEntry, ProgramRootKind, is_relevant_file, is_vendored_dir_name,
+    join_relative, looks_like_launcher,
 };
 use hp_dto::{ProgramCandidate, ProgramLaunchItem};
 
@@ -222,6 +233,12 @@ fn enumerate_tree(
     let mut subdirs = subdirs;
     subdirs.sort();
     for sub in subdirs {
+        // **噪声目录整支不枚举**（依赖 / 版本库 / 构建缓存）：它们不是程序，
+        // 而且一个 `node_modules` 就是上万次 `read_dir`——既慢又是一堆假候选。
+        // 口径必须与扫描器一致（`hp-scanner` 对同样的目录名整支跳过）。
+        if is_vendored_dir_name(&sub) {
+            continue;
+        }
         let sub_rel = join_relative(rel, &sub);
         if !enumerate_tree(
             &dir.join(&sub),
@@ -327,7 +344,7 @@ fn group_by_program_root(index: &DirIndex, probe_root_rel: &str) -> Vec<RootGrou
                 .push((relative_to_root(&root_rel, dir_rel, &exe.name), exe.size));
         }
     }
-    let mut out: Vec<RootGroup> = groups.into_values().collect();
+    let mut out = drop_nested_groups(groups.into_values().collect());
     for group in &mut out {
         group.exes.sort_by(|a, b| {
             let rank_a = u8::from(!looks_like_launcher(&a.0));
@@ -336,6 +353,30 @@ fn group_by_program_root(index: &DirIndex, probe_root_rel: &str) -> Vec<RootGrou
         });
     }
     out
+}
+
+/// 去掉**套在别的候选里**的候选：外层候选已经代表这棵子树。
+///
+/// 实测反例（`F:\YX\新建文件夹\SLG`）：`Ikenai_Life\Ikenai_Life` 是游戏根，
+/// 但它下面的 `Tool`（24 个 launcher，没有引擎指纹）和 `Tool\loaders` 各自
+/// 也符合"有非黑名单 exe"，于是各占一行——4 个游戏的边上多出两条工具链。
+///
+/// 取舍：**保留最外层**。内层通常不是用户要打开的程序（是启动器/工具），
+/// 而且"想单独登记内层"仍能从「探测范围 = 当前目录」做到——那时 `dirPrefix`
+/// 指向内层，外层根本不在探查范围内，不会被丢掉。
+///
+/// 只做**严格前缀**判定（`outer/` 开头才算套住），所以
+/// `Games/A` 与 `Games/AB` 互不影响。
+fn drop_nested_groups(groups: Vec<RootGroup>) -> Vec<RootGroup> {
+    let roots: Vec<String> = groups.iter().map(|g| g.root_rel.clone()).collect();
+    groups
+        .into_iter()
+        .filter(|group| {
+            !roots.iter().any(|outer| {
+                outer != &group.root_rel && group.root_rel.starts_with(&format!("{outer}/"))
+            })
+        })
+        .collect()
 }
 
 /// exe 的路径改写成**相对程序根**（`ProgramLaunchItem.path` 的契约）。
@@ -650,6 +691,101 @@ mod tests {
                 .iter()
                 .map(|c| &c.dir_relative_path)
                 .collect::<Vec<_>>()
+        );
+    }
+
+    /// **噪声目录不是程序**（2026-12-12 实测反例）：`Tool\node_modules\*\` 里每个
+    /// npm 包目录都带 `package.json`（指纹），曾经让一个只有 4 个游戏的源冒出 95 条
+    /// 假候选，把游戏全压在列表底下。
+    ///
+    /// 钉住的是**两条**：①噪声目录不被枚举（不在 `VisitFn` 里、也不进候选）；
+    /// ②同源里的真游戏照常出现（否决不能把游戏一起吃掉）。
+    #[test]
+    fn dependency_directories_are_not_candidates_and_are_not_even_visited() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        // 真游戏：`SLG/Game/Game.exe`
+        let game = tmp.path().join("SLG").join("Game");
+        std::fs::create_dir_all(&game).expect("建目录失败");
+        std::fs::write(game.join("Game.exe"), b"MZ").expect("写 exe 失败");
+        // 工具链里的依赖：`SLG/Tool/node_modules/acorn/{package.json,acorn.exe}`
+        let package = tmp
+            .path()
+            .join("SLG")
+            .join("Tool")
+            .join("node_modules")
+            .join("acorn");
+        std::fs::create_dir_all(&package).expect("建目录失败");
+        std::fs::write(package.join("package.json"), b"{}").expect("写 package.json 失败");
+        std::fs::write(package.join("acorn.exe"), b"MZ").expect("写 exe 失败");
+
+        let mut visited: Vec<String> = Vec::new();
+        let mut visit = |rel: &str| {
+            visited.push(rel.to_string());
+            true
+        };
+        let candidates =
+            discover_candidates_with(tmp.path(), None, "s1", &none_registered(), &mut visit);
+        let paths: Vec<&str> = candidates
+            .iter()
+            .map(|c| c.dir_relative_path.as_str())
+            .collect();
+        // `SLG` 下只有 `Game` 一个"像程序"的子目录 ⇒ 程序根上移到 `SLG`
+        // （包一层是既有口径，见 `resolve_program_root` 的 ③），`Game` 作为提示。
+        assert_eq!(paths, vec!["SLG"], "噪声目录不是程序，实际 {paths:?}");
+        assert_eq!(
+            candidates[0].nested_program_hint.as_deref(),
+            Some("Game"),
+            "引擎层作为提示下沉"
+        );
+        assert!(
+            !candidates[0].evidence.iter().any(|e| e == "package.json"),
+            "npm 包的 package.json 不能被当成程序指纹，实际 {:?}",
+            candidates[0].evidence
+        );
+        assert!(
+            !visited.iter().any(|rel| rel.contains("node_modules")),
+            "依赖目录连枚举都不该进，实际访问 {visited:?}"
+        );
+    }
+
+    /// **嵌套候选不单列**：外层候选已经代表这棵子树。
+    ///
+    /// 实测形态：游戏根里塞了一整套带指纹的 Unity 目录（`Game\Data\UnityPlayer.dll`）。
+    /// 那一层自己符合"像程序"（指纹自带边界），但它只是游戏根的一部分——
+    /// 单独列出来会让用户误以为有两个程序。
+    #[test]
+    fn candidates_nested_inside_another_candidate_are_folded_away() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        let outer = tmp.path().join("Game");
+        std::fs::create_dir_all(&outer).expect("建目录失败");
+        std::fs::write(outer.join("Game.exe"), b"MZ").expect("写 exe 失败");
+        // 内层：自带引擎指纹 ⇒ 自己就会解析成程序根。
+        let inner = outer.join("Data");
+        std::fs::create_dir_all(&inner).expect("建目录失败");
+        std::fs::write(inner.join("Game.exe"), b"MZ").expect("写 exe 失败");
+        std::fs::write(inner.join("UnityPlayer.dll"), b"x").expect("写 dll 失败");
+
+        let candidates = discover_candidates(tmp.path(), None, "s1", &none_registered());
+        let paths: Vec<&str> = candidates
+            .iter()
+            .map(|c| c.dir_relative_path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            vec!["Game"],
+            "内层候选被外层代表，不该单列，实际 {paths:?}"
+        );
+
+        // 但把范围切到内层时它自己仍是候选（外层不在探查范围内）。
+        let scoped = discover_candidates(tmp.path(), Some("Game/Data"), "s1", &none_registered());
+        let scoped_paths: Vec<&str> = scoped
+            .iter()
+            .map(|c| c.dir_relative_path.as_str())
+            .collect();
+        assert_eq!(
+            scoped_paths,
+            vec!["Game/Data"],
+            "探测范围指到内层时，内层自己可被单独登记，实际 {scoped_paths:?}"
         );
     }
 

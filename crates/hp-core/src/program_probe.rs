@@ -120,6 +120,50 @@ const LAUNCHER_KEYWORDS: &[&str] = &["game", "launcher", "start", "开始游戏"
 /// 两个地方各写一个数字，迟早漂移；因此它住在**判据 crate** 里，两边都引用。
 pub const CANDIDATE_MAX_DEPTH: usize = 6;
 
+/// **噪声目录**：别处程序的依赖 / 版本库 / 构建缓存，不是"能作为程序的目录"。
+///
+/// ## 为什么要有这份否决表（2026-12-12 真机实测）
+///
+/// 候选判据是"有引擎指纹，或有非黑名单 exe"。它遇到 `Tool\node_modules\*\` 会疯：
+/// npm 包目录个个带 `package.json`（指纹），于是 `F:\YX\新建文件夹\SLG` 这个只有
+/// **4 个游戏**的源里冒出 **95 条** npm 包候选，4 个游戏被压在列表底下——用户看到
+/// 的就是"选择列表也太多了，4 个游戏没有显示"。
+///
+/// 这类目录**从来不是程序**：它们是某个程序的依赖。候选发现（`commands/program/
+/// candidates.rs`）**不枚举**它们，扫描器的候选档也**不把它们的内部当候选**
+/// （`hp-scanner` 直接整支跳过，既不递归也不建行）——两边的否决口径必须是同一份。
+///
+/// 只比**目录名**（大小写不敏感），不否决文件名；源根自身叫什么由用户决定，
+/// 不在这里否决（源根不是"某段相对路径里的一段"）。
+pub const VENDORED_DIR_NAMES: &[&str] = &[
+    "node_modules",
+    ".git",
+    ".svn",
+    ".hg",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "site-packages",
+    ".tox",
+    ".cache",
+    "bower_components",
+];
+
+/// 目录名是不是噪声目录（[`VENDORED_DIR_NAMES`]，大小写不敏感）。
+pub fn is_vendored_dir_name(dir_name: &str) -> bool {
+    let lower = dir_name.to_lowercase();
+    VENDORED_DIR_NAMES.iter().any(|name| *name == lower)
+}
+
+/// **相对路径**里有没有一段是噪声目录（`Ikenai_Life/Tool/node_modules/x` ⇒ `true`）。
+///
+/// 候选发现与扫描器剪枝都用它，保证"候选面板不列它"与"扫描器不索引它"同时成立。
+pub fn path_hits_vendored_dir(relative_path: &str) -> bool {
+    relative_path
+        .split('/')
+        .any(|segment| !segment.is_empty() && is_vendored_dir_name(segment))
+}
+
 /// 判断一个 exe 文件名是否在**主 exe 黑名单**里（大小写不敏感）。
 ///
 /// 黑名单是"排除项"而不是白名单：实测语料里的干扰 exe 太多（规划 §3.2 ②），
@@ -568,6 +612,36 @@ mod tests {
     /// 造一个 exe（字节数固定，便于断言排序）。
     fn exe(name: &str) -> (&str, u64) {
         (name, 4096)
+    }
+
+    // ───────────── 噪声目录（依赖 / 版本库 / 构建缓存） ─────────────
+
+    /// **噪声目录名否决**：大小写不敏感，只看目录名不看文件名。
+    #[test]
+    fn vendored_directory_names_are_vetoed_case_insensitively() {
+        assert!(is_vendored_dir_name("node_modules"));
+        assert!(is_vendored_dir_name("Node_Modules"));
+        assert!(is_vendored_dir_name(".git"));
+        assert!(is_vendored_dir_name("venv"));
+        // 普通目录名（哪怕像依赖）不否决。
+        assert!(!is_vendored_dir_name("Games"));
+        assert!(!is_vendored_dir_name("node_modules_backup"));
+        assert!(!is_vendored_dir_name(""));
+    }
+
+    /// **相对路径任意一段命中就否决**：`Ikenai_Life/Tool/node_modules/acorn` 命中。
+    #[test]
+    fn relative_paths_hitting_a_vendored_segment_are_vetoed() {
+        assert!(path_hits_vendored_dir("node_modules"));
+        assert!(path_hits_vendored_dir(
+            "Ikenai_Life/Tool/node_modules/acorn"
+        ));
+        assert!(path_hits_vendored_dir("Tool/node_modules/x"));
+        // 名字里带 `node_modules` 但不是独立一段 → 不否决（是用户真实的目录名）。
+        assert!(!path_hits_vendored_dir("node_modules_backup/x"));
+        assert!(!path_hits_vendored_dir("Games/Alice"));
+        // 源根（空串）不是噪声目录。
+        assert!(!path_hits_vendored_dir(""));
     }
 
     // ───────────── 黑名单与排序 ─────────────

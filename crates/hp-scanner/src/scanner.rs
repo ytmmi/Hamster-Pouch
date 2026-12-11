@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use hp_core::{
     FileId, FileIndexRow, FileMark, HpError, HpResult, MediaType, ScanStrategy, Source,
-    ThumbStatus, VerifyStatus, time::now_iso,
+    ThumbStatus, VerifyStatus, program_probe::path_hits_vendored_dir, time::now_iso,
 };
 use hp_hash::{ContentHash, PerceptualHash};
 use hp_media::{ThumbnailCache, encode_palette_json, palette_is_locked};
@@ -319,6 +319,20 @@ impl Scanner {
                     // 内层是用户**另外**登记的、用户明确要求索引它的内部——
                     // 外层一刀切会把内层一起吃掉。因此这里只跳过"没有已登记后代"的目录。
                     let is_registered = is_excluded_path(&dir_rel, &program_prefixes);
+                    // **档位零：噪声目录**（依赖 / 版本库 / 构建缓存）整支跳过。
+                    //
+                    // 为什么要在候选判定**之前**：`node_modules\*\` 里的每个包都带
+                    // `package.json`（指纹），若先进候选档，它们会被当成候选剪掉；
+                    // 若既不剪也不跳，它们会被当普通目录**全量索引**（几千行垃圾，
+                    // 真机实测 `Tool\node_modules` 一个包目录就有几十个文件）。
+                    // 两者都不是用户要的，正确答案是"这不是程序，也不该进库"。
+                    //
+                    // 已登记的目录不在此列：用户明确登记过它，按"已登记"那档走
+                    // （登记就叫 `node_modules` 是用户的选择，扫描器不替用户否决）。
+                    if !is_registered && path_hits_vendored_dir(&dir_rel) {
+                        walker.skip_current_dir();
+                        continue;
+                    }
                     if is_registered {
                         let shallow = scope.is_none_or(|s| !s.recurses());
                         if shallow && !strategy.has_registered_descendant(&dir_rel) {

@@ -39,7 +39,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use hp_core::{DirListing, ProgramScanScope, ScanStrategy, listing_is_program_candidate};
+use hp_core::{
+    DirListing, ProgramScanScope, ScanStrategy, listing_is_program_candidate,
+    program_probe::path_hits_vendored_dir,
+};
 
 /// 一个源下的**策略解析器**：把"目录相对路径 → 策略"这件事集中到一处。
 ///
@@ -156,6 +159,12 @@ impl StrategyResolver {
     /// **只在预算深度内探查**：更深的目录一律不算候选（见 [`CANDIDATE_MAX_DEPTH`]）。
     pub fn is_candidate(&self, dir_rel: &str, listing: &DirListing) -> bool {
         if !self.within_candidate_budget(dir_rel) {
+            return false;
+        }
+        // 噪声目录（依赖 / 版本库 / 构建缓存）**永远不是候选**：npm 包目录带
+        // `package.json`（指纹），不否决的话每个包都会命中"像程序"。
+        // 口径与候选面板一致（`is_vendored_dir_name` / `path_hits_vendored_dir`）。
+        if path_hits_vendored_dir(dir_rel) {
             return false;
         }
         listing_is_program_candidate(listing)
