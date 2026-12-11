@@ -76,6 +76,12 @@ const dragSrc = readFileSync(
 );
 const apiSrc = readFileSync(join(ROOT, "apps/desktop/src/app_ui/shared/api/program.ts"), "utf8");
 
+/**
+ * 共享样式表：抽屉的定位上下文不在 tsx 里，而在 `.pp-panel` 的 CSS 上
+ * （`position: relative` 缺了它，脚注会被顶出窗口）。
+ */
+const stylesSrc = readFileSync(join(ROOT, "apps/desktop/src/app_ui/shared/styles.css"), "utf8");
+
 /** 纯逻辑模块（门禁直接 import —— 这是"按行为断言"的前提）。 */
 const view = await import(
   pathToFileURL(join(ROOT, "apps/desktop/src/app_ui/panels/programpreview/programView.ts")).href
@@ -708,8 +714,15 @@ export default async function run() {
     // 只是不再叫"抽屉的"——它由钩子持有，抽屉只是渲染）。
     /setError\(errorTextOf\(t, e\)\)/.test(candidatesSrc) &&
       /errorTextOf\(/.test(candidatesSrc) &&
-      // `finally` 里无条件收掉进度指示。
-      /finally\s*\{\s*setProbe\(null\);/.test(candidatesSrc),
+      // `finally` 里无条件收掉进度指示（先关 `probingRef`，再清 `probe`）。
+      /finally\s*\{[\s\S]{0,200}?setProbe\(null\);\s*\}/.test(candidatesSrc),
+  );
+  check(
+    "**迟到的进度事件不复活转圈**（否则脚注按钮永远 `disabled`：能勾选、点不动添加）",
+    // 收口时先置 `probingRef.current = false`，监听器据此丢弃迟到的进度事件。
+    /probingRef\.current = false;/.test(candidatesSrc) &&
+      /probingRef\.current = true;/.test(candidatesSrc) &&
+      /!probingRef\.current/.test(candidatesSrc),
   );
   check(
     "探测中**不显示「没有找到候选」**（那会把「还在扫」说成「扫过了没有」）",
@@ -1010,6 +1023,31 @@ export default async function run() {
   );
 
   // ---- P7：拆分 ----
+  check(
+    "P7 候选抽屉的定位上下文是面板本身（`.pp-panel { position: relative }`）",
+    (() => {
+      const block = /\.pp-panel\s*\{([\s\S]*?)\}/.exec(stylesSrc)?.[1] ?? "";
+      return /position:\s*relative/.test(block);
+    })(),
+    "少了它，抽屉会锚到更高的祖先（dockview 内容容器）；候选一多、抽屉被撑到祖先底部时，" +
+      "脚注里的「添加选中的程序」就被顶到窗口外——用户看到的是「只能勾选、没有确定按钮」",
+  );
+  check(
+    "P7 候选抽屉的提交按钮**看得见**（`.pp-btn.primary` 实心底色，不靠白色的 `--accent` 文字）",
+    (() => {
+      // 浅色主题的 `--accent` 是 #ffffff；`color: var(--accent)` + transparent 背景
+      // = 白字白底，按钮等于隐形。提交键必须有实心背景。
+      const primary = /\.pp-btn\.primary\s*\{([\s\S]*?)\}/.exec(stylesSrc)?.[1] ?? "";
+      const base = /\.pp-btn\s*\{([\s\S]*?)\}/.exec(stylesSrc)?.[1] ?? "";
+      return (
+        /background:\s*var\(--focus-ring\)/.test(primary) &&
+        !/color:\s*var\(--accent\)/.test(primary) &&
+        /border:\s*1px solid var\(--border\)/.test(base)
+      );
+    })(),
+    "抽屉脚注曾把确认键画成白字白底（`--accent` 在浅色主题就是白色），" +
+      "用户勾了候选也找不到「添加选中的程序」；按钮基线还引用了不存在的 `--line` / `--bg-control`",
+  );
   check(
     "P7 面板按职责拆分（主面板 / 工具条 / 候选抽屉 / 纯逻辑 / 取数 / 会话 / 单元格 / 图标）",
     [

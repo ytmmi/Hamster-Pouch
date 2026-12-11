@@ -19,7 +19,7 @@
  * 面板只拿一个 `drawer` 对象，不必自己维护七八个 `useState`。
  */
 
-import { useCallback, useEffect, useState, type JSX } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 
 import { useApp } from "../../core/AppContext";
 import { programCandidates, taskCancel, taskStatus } from "../../shared/api";
@@ -74,6 +74,15 @@ export function useCandidateProbe(): CandidateDrawerState {
   const [scope, setScope] = useState(normalizeCandidateScope(undefined));
   const [probe, setProbe] = useState<CandidateProbe | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * 探测是否**还没收口**（迟到的进度事件必须靠它挡掉）。
+   *
+   * 为什么需要它：进度事件是后台线程发的，命令应答回来之后可能还有一两条在路上。
+   * 旧实现直接在监听器里 `setProbe(...)`，于是 `finally { setProbe(null) }` 之后
+   * 被迟到事件重新写回非 `null`——脚注按钮 `disabled={probe !== null}` 就**永远灰着**，
+   * 用户看到的就是"能勾选、点不动添加"。收口后置 `false`，迟到事件一律丢弃。
+   */
+  const probingRef = useRef(false);
   /** 探测用的上下文（打开那一刻的快照：探测中用户换目录不该中途换范围）。 */
   const [context, setContext] = useState<ProgramLinkContext>({ sourceId: null, dirPath: null });
 
@@ -86,6 +95,7 @@ export function useCandidateProbe(): CandidateDrawerState {
     async (nextScope: CandidateScope, ctx: ProgramLinkContext) => {
       if (!repoId) return;
       const args = candidateScopeArgs(nextScope, ctx);
+      probingRef.current = true;
       setProbe({ processed: 0, current: null });
       setError(null);
       try {
@@ -100,6 +110,7 @@ export function useCandidateProbe(): CandidateDrawerState {
         setCandidates(null);
         setError(errorTextOf(t, e));
       } finally {
+        probingRef.current = false;
         setProbe(null);
       }
     },
@@ -145,6 +156,7 @@ export function useCandidateProbe(): CandidateDrawerState {
     } catch {
       /* 取消失败不弹错：任务可能恰好已经结束 */
     }
+    probingRef.current = false;
     setError(t("program.candidates.cancelled"));
     setProbe(null);
   }, [t]);
@@ -164,7 +176,8 @@ export function useCandidateProbe(): CandidateDrawerState {
       const off = await listenHp<{ processed: number; current: string | null }>(
         "program.candidates.progress",
         (event) => {
-          if (disposed) return;
+          // 收口之后（或抽屉已关）的迟到事件一律丢弃，见 `probingRef` 的说明。
+          if (disposed || !probingRef.current) return;
           setProbe({
             processed: event.payload.processed,
             current: event.payload.current ?? null,
@@ -309,6 +322,9 @@ export function ProgramCandidateDrawer({
         })}
       </div>
       <div className="pp-drawer-foot">
+        {chosen === 0 && probe === null && candidates.length > 0 && (
+          <span className="pp-drawer-hint">{t("program.preview.registerSelectedHint")}</span>
+        )}
         <button
           className="pp-btn primary"
           disabled={busy || chosen === 0 || probe !== null}

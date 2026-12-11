@@ -79,8 +79,9 @@ export const zhCN = {
   "program.preview.candidates": "未登记的程序候选",
   "program.preview.empty": "还没有登记任何程序。点「添加程序」从候选里选，或在源面板右键目录登记。",
   "program.preview.loading": "正在读取程序列表…",
-  "program.preview.noCandidates": "没有找到候选目录（程序要么都登记过了，要么这个源里没有可执行文件）。",
-  "program.preview.registerSelected": "登记选中",
+  "program.preview.noCandidates": "没有找到候选目录（依赖目录如 node_modules 不计入程序；其余要么已登记，要么这个范围里没有可执行文件）。",
+  "program.preview.registerSelected": "添加选中的程序",
+  "program.preview.registerSelectedHint": "先勾选上面的程序（可多选），再点这里添加",
   "program.preview.nestedHint": "其下还有更像程序的目录：{dir}",
   // 「跟随源」置顶分节的两条标题（D266 阶段 1）：由 `programLink.partitionByLink`
   // 的 `headingKey` 产出，取值域与 `PROGRAM_LINK_MODES` 一一对应（`off` 无标题）。

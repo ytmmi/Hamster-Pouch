@@ -5581,6 +5581,11 @@ button.danger {
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  /* 抽屉（`.pp-drawer` 是 `position: absolute; bottom: 0`）的定位上下文。
+     **少了这一行**，抽屉会锚到更高的祖先（dockview 内容容器），
+     候选一多、抽屉被撑到祖先底部时，脚注里的「添加选中的程序」按钮
+     就被顶到窗口外——用户看到的是"只能勾选、没有确定按钮"。 */
+  position: relative;
   background: var(--bg-panel);
   color: var(--fg);
   /* 容器查询：窄面板下格子内部收紧（D224 / D226 的口径——判据用容器而不是窗口宽度）。 */
@@ -5593,7 +5598,7 @@ button.danger {
   justify-content: space-between;
   gap: 8px;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
 }
 
@@ -5639,14 +5644,19 @@ button.danger {
   gap: 6px;
 }
 
+/*
+ * 按钮基线：这里原来引用了 `--line` / `--bg-control` —— 全项目都没有定义这两个
+ * token，`border` 和 `background` 因此都退化成 transparent，浅色主题下按钮只剩
+ * 一行深色文字，"添加程序" 旁边的确认键更是白字白底完全隐形。改用真实存在的 token。
+ */
 .pp-select,
 .pp-btn {
   height: 24px;
-  padding: 0 8px;
+  padding: 0 10px;
   font-size: 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 4px;
-  background: var(--bg-control);
+  background: var(--bg-2);
   color: var(--fg);
   cursor: pointer;
 }
@@ -5660,16 +5670,32 @@ button.danger {
   cursor: default;
 }
 
+/*
+ * 提交动作必须是**实心**按钮：浅色主题的 `--accent` 就是白色（#ffffff），
+ * 再叠上 transparent 背景 = 白字白底。抽屉里"添加选中的程序"曾经正是这样
+ * 消失的（用户只能勾选、找不到确认）。禁用态也保持灰底，让按钮始终可辨认。
+ */
 .pp-btn.primary {
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--focus-ring);
+  border-color: var(--focus-ring);
+  color: #fff;
+}
+
+.pp-btn.primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.pp-btn.primary:disabled {
+  background: var(--bg-3);
+  border-color: var(--border);
+  color: var(--fg-dim);
 }
 
 .pp-error {
   padding: 6px 10px;
   font-size: 12px;
   color: var(--danger, #e05252);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
 }
 
 .pp-scroll {
@@ -5846,7 +5872,7 @@ button.danger {
   display: flex;
   flex-direction: column;
   background: var(--bg-panel);
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   box-shadow: 0 -6px 20px rgb(0 0 0 / 30%);
 }
 
@@ -5856,14 +5882,31 @@ button.danger {
   align-items: center;
   justify-content: space-between;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
 
 .pp-drawer-foot {
   border-bottom: none;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 脚注里的**引导话**（一个都没勾时出现）：解释"为什么按钮是灰的"，
+   而不是让用户对着一个禁用的按钮猜。 */
+.pp-drawer-hint {
+  color: var(--fg-dim);
+  font-size: 11px;
+  /* 窄面板里引导话先让位：可收缩、可换行，绝不把按钮挤出可视区。 */
+  min-width: 0;
+  /* 引导话占左边的空位，提交按钮据此钉在右侧（单独出现时也在右侧）。 */
+  margin-right: auto;
+}
+
+/* 脚注按钮不参与收缩：它是抽屉里唯一的提交动作，宁可让引导话换行。 */
+.pp-drawer-foot .pp-btn {
+  flex: none;
 }
 
 .pp-drawer-body {
@@ -5972,9 +6015,9 @@ button.danger {
   height: 24px;
   padding: 0 8px;
   font-size: 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 4px;
-  background: var(--bg-control);
+  background: var(--bg-2);
   color: var(--fg);
   cursor: pointer;
 }
@@ -6004,7 +6047,7 @@ button.danger {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg-control);
+  background: var(--bg-2);
 }
 
 .pf-cover-img {
@@ -6101,7 +6144,7 @@ button.danger {
   padding: 2px 6px;
   border: 1px solid var(--accent);
   border-radius: 4px;
-  background: var(--bg-control);
+  background: var(--bg-2);
   color: var(--fg);
   width: 100%;
 }
@@ -6162,9 +6205,9 @@ button.danger {
   max-width: 100%;
   padding: 0 8px;
   font-size: 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 4px;
-  background: var(--bg-control);
+  background: var(--bg-2);
   color: var(--fg);
   cursor: pointer;
 }
@@ -6174,9 +6217,9 @@ button.danger {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--bg-control);
+  background: var(--bg-2);
   overflow: hidden;
 }
 
@@ -6196,7 +6239,7 @@ button.danger {
 .pf-alt-x {
   padding: 1px 6px;
   border: none;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--border);
   background: none;
   color: var(--fg-dim);
   font-size: 11px;
@@ -6209,7 +6252,7 @@ button.danger {
 
 /* 危险动作的按钮（F7「取消登记」）：会删索引行，用户需要一眼看出它不一样。 */
 .pf-btn.danger {
-  border-color: color-mix(in srgb, var(--danger, #e05252) 45%, var(--line));
+  border-color: color-mix(in srgb, var(--danger, #e05252) 45%, var(--border));
   color: var(--danger, #e05252);
 }
 
@@ -6218,7 +6261,7 @@ button.danger {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   padding-top: 10px;
 }
 
@@ -6252,8 +6295,8 @@ button.danger {
   font-size: 11px;
   padding: 1px 7px;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--bg-control);
+  border: 1px solid var(--border);
+  background: var(--bg-2);
 }
 
 /* 两类 chip 的**配色不同**：它们不是同一样东西（tag 自由命名 / 标记固定清单）。 */
@@ -6261,7 +6304,7 @@ button.danger {
 /* tag chip 里的 ✕（摘掉这一个 tag）：与 chip 同一行、同一字号，不撑高 chip。
    配色刻意用 accent（tag 自己的色系），与标记 chip 的 warning 色**不混**。 */
 .pf-chip-tag {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -6276,7 +6319,7 @@ button.danger {
 }
 
 .pf-chip-mark {
-  border-color: color-mix(in srgb, var(--warning, #d9a343) 45%, var(--line));
+  border-color: color-mix(in srgb, var(--warning, #d9a343) 45%, var(--border));
 }
 
 .pf-collapsed {
@@ -6289,7 +6332,7 @@ button.danger {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   padding-top: 10px;
   font-size: 12px;
   color: var(--fg-dim);
