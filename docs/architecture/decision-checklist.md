@@ -1508,6 +1508,35 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 
 
 
+### 第 154 轮 · D273：候选发现跳过噪声目录（依赖 / 版本库 / 构建缓存）并折叠嵌套候选——4 个游戏的源不再被 95 条 npm 包候选淹没（2026-12-12）
+
+用户 m00081：「很多情况下，下面包含一个游戏多个层级的目录，也会算成一个单独的程序。还有，当前程序的 exe 程序好像并没有出现在列表里……选择列表太多了，应该只有下面包含 exe 的游戏文件夹才算一个程序」。
+实地复现（源 `F:\YX`，数据即用户截图里那套 `F:\YX\新建文件夹\SLG`）：`program.candidates` 返回 **99 条**，4 个游戏都在，但其中 **95 条**是 `Ikenai_Life\Tool\node_modules` 下 npm 包 —— 依赖包自带原生 exe（`esbuild` / `sharp` 一类），`is_program_candidate` 只看「有 exe 或有引擎指纹」，于是整棵依赖树全成了候选。
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **① 目录名黑名单**：依赖 / 版本库 / 构建缓存不算程序，且**不往下枚举**。 | `crates/hp-core/src/program_probe.rs` 新增 `VENDORED_DIR_NAMES`（20 条：`node_modules` `.git` `.svn` `.hg` `target` `dist` `build` `vendor` `Packages` `.venv` `venv` `__pycache__` `site-packages` `.pnpm-store` `.yarn` `.cache` `.sass-cache` `.gradle` `.idea` `.vscode`）、`is_vendored_dir_name`（**小写精确匹配**，`node_modules_backup` 不算）、`path_hits_vendored_dir`（相对路径**任一段**命中即命中）。 | 黑名单是**名字级**判据，不是「包涵匹配」——`vendor` 与 `verified` 这种前缀关系必须靠精确比较挡住；而路径版给「已经站在依赖树里」的调用方（扫描器）一个可复用的判据，避免两处各写一份。 | 单测 2 条：`vendored_directory_names_are_vetoed_case_insensitively`（`Node_Modules` 大小写、`.git`、`venv` 命中；`Games`、`node_modules_backup`、空串不命中）、`relative_paths_hitting_a_vendored_segment_are_vetoed`（`Tool/node_modules/x` 命中，`node_modules_backup/x` 不命中）。 |
+| **② 媒体扫描同口径**：目录档的 `is_candidate` 与扫描器都早退。 | `crates/hp-scanner/src/scan_strategy.rs` 的目录分支在判 `is_candidate` 之前先 `path_hits_vendored_dir(dir_rel)`；`crates/hp-scanner/src/scanner.rs` 的目录分支加 `if !is_registered && path_hits_vendored_dir(&dir_rel) { 整支 skip }`。 | **只修候选面板不够**：面板只是视图，95 个目录已经被扫描写进库（`file_count` 也因此虚高）。判据只留 `hp-core` 一份，策略层与扫描器都是消费者——这正是「两处真值必然漂移」（§15.12 裁决 1）的反向应用。`!is_registered` 是为了让**显式登记过**的目录仍能被扫（用户可以把依赖目录登记成程序，那是他的自由）。 | `cargo test -p hp-core` **179 passed**；桥接层 `cargo test` **166 passed**；真机同一源 `program.candidates` **99 → 4**。 |
+| **③ 嵌套候选折叠**：同一次扫描里，落在另一个候选之下的候选只留最外层。 | `apps/desktop/src-tauri/src/commands/program/candidates.rs` 新增 `drop_nested_groups(groups: Vec<RootGroup>) -> Vec<RootGroup>`，`enumerate_tree` 里对子目录名先过 `is_vendored_dir_name`，每个源枚举完按路径前缀折叠一次。 | 用户第二个问题（「多个层级的目录都会算成单独的程序」）：一个游戏里常有 `游戏\data\bin\game.exe` 与 `游戏\launcher\launch.exe`，两者都判「有 exe」就都成了根。折叠发生在**一次扫描的同一组**里，所以跨源的同名目录不会被误合并；折叠后 `dirPrefix` 仍是组的最外层，登记行为不变。 | 单测 2 条：`dependency_directories_are_not_candidates_and_are_not_even_visited`（断言 `node_modules` 分支连枚举都不到）、`candidates_nested_inside_another_candidate_are_folded_away`（内层 exe 目录被折叠，只剩外层）。 |
+
+**本轮验证汇总**：`cargo test -p hp-core` **179 passed**（含新增 2 条）；桥接层 `cargo test` **166 passed**（含新增 2 条）；
+真机复现 `F:\YX` 源候选 **99 → 4**（四个游戏一一对应）；`pnpm check:panels` 全绿；`pnpm typecheck` exit 0；提交 `b58ec1b`。
+
+### 第 155 轮 · D274：候选抽屉的「添加选中的程序」看得见、点得动——实心提交键 + 迟到进度事件丢弃 + 悬空 token 清理（2026-12-12）
+
+用户 m01523 截图：抽屉里已勾选 4 条候选（范围「当前源」），但**没有任何确定 / 添加入口**。真机诊断（105 条候选的沙箱库 + CDP）：按钮**存在**、坐标 `(940,744,100×24)`、`elementFromPoint` 命中它，但 computed style 是 `color: rgb(255,255,255)` + `background-color: rgba(0,0,0,0)` + `border: 0px none` —— **白字白底、无边框，完全隐形**。
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **① 提交键改实心**（主因）。 | `apps/desktop/src/app_ui/shared/styles.css`：`.pp-btn.primary` 由 `color: var(--accent); border-color: var(--accent)`（浅色主题 `--accent: #ffffff`）改为 `background: var(--focus-ring); border-color: var(--focus-ring); color: #fff`，`:hover:not(:disabled)` 加 `filter: brightness(1.1)`，`:disabled` 走 `--bg-3 / --border / --fg-dim`（灰底实心，仍可见）。 | `--accent` 在浅色主题里是**白色**（用于选中态描边），拿它同时当「按钮底色」和「按钮文字」必然同归于尽——这不是配色微调问题，是**语义混用**：主按钮需要的是一个能承载白字的实心底色，`--focus-ring` 才是那个 token。 | 真机 computed style 前后对比（前：白/透明/无边；后：蓝底白字 24px 高实心块）；`check:panels` 新增 P7 断言——`.pp-btn.primary` 块必须含 `background: var(--focus-ring)`、不得含 `color: var(--accent)`。 |
+| **② 清掉悬空 token**（同因的另一半）。 | 全文件 `styles.css`：15 处 `var(--line)` → `var(--border)`，6 处 `var(--bg-control)` → `var(--bg-2)`；`.pp-btn`/`.pp-select` 基线补 `border: 1px solid var(--border)` / `background: var(--bg-2)` / `padding: 0 10px`，`.pp-drawer-hint { margin-right: auto }`。 | `--line` 与 `--bg-control` **全项目未定义**，浏览器按 invalid 丢弃 ⇒ 基线按钮没有边框、没有底色；浅色主题下画出来就是空气。这是「白字白底」之外的第二层隐形——只修 primary 而基线仍无边框，按钮的轮廓依旧不存在。 | `check:panels` P7 断言要求 `.pp-btn` 块含 `border: 1px solid var(--border)`；`pnpm check:panels` **744/744**。 |
+| **③ 丢弃迟到进度事件**（「能勾选、点不动」）。 | `apps/desktop/src/app_ui/panels/programpreview/programCandidates.tsx`：新增 `const probingRef = useRef(false)`；`runProbe` 起始置 `true`，`finally` 与 `cancel()` 置 `false`；监听器 `if (disposed \|\| !probingRef.current) return;`。 | 进度事件是异步流：`finally { setProbe(null) }` 收口后，仍在途的 `program.candidates.progress` 会把 `probe` 重新写回非 null，而脚注按钮 `disabled={probe !== null}` —— 按钮**永远灰着**。`ref` 而不是 state：丢弃迟到事件是**命令式收口**，不该触发渲染。 | 门禁「迟到的进度事件不复活转圈」断言（`probingRef.current = true/false` + `!probingRef.current`）；真机 105 候选下勾 3 条 → 按钮可点 → 点击后端到端登记成功。 |
+| **④ 抽屉定位上下文**（防御项）。 | `.pp-panel` 补 `position: relative`。 | `.pp-drawer` 是 `position: absolute; bottom: 0`，若面板自身没有定位上下文，抽屉会锚到更高的 dockview 容器，脚注（含提交键）掉出窗口可见区——这正是用户截图里「只剩四行、没有按钮」的形态。补上后抽屉底边 == 面板底边，是结构性保证，不靠数据量。 | 真机 1280×800 几何：抽屉 `339..776`，面板底 `776`；1920×1200 同断言。 |
+
+**本轮验证汇总**：`pnpm check:panels` **744/744**（新增 1 条 P7 可见性 + 迟到事件 1 条，另修 `finally` 正则）；
+真机沙箱（`target/tmp/pkgrun2` = 新 exe × 旧库 105 候选）：未勾选 = 灰底实心「添加选中的程序」，勾 3 条 = 蓝底「(3)」，端到端点击 → 抽屉关闭、面板程序数 **1 → 2**、`cells: 2`、无 `.pp-error`；
+`cargo test -p hp-core` 179 / 桥接层 166 passed；`pnpm typecheck` exit 0；提交 `70b9520`（含 `tools/versions.json` 0.1.2.0 → 0.1.2.10-Alpha 与重新打包的 `dev-20261212-015033`）。
+
 ### 第 153 轮 · D272：源 / 相册的程序角标（阶段 4）——`source.programRoots` + `ProgramBadgeIcon` + `AlbumItem.program_count` + A2 程序格子 + D-5 注释（2026-12-10）
 
 本轮执行 `docs/roadmap/program-panels-plan.md` §15.13 的**阶段 4**（§15.8 + §15.12 裁决 1/2）。
