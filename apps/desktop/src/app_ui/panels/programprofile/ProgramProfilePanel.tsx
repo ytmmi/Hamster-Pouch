@@ -32,6 +32,7 @@ import {
   programUpdate,
 } from "../../shared/api";
 import { ContextMenu } from "../../menu/ContextMenu";
+import { useDismissableLayer } from "../../menu/useDismissableLayer";
 import { usePanelSettingValue, usePanelSwitch } from "../../shared/settingValue";
 import { ProgramTagBlock } from "./ProgramTagBlock";
 import { ProgramHero } from "./ProgramHero";
@@ -66,12 +67,15 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
 
   const [detail, setDetail] = useState<ProgramDetail | null>(null);
   const [iconPath, setIconPath] = useState<string | null>(null);
+  const [iconRev, setIconRev] = useState(0);
   const [coverPath, setCoverPath] = useState<string | null>(null);
   const [coverCandidates, setCoverCandidates] = useState<string[]>([]);
   const [exeCandidates, setExeCandidates] = useState<ProgramLaunchItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [launchCandidates, setLaunchCandidates] = useState<ProgramLaunchItem[] | null>(null);
+  const reloadTokenRef = useRef(0);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [menuKind, setMenuKind] = useState<"tags" | "marks" | "cover" | "alts">("marks");
@@ -93,8 +97,14 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
     setMenu({ x, y });
   }, []);
   const closeMenu = useCallback(() => setMenu(null), []);
+  useDismissableLayer({
+    active: menu !== null && menuKind !== "tags",
+    ownRef: menuRef,
+    onDismiss: closeMenu,
+  });
 
   const reload = useCallback(async () => {
+    const token = ++reloadTokenRef.current;
     if (!repoId || !fileId) {
       setDetail(null);
       setIconPath(null);
@@ -106,17 +116,20 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
     setError(null);
     try {
       const next = await programGet(repoId, fileId);
+      if (token !== reloadTokenRef.current) return;
       setDetail(next);
       const [icon, cover, exe] = await Promise.all([
         programIcon(repoId, fileId),
         programCover(repoId, fileId),
         programExeCandidates(repoId, fileId),
       ]);
+      if (token !== reloadTokenRef.current) return;
       setIconPath(icon.path);
       setCoverPath(cover.path);
       setCoverCandidates(cover.candidates);
       setExeCandidates(exe.candidates);
     } catch (e) {
+      if (token !== reloadTokenRef.current) return;
       setError(e instanceof Error ? e.message : String(e));
     }
   }, [repoId, fileId]);
@@ -199,8 +212,16 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
             : { clear: ["exeRelativePath"] },
         );
         setDetail(next);
-        patchProgramItem(fileId, { exe_relative_path: next.item.exe_relative_path });
-        const exe = await programExeCandidates(repoId, fileId);
+        const [exe, icon] = await Promise.all([
+          programExeCandidates(repoId, fileId),
+          programIcon(repoId, fileId, true),
+        ]);
+        patchProgramItem(fileId, {
+          exe_relative_path: next.item.exe_relative_path,
+          icon_status: icon.status,
+        });
+        setIconPath(icon.path);
+        setIconRev((r) => r + 1);
         setExeCandidates(exe.candidates);
         setLaunchCandidates(null);
       } catch (e) {
@@ -422,6 +443,7 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
           version={detail.item.version}
           coverPath={coverPath}
           iconPath={iconPath}
+          iconRev={iconRev}
           busy={busy}
           onSaveName={(v) => saveField("displayName", v)}
           onSaveVersion={(v) => saveField("version", v)}
@@ -493,77 +515,83 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
       {showStats && <ProgramStatsSection stats={detail.stats} />}
 
       {menu !== null && menuKind === "marks" && (
-        <ContextMenu x={menu.x} y={menu.y}>
-          {markChoices.map((mark) => (
-            <button
-              key={mark}
-              type="button"
-              className="menu-item"
-              onClick={() => void toggleMark(mark)}
-            >
-              {detail.marks.includes(mark) ? "✓ " : ""}
-              {t(`blueprint.mark.${mark}` as TranslationKey)}
-            </button>
-          ))}
-        </ContextMenu>
+        <div ref={menuRef}>
+          <ContextMenu x={menu.x} y={menu.y}>
+            {markChoices.map((mark) => (
+              <button
+                key={mark}
+                type="button"
+                className="menu-item"
+                onClick={() => void toggleMark(mark)}
+              >
+                {detail.marks.includes(mark) ? "✓ " : ""}
+                {t(`blueprint.mark.${mark}` as TranslationKey)}
+              </button>
+            ))}
+          </ContextMenu>
+        </div>
       )}
 
       {menu !== null && menuKind === "cover" && (
-        <ContextMenu x={menu.x} y={menu.y}>
-          {coverCandidates.length === 0 && (
-            <div className="menu-item muted">{t("program.profile.noCoverCandidates")}</div>
-          )}
-          {coverCandidates.map((name) => (
-            <button
-              key={name}
-              type="button"
-              className="menu-item"
-              onClick={() => {
-                setMenu(null);
-                void applyCover(name);
-              }}
-            >
-              {detail.cover_file_name === name ? "✓ " : ""}
-              {name}
-            </button>
-          ))}
-          {detail.cover_file_name !== null && (
-            <button
-              type="button"
-              className="menu-item"
-              onClick={() => {
-                setMenu(null);
-                void applyCover("");
-              }}
-            >
-              {t("program.profile.clearCover")}
-            </button>
-          )}
-        </ContextMenu>
-      )}
-
-      {menu !== null && menuKind === "alts" && (
-        <ContextMenu x={menu.x} y={menu.y}>
-          {exeCandidates
-            .filter(
-              (item) =>
-                item.path !== detail.item.exe_relative_path &&
-                !altLaunches.some((alt) => alt.path === item.path),
-            )
-            .map((item) => (
+        <div ref={menuRef}>
+          <ContextMenu x={menu.x} y={menu.y}>
+            {coverCandidates.length === 0 && (
+              <div className="menu-item muted">{t("program.profile.noCoverCandidates")}</div>
+            )}
+            {coverCandidates.map((name) => (
               <button
-                key={item.path}
+                key={name}
                 type="button"
                 className="menu-item"
                 onClick={() => {
                   setMenu(null);
-                  void addAltLaunch(item.path);
+                  void applyCover(name);
                 }}
               >
-                {item.label}
+                {detail.cover_file_name === name ? "✓ " : ""}
+                {name}
               </button>
             ))}
-        </ContextMenu>
+            {detail.cover_file_name !== null && (
+              <button
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  setMenu(null);
+                  void applyCover("");
+                }}
+              >
+                {t("program.profile.clearCover")}
+              </button>
+            )}
+          </ContextMenu>
+        </div>
+      )}
+
+      {menu !== null && menuKind === "alts" && (
+        <div ref={menuRef}>
+          <ContextMenu x={menu.x} y={menu.y}>
+            {exeCandidates
+              .filter(
+                (item) =>
+                  item.path !== detail.item.exe_relative_path &&
+                  !altLaunches.some((alt) => alt.path === item.path),
+              )
+              .map((item) => (
+                <button
+                  key={item.path}
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    setMenu(null);
+                    void addAltLaunch(item.path);
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
+          </ContextMenu>
+        </div>
       )}
     </div>
   );

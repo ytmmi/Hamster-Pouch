@@ -10,9 +10,11 @@
 
 import type { DictZhCN } from "./zh-CN";
 import { zhTWSource } from "./zh-TW.source";
+import { zhTWProgram } from "./zh-TW.program";
 
 export const zhTW: Record<keyof DictZhCN, string> = {
   ...zhTWSource,
+  ...zhTWProgram,
 
   "app.name": "倉鼠頰",
 
@@ -151,9 +153,9 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "program.profile.launchCount": "啟動次數",
   "program.profile.totalRun": "累計執行",
   "program.profile.lastLaunched": "最近啟動",
-  "program.profile.editName": "雙擊改顯示名",
-  "program.profile.editVersion": "雙擊改版本",
-  "program.profile.editDescription": "雙擊改簡介",
+  "program.profile.editName": "點擊修改顯示名",
+  "program.profile.editVersion": "點擊修改版本",
+  "program.profile.editDescription": "點擊修改簡介",
   "program.profile.coverHint": "右鍵設定封面或清除封面",
   "program.profile.noCoverCandidates": "這個程式目錄裡沒有可用作封面的圖片",
   "program.profile.clearCover": "清除封面",

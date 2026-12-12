@@ -37,6 +37,7 @@
 pub(crate) mod candidates;
 pub(crate) mod cover;
 pub(crate) mod icon;
+pub(crate) mod import_exe;
 pub(crate) mod launch;
 pub(crate) mod register;
 pub(crate) mod roots;

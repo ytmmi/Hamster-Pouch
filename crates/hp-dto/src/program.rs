@@ -408,3 +408,41 @@ pub struct ProgramIgnoredListResult {
 pub struct ProgramIgnoreResult {
     pub ignored: bool,
 }
+
+/// 外部文件拖入 WebView2 后经原生桥解析出的本地路径事件载荷（`program.drop.resolved`）。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramDropResolvedPayload {
+    pub request_id: String,
+    pub paths: Vec<String>,
+}
+
+/// `program.importExe` 成功导入的单条程序。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramImportExeItem {
+    pub file_id: String,
+    pub source_id: String,
+    pub dir_relative_path: String,
+    pub exe_relative_path: String,
+    pub program_name: String,
+    pub created: bool,
+    pub source_mounted: bool,
+    pub source_path: String,
+}
+
+/// `program.importExe` 跳过的条目与原因。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramImportExeSkipped {
+    pub path: String,
+    pub reason: String,
+}
+
+/// `program.importExe` 返回。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramImportExeResult {
+    pub imported: Vec<ProgramImportExeItem>,
+    pub skipped: Vec<ProgramImportExeSkipped>,
+}

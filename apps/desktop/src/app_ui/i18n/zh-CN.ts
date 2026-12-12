@@ -1,9 +1,11 @@
 /** 简体中文（默认语言）。源域在 `zh-CN.source.ts`。 */
 
 import { zhCNSource } from "./zh-CN.source";
+import { zhCNProgram } from "./zh-CN.program";
 
 export const zhCN = {
   ...zhCNSource,
+  ...zhCNProgram,
 
   "app.name": "仓鼠颊",
 
@@ -145,9 +147,9 @@ export const zhCN = {
   "program.profile.launchCount": "启动次数",
   "program.profile.totalRun": "累计运行",
   "program.profile.lastLaunched": "最近启动",
-  "program.profile.editName": "双击改显示名",
-  "program.profile.editVersion": "双击改版本",
-  "program.profile.editDescription": "双击改简介",
+  "program.profile.editName": "点击修改显示名",
+  "program.profile.editVersion": "点击修改版本",
+  "program.profile.editDescription": "点击修改简介",
   // 阶段 3（D268）：封面 / 主 exe / 备用启动项 / 简介折叠。
   "program.profile.coverHint": "右键设置封面或清除封面",
   "program.profile.noCoverCandidates": "这个程序目录里没有可用作封面的图片",

@@ -150,7 +150,7 @@ pub(crate) fn program_register(
 /// 口径见 `docs/spec/database-schema.md` §4.2.4 与迁移 0017 的头注释：
 /// `content_hash` 恒 `NULL`（目录哈希要把 GB 级读一遍）、`thumb_status` 恒 `0`
 /// （图标走 `program.icon`）、`size` / `mtime` 是**目录自身**的（非递归）。
-fn write_program_file_row(
+pub(super) fn write_program_file_row(
     db: &mut hp_repo::RepoDb,
     source_id: &str,
     rel: &str,
@@ -849,6 +849,7 @@ pub(crate) fn program_update(
         } else {
             None
         };
+        let exe_changed = exe.is_some();
         db.update_program(
             &file_id,
             &ProgramPatch {
@@ -861,6 +862,9 @@ pub(crate) fn program_update(
                 cover_file_name: text(patch.cover_file_name.as_deref(), "coverFileName"),
             },
         )?;
+        if exe_changed {
+            state.thumb_cache.purge_program_icon(&file_id);
+        }
         build_program_detail(db, &file_id)
     });
     api_from_hp(outcome)

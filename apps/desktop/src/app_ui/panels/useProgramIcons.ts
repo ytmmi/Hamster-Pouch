@@ -66,6 +66,34 @@ const iconResolver = createUrlResolver<[string, string, number], string | null>(
 );
 
 /**
+ * 同步查看缓存中是否已有程序图标路径（`undefined` = 未取过；`null` = 已确认无图标）。
+ */
+export function peekProgramIconPath(
+  repoId: string,
+  fileId: string,
+  seed = 0,
+): string | null | undefined {
+  return iconResolver.peek(repoId, fileId, seed);
+}
+
+/**
+ * 解析程序图标的本地缓存路径（并发同键去重，失败折成 `null` 并缓存）。
+ */
+export function resolveProgramIconPath(
+  repoId: string,
+  fileId: string,
+  seed = 0,
+): Promise<string | null> {
+  return iconResolver.resolve(repoId, fileId, seed);
+}
+
+function formatIconUrl(path: string | null | undefined, seed: number): string | undefined {
+  if (!path) return undefined;
+  const base = assetUrl(path);
+  return seed > 0 ? `${base}?v=${seed}` : base;
+}
+
+/**
  * 在组件里取一个程序图标的**可显示 URL**。
  *
  * - 缓存已有 → `peek` 同步命中，**零命令、零闪烁**（虚拟化滚动会反复重挂格子，
@@ -88,7 +116,7 @@ export function useProgramIcons(
   const [url, setUrl] = useState<string | undefined>(() => {
     if (disabled) return undefined;
     const cached = iconResolver.peek(repoId, fileId, seed);
-    return cached === undefined || cached === null ? undefined : assetUrl(cached);
+    return formatIconUrl(cached, seed);
   });
 
   useEffect(() => {
@@ -96,7 +124,7 @@ export function useProgramIcons(
     let cancelled = false;
     void iconResolver.resolve(repoId, fileId, seed).then((path) => {
       if (cancelled) return;
-      setUrl(path === null ? undefined : assetUrl(path));
+      setUrl(formatIconUrl(path, seed));
     });
     return () => {
       cancelled = true;

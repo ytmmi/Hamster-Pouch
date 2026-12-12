@@ -15,6 +15,7 @@ export interface ProgramHeroProps {
   version: string | null;
   coverPath: string | null;
   iconPath: string | null;
+  iconRev?: number;
   busy: boolean;
   onSaveName: (next: string) => Promise<void>;
   onSaveVersion: (next: string) => Promise<void>;
@@ -27,6 +28,7 @@ export function ProgramHero({
   version,
   coverPath,
   iconPath,
+  iconRev = 0,
   busy,
   onSaveName,
   onSaveVersion,
@@ -36,8 +38,13 @@ export function ProgramHero({
   const [editingField, setEditingField] = useState<"name" | "version" | null>(null);
   const [draft, setDraft] = useState("");
 
+  const isIconFallback = coverPath === null && iconPath !== null;
   const imagePath = coverPath ?? iconPath;
-  const coverSrc = imagePath ? assetUrl(imagePath) : null;
+  const coverSrc = imagePath
+    ? isIconFallback && iconRev > 0
+      ? `${assetUrl(imagePath)}?v=${iconRev}`
+      : assetUrl(imagePath)
+    : null;
 
   const commit = async () => {
     const field = editingField;
@@ -57,7 +64,12 @@ export function ProgramHero({
         }}
       >
         {coverSrc ? (
-          <img className="pf-cover-img" src={coverSrc} alt={name} draggable={false} />
+          <img
+            className={isIconFallback ? "pf-cover-img pf-cover-icon-fallback" : "pf-cover-img"}
+            src={coverSrc}
+            alt={name}
+            draggable={false}
+          />
         ) : (
           <TextCover name={name} size={180} />
         )}

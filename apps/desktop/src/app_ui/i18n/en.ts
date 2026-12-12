@@ -11,9 +11,11 @@
 
 import type { DictZhCN } from "./zh-CN";
 import { enSource } from "./en.source";
+import { enProgram } from "./en.program";
 
 export const en: Record<keyof DictZhCN, string> = {
   ...enSource,
+  ...enProgram,
 
   "app.name": "Hamster Pouch",
 
@@ -152,9 +154,9 @@ export const en: Record<keyof DictZhCN, string> = {
   "program.profile.launchCount": "Launches",
   "program.profile.totalRun": "Total run time",
   "program.profile.lastLaunched": "Last launched",
-  "program.profile.editName": "Double-click to rename",
-  "program.profile.editVersion": "Double-click to edit version",
-  "program.profile.editDescription": "Double-click to edit description",
+  "program.profile.editName": "Click to rename",
+  "program.profile.editVersion": "Click to edit version",
+  "program.profile.editDescription": "Click to edit description",
   "program.profile.coverHint": "Right-click to set or clear the cover",
   "program.profile.noCoverCandidates": "No image in this program folder can be used as a cover",
   "program.profile.clearCover": "Clear cover",

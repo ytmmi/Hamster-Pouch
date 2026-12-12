@@ -22,6 +22,7 @@ use commands::shared::{OpenRepo, external_bin};
 use tasks::TaskRegistry;
 
 mod commands;
+mod file_drop_bridge;
 // 内置 MCP（模型上下文协议）服务（D119）：随应用启动的本机 HTTP 服务。
 mod mcp;
 // 媒体源实时监听接线（D9）：挂载的源 → `file.changed|missing|restored` 事件。
@@ -140,6 +141,7 @@ fn main() {
             app.manage(state);
             // 初始隐藏主窗口，避免 WebView 加载期间白屏；前端首屏就绪后主动 show。
             if let Some(win) = app.get_webview_window("main") {
+                file_drop_bridge::attach(&win, app.handle().clone());
                 let _ = win.hide();
             }
             // 兜底：若前端 5s 内未主动显示（如加载失败），强制显示。
@@ -313,6 +315,7 @@ fn main() {
             commands::program::cover::program_cover,
             commands::program::cover::program_set_cover,
             commands::program::cover::program_exe_candidates,
+            commands::program::import_exe::program_import_exe,
             // D272（规划 §15.12 裁决 1 的连带项）：全仓库已登记的程序根。
             // 归在 `source.*` 域——它的消费方是「源」面板与媒体预览的目录视图
             // （都在回答关于"目录"的问题），而不是程序实体自己的域。

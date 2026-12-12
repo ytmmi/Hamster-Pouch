@@ -82,3 +82,7 @@ export type { ProgramScanErrorPayload } from "./ProgramScanErrorPayload";
 export type { ProgramIgnoreItem } from "./ProgramIgnoreItem";
 export type { ProgramIgnoredListResult } from "./ProgramIgnoredListResult";
 export type { ProgramIgnoreResult } from "./ProgramIgnoreResult";
+export type { ProgramDropResolvedPayload } from "./ProgramDropResolvedPayload";
+export type { ProgramImportExeItem } from "./ProgramImportExeItem";
+export type { ProgramImportExeSkipped } from "./ProgramImportExeSkipped";
+export type { ProgramImportExeResult } from "./ProgramImportExeResult";

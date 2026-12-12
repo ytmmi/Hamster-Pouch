@@ -87,6 +87,7 @@ export const ProgramCell = memo(function ProgramCell({
   onKeyNav,
 }: ProgramCellProps): JSX.Element {
   const stats = cellStatsText(totalRunSeconds, launchCount);
+  const iconDrawSize = Math.max(32, iconSize - 16);
   return (
     <div
       className={`pp-cell${selected ? " selected" : ""}${running ? " running" : ""}`}
@@ -133,7 +134,7 @@ export const ProgramCell = memo(function ProgramCell({
         repoId={repoId}
         fileId={fileId}
         name={name}
-        size={iconSize}
+        size={iconDrawSize}
         showName={false}
         status={iconStatus}
         refreshToken={refreshSeed}

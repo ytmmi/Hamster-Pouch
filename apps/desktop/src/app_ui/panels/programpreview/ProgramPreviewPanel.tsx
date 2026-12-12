@@ -19,6 +19,7 @@ import { markProgramRunning, patchProgramItem, removeProgramItem, useProgramStor
 
 import {
   fileSetMarks,
+  programImportExe,
   programLaunch,
   programPromoteParent,
   programReveal,
@@ -26,11 +27,12 @@ import {
 } from "../../shared/api";
 import { ContextMenu } from "../../menu/ContextMenu";
 import { useDismissableLayer } from "../../menu/useDismissableLayer";
-import { useVariableRowVirtualizer } from "../mediaPreviewVirtualRows";
+import { useContainerRef, useVariableRowVirtualizer } from "../mediaPreviewVirtualRows";
 import { ProgramCell } from "./ProgramCell";
 import { ProgramToolbar } from "./programToolbar";
 import { ProgramIgnoredDrawer } from "./programIgnoredModal";
 import { buildProgramDragPayload, PROGRAM_DRAG_MIME } from "./programDrag";
+import { isExternalFileDrag, resolveDroppedFilePaths } from "./programExternalDrop";
 import {
   programColumnCount,
   filterPrograms,
@@ -38,7 +40,7 @@ import {
   sortPrograms,
 } from "./programView";
 import { useProgramViewState } from "./programSession";
-import { filterByLink, type ProgramBadgeContext } from "./programLink";
+import { filterByLink, matchesProgramLink, type ProgramBadgeContext } from "./programLink";
 import {
   selectProgramIds,
   selectionAnchorAfter,
@@ -49,8 +51,33 @@ import {
 import type { ProgramItem } from "../../shared/types";
 
 const GRID_GAP = 10;
-const CELL_NAME_EXTRA = 48;
-const CELL_COMPACT_EXTRA = 14;
+const CELL_VERTICAL_PADDING = 18; // .pp-cell padding (8*2) + border (1*2)
+const CELL_GAP = 4;
+
+function estimateCellHeight(
+  row: ProgramItem,
+  iconDrawSize: number,
+  showName: boolean,
+  running: boolean,
+  isNarrow: boolean,
+): number {
+  let h = CELL_VERTICAL_PADDING + iconDrawSize;
+  if (showName && !isNarrow) {
+    h += CELL_GAP + 18;
+  }
+  const hasVersion = !isNarrow && row.version !== null && row.version.trim().length > 0;
+  if (hasVersion) {
+    h += CELL_GAP + 16;
+  }
+  const hasBadges = running || row.marks.includes("game") || row.marks.includes("tool");
+  if (hasBadges) {
+    h += CELL_GAP + 6;
+  }
+  if (row.launch_count > 0) {
+    h += CELL_GAP + 14;
+  }
+  return h;
+}
 
 export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JSX.Element {
   const app = useApp();
@@ -64,8 +91,11 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   const [refreshSeed, setRefreshSeed] = useState<Readonly<Record<string, number>>>({});
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [externalDragOver, setExternalDragOver] = useState(false);
+  const dragDepthRef = useRef(0);
   const [menu, setMenu] = useState<{ fileId: string; x: number; y: number } | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const container = useContainerRef();
+  const containerRef = container.elementRef;
   const [containerWidth, setContainerWidth] = useState(0);
 
   const anchorRef = useRef<string | null>(null);
@@ -83,12 +113,13 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    setContainerWidth(el.clientWidth);
     const observer = new ResizeObserver((entries) => {
       setContainerWidth(entries[0]?.contentRect.width ?? 0);
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [containerRef, container.version]);
 
   // ── 派生管线：严格作用域过滤 → 标记/状态筛选 → 搜索 → 排序 ─────────────────────────
   const scoped = useMemo(
@@ -123,13 +154,29 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
     return chunks;
   }, [sorted, columns]);
 
-  const estimatedRowHeight =
-    cellWidth + (view.showName ? CELL_NAME_EXTRA : CELL_COMPACT_EXTRA);
+  const isNarrow = containerWidth > 0 && containerWidth < 560;
+  const iconDrawSize = Math.max(32, cellWidth - 16);
   const rowHeights = useMemo(
-    () => rowsOfCells.map(() => estimatedRowHeight),
-    [rowsOfCells, estimatedRowHeight],
+    () =>
+      rowsOfCells.map((cells) =>
+        cells.reduce(
+          (maxH, row) =>
+            Math.max(
+              maxH,
+              estimateCellHeight(
+                row,
+                iconDrawSize,
+                view.showName,
+                store.runningIds.has(row.file_id),
+                isNarrow,
+              ),
+            ),
+          iconDrawSize + CELL_VERTICAL_PADDING,
+        ),
+      ),
+    [rowsOfCells, iconDrawSize, view.showName, store.runningIds, isNarrow],
   );
-  const virtual = useVariableRowVirtualizer(containerRef, rowHeights, 0, GRID_GAP);
+  const virtual = useVariableRowVirtualizer(containerRef, rowHeights, container.version, GRID_GAP);
 
   // ── 蓝图事件上报 ──────────────────────────────────────────────────────────────
   const dispatchSelectionChange = useCallback(
@@ -349,11 +396,110 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   });
   const menuRow = menu ? store.items.find((r) => r.file_id === menu.fileId) ?? null : null;
 
-  const isNarrow = containerWidth > 0 && containerWidth < 560;
+  // ── 外部资源管理器拖入 .exe 导入 ─────────────────────────────────────────────
+  const handleExternalDragEnter = useCallback((e: DragEvent<HTMLDivElement>) => {
+    if (!isExternalFileDrag(e)) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setExternalDragOver(true);
+  }, []);
+
+  const handleExternalDragOver = useCallback((e: DragEvent<HTMLDivElement>) => {
+    if (!isExternalFileDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!externalDragOver) setExternalDragOver(true);
+  }, [externalDragOver]);
+
+  const handleExternalDragLeave = useCallback((e: DragEvent<HTMLDivElement>) => {
+    if (!isExternalFileDrag(e)) return;
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setExternalDragOver(false);
+    }
+  }, []);
+
+  const handleExternalDrop = useCallback(
+    async (e: DragEvent<HTMLDivElement>) => {
+      if (!isExternalFileDrag(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dragDepthRef.current = 0;
+      setExternalDragOver(false);
+      if (!repoId || busy) return;
+
+      const files = Array.from(e.dataTransfer.files ?? []);
+      if (files.length === 0) return;
+
+      setBusy(true);
+      setActionError(null);
+      try {
+        const resolvedPaths = await resolveDroppedFilePaths(files);
+        const exePaths = resolvedPaths.filter((p) => p.toLowerCase().endsWith(".exe"));
+        if (exePaths.length === 0) {
+          setActionError(t("program.drop.onlyExe"));
+          return;
+        }
+        const res = await programImportExe(repoId, exePaths);
+        if (res.imported.length > 0) {
+          app.refresh();
+          const first = res.imported[0];
+          const hiddenByLink = res.imported.some(
+            (item) =>
+              !matchesProgramLink(
+                { source_id: item.sourceId, dir_relative_path: item.dirRelativePath },
+                view.linkMode,
+                context,
+              ),
+          );
+          if (hiddenByLink) {
+            view.setLinkMode("off");
+          }
+          if (view.filter !== "all") {
+            view.setFilter("all");
+          }
+          if (searchQuery.trim().length > 0) {
+            setSearchQuery("");
+          }
+          app.setSelectedIds(new Set(res.imported.map((item) => item.fileId)));
+          if (res.imported.length === 1) {
+            if (!first.created) {
+              app.status(t("program.drop.alreadyExists", { name: first.programName }));
+            } else if (first.sourceMounted) {
+              app.status(t("program.drop.importedWithSource", { name: first.programName }));
+            } else {
+              app.status(t("program.drop.imported", { name: first.programName }));
+            }
+          } else {
+            app.status(t("program.drop.importedMany", { count: res.imported.length }));
+          }
+        } else if (res.skipped.length > 0) {
+          setActionError(res.skipped.map((s) => s.reason).join("；"));
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === "NO_WEBVIEW2_DROP_BRIDGE") {
+          setActionError(t("program.drop.unavailable"));
+        } else {
+          setActionError(t("program.drop.failed", { err: msg }));
+        }
+      } finally {
+        setBusy(false);
+      }
+    },
+    [repoId, busy, t, app, view, context, searchQuery],
+  );
+
   const displayError = actionError ?? store.error;
 
   return (
-    <div className="panel pp-panel">
+    <div
+      className="panel pp-panel"
+      onDragEnter={handleExternalDragEnter}
+      onDragOver={handleExternalDragOver}
+      onDragLeave={handleExternalDragLeave}
+      onDrop={(e) => void handleExternalDrop(e)}
+    >
       <ProgramToolbar
         count={sorted.length}
         totalCount={store.items.length}
@@ -372,15 +518,32 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
         onSearch={setSearchQuery}
         onOpenIgnored={() => setIgnoredOpen(true)}
       />
-      {displayError && <div className="pp-error">{displayError}</div>}
+      {displayError && (
+        <div className="pp-error">
+          <span>{displayError}</span>
+          {actionError && (
+            <button
+              type="button"
+              className="pp-error-close"
+              onClick={() => setActionError(null)}
+              aria-label="Close"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      )}
       <div
         className={`pp-grid-scroll${isNarrow ? " narrow" : ""}`}
-        ref={containerRef}
+        ref={container.ref}
       >
         {store.loading && store.items.length === 0 ? (
           <div className="pp-empty">{t("program.preview.loading")}</div>
         ) : store.items.length === 0 && store.complete ? (
-          <div className="pp-empty">{t("program.preview.empty")}</div>
+          <div className="pp-empty">
+            <div>{t("program.preview.empty")}</div>
+            <div className="pp-empty-hint">{t("program.drop.emptyHint")}</div>
+          </div>
         ) : sorted.length === 0 ? (
           <div className="pp-empty">{t("program.preview.filteredEmpty")}</div>
         ) : (
@@ -437,6 +600,15 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
         repoId={repoId}
         onClose={() => setIgnoredOpen(false)}
       />
+
+      {externalDragOver && (
+        <div className="pp-drop-overlay" aria-hidden="true">
+          <div className="pp-drop-card">
+            <div className="pp-drop-title">{t("program.drop.title")}</div>
+            <div className="pp-drop-hint">{t("program.drop.hint")}</div>
+          </div>
+        </div>
+      )}
 
       {menu && menuRow && (
         <div ref={menuRef}>

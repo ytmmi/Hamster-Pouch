@@ -5,12 +5,17 @@
   --bg: #f4f5f7;
   --bg-2: #ffffff;
   --bg-3: #eceef1;
+  --bg-panel: #f8f9fb;
+  --bg-hover: rgba(15, 23, 42, 0.06);
+  --bg-selected: #e9f1ff;
   --border: #d4d8de;
   --fg: #1f2328;
   --fg-dim: #6b7280;
   --accent: #ffffff;
   --accent-border: #b8bcc2;
   --focus-ring: #3b82f6;
+  --warning: #d97706;
+  --success: #16a34a;
   --cross-tag: #2f80ed;
   --sel-bg: #ffffff;
   --sel-border: #b8bcc2;
@@ -4198,12 +4203,17 @@ button.danger {
   --bg: #1b1d21;
   --bg-2: #232629;
   --bg-3: #2b2f33;
+  --bg-panel: #1e2126;
+  --bg-hover: rgba(255, 255, 255, 0.07);
+  --bg-selected: rgba(74, 163, 255, 0.18);
   --border: #3a3f45;
   --fg: #e6e8ea;
   --fg-dim: #9aa1a8;
   --accent: #4aa3ff;
   --accent-border: #4aa3ff;
   --focus-ring: #4aa3ff;
+  --warning: #eab308;
+  --success: #3fb950;
   --cross-tag: #7cc4ff;
   --sel-bg: rgba(74, 163, 255, 0.12);
   --sel-border: #4aa3ff;
@@ -5596,8 +5606,10 @@ button.danger {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 6px 10px;
+  padding: 7px 12px;
+  background: var(--bg-2);
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
 }
@@ -5651,12 +5663,14 @@ button.danger {
   background: var(--bg);
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 5px;
   outline: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .pp-search:focus {
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 20%, transparent);
 }
 
 .pp-virtual-canvas {
@@ -5682,6 +5696,7 @@ button.danger {
 .pp-toolbar-right {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -5733,24 +5748,54 @@ button.danger {
 }
 
 .pp-error {
-  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
   font-size: 12px;
   color: var(--danger, #e05252);
+  background: color-mix(in srgb, var(--danger, #e05252) 8%, transparent);
   border-bottom: 1px solid var(--border);
 }
 
-.pp-scroll {
+.pp-error-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 4px;
+  opacity: 0.75;
+}
+
+.pp-error-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--danger, #e05252) 16%, transparent);
+}
+
+.pp-scroll,
+.pp-grid-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 12px;
+  padding: 12px 14px;
 }
 
 .pp-empty {
-  padding: 24px 8px;
-  font-size: 12px;
+  padding: 36px 16px;
+  font-size: 13px;
   color: var(--fg-dim);
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.pp-empty-hint {
+  font-size: 12px;
+  opacity: 0.78;
 }
 
 .pp-grid {
@@ -5769,30 +5814,36 @@ button.danger {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 8px 4px;
-  border-radius: 6px;
+  padding: 8px 8px;
+  border-radius: 8px;
   border: 1px solid transparent;
   cursor: default;
   /* 键盘可达性：焦点环与选中环都画在格子上，不依赖浏览器默认轮廓。 */
   outline: none;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
 }
 
 .pp-cell:hover {
   background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
 }
 
 .pp-cell:focus-visible {
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
 }
 
 .pp-cell.selected {
-  background: var(--bg-selected, color-mix(in srgb, var(--accent) 18%, transparent));
-  border-color: var(--accent);
+  background: var(--sel-ring-bg);
+  border-color: var(--sel-ring);
 }
 
 .pp-cell-name {
   max-width: 100%;
   font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
   text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5800,8 +5851,15 @@ button.danger {
 }
 
 .pp-cell-version {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--fg-dim);
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--bg-3);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 标记点 / 运行中指示（D266 P5）：一行小点，位置固定——缺项时只是不画那个点，
@@ -5819,7 +5877,8 @@ button.danger {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--ok, #1a7f37);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok, #1a7f37) 25%, transparent);
   animation: pp-running-pulse 1.6s ease-in-out infinite;
 }
 
@@ -5870,7 +5929,7 @@ button.danger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: 10px;
   overflow: hidden;
   flex: 0 0 auto;
 }
@@ -5885,6 +5944,8 @@ button.danger {
   /* 字号由内联样式按边长给（42%），这里只钉字重与不换行。 */
   line-height: 1;
   user-select: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 
 .pp-icon-img {
@@ -5893,6 +5954,7 @@ button.danger {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.18));
 }
 
 /* 窄面板（< 520px）：只留图标，名字与版本让位给列数——宽度不够时保留文字反而更难看。 */
@@ -6010,6 +6072,84 @@ button.danger {
   grid-column: 2 / -1;
   font-size: 11px;
   color: var(--warning, #d9a343);
+}
+
+/* 忽略清单抽屉列表 */
+.pp-drawer-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 12px 12px;
+}
+
+.pp-drawer-empty {
+  padding: 20px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.pp-cand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.pp-cand-row:last-child {
+  border-bottom: none;
+}
+
+.pp-cand-info {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.pp-cand-name {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 外部 .exe 拖入导入浮层 */
+.pp-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: color-mix(in srgb, var(--bg-panel) 84%, transparent);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+
+.pp-drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 36px;
+  border-radius: 12px;
+  border: 2px dashed var(--focus-ring);
+  background: var(--bg-2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  text-align: center;
+}
+
+.pp-drop-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.pp-drop-hint {
+  font-size: 12px;
+  color: var(--fg-dim);
 }
 
 /*
@@ -6226,6 +6366,12 @@ button.danger {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.pf-cover-img.pf-cover-icon-fallback {
+  object-fit: contain;
+  padding: 24px;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.22));
 }
 
 .pf-info {
@@ -6638,6 +6784,10 @@ button.danger {
 .pf-panel[data-style="list"] .pf-cover {
   aspect-ratio: 1;
   border-radius: 8px;
+}
+
+.pf-panel[data-style="list"] .pf-cover-img.pf-cover-icon-fallback {
+  padding: 10px;
 }
 
 .pf-panel[data-style="list"] .pf-cover-img {

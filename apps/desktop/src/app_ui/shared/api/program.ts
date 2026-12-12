@@ -18,6 +18,7 @@ import type {
   ProgramIconOutcome,
   ProgramIgnoreResult,
   ProgramIgnoredListResult,
+  ProgramImportExeResult,
   ProgramLaunchArgs,
   ProgramLaunchItem,
   ProgramLaunchOutcome,
@@ -295,4 +296,12 @@ export function programScopedScan(
  */
 export function sourceProgramRoots(repoId: string): Promise<ProgramRootsOutcome> {
   return invokeApi<ProgramRootsOutcome>("source_program_roots", { repoId });
+}
+
+/** 从资源管理器拖入 `.exe` 文件：推断程序目录并幂等登记为程序。 */
+export function programImportExe(
+  repoId: string,
+  exePaths: string[],
+): Promise<ProgramImportExeResult> {
+  return invokeApi<ProgramImportExeResult>("program_import_exe", { repoId, exePaths });
 }

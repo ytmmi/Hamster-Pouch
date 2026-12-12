@@ -17,8 +17,9 @@
 
 import { memo, useEffect, useState, type JSX } from "react";
 
+import { patchProgramItem } from "../../core/programStore";
 import { assetUrl } from "../../shared/assetUrl";
-import { programIcon } from "../../shared/api";
+import { peekProgramIconPath, resolveProgramIconPath } from "../useProgramIcons";
 import { PROGRAM_PLACEHOLDER } from "./programView";
 
 /**
@@ -109,11 +110,15 @@ export const ProgramIcon = memo(function ProgramIcon({
   /** 递增计数：**每次**变化都重取一次（见上面的表）。 */
   refreshToken?: number;
 }): JSX.Element {
-  const [path, setPath] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
   const token = refreshToken ?? 0;
   // 后端参数是布尔（"这次是不是用户显式要求"），但**依赖用 token**。
   const refresh = token > 0;
+
+  const [path, setPath] = useState<string | null>(() => {
+    if (token === 0 && status === -1) return null;
+    return peekProgramIconPath(repoId, fileId, token) ?? null;
+  });
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     // `-1` 且用户没要求刷新 → 不必再问后端（它也不重试）。直接画文字封面。
@@ -126,9 +131,12 @@ export const ProgramIcon = memo(function ProgramIcon({
     setFailed(false);
     void (async () => {
       try {
-        const result = await programIcon(repoId, fileId, refresh);
+        const nextPath = await resolveProgramIconPath(repoId, fileId, token);
         if (cancelled) return;
-        setPath(result.path);
+        setPath(nextPath);
+        if (refresh && nextPath !== null && status !== 1) {
+          patchProgramItem(fileId, { icon_status: 1 });
+        }
       } catch {
         // 取图标失败**不是**面板的错误：它在回落链里，第 ③ 档恒可画。
         if (!cancelled) setPath(null);
@@ -141,6 +149,7 @@ export const ProgramIcon = memo(function ProgramIcon({
   }, [repoId, fileId, status, token, refresh]);
 
   const showImage = path !== null && !failed;
+  const imgSrc = path !== null ? (token > 0 ? `${assetUrl(path)}?v=${token}` : assetUrl(path)) : "";
   return (
     <span className="pp-icon" style={{ width: size, height: size }}>
       {/* 图片与文字封面**同时存在**、用可见性切换：图片解码失败时立刻看见文字封面，
@@ -151,7 +160,7 @@ export const ProgramIcon = memo(function ProgramIcon({
       {showImage && (
         <img
           className="pp-icon-img"
-          src={assetUrl(path)}
+          src={imgSrc}
           alt=""
           width={size}
           height={size}

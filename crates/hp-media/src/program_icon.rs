@@ -21,7 +21,7 @@ use std::path::Path;
 
 use hp_core::{HpError, HpResult};
 
-use crate::webp::encode_webp;
+use crate::webp::encode_webp_rgba;
 
 /// 把目录里的候选图片解码并等比缩到 `max_dim` 之内（不放大）。
 ///
@@ -51,8 +51,8 @@ pub fn encode_program_icon(img: &image::DynamicImage, output: &Path) -> HpResult
             .map_err(|e| HpError::Io(format!("创建程序图标缓存目录失败: {e}")))?;
     }
     // **不启用 ffmpeg 降级**：图标是纯本地生成的小图（≤128³），起一个 ffmpeg 进程
-    // 只为编一张 64 KiB 的图不划算；libwebp 不可用时如实报错，由调用方回落下一档。
-    encode_webp(img, output, None, std::time::Duration::from_secs(10))
+    // 只为编一张 64 KiB 的图不划算；走带 Alpha 通道的 libwebp 编码。
+    encode_webp_rgba(img, output)
 }
 
 /// 把 RGBA 像素（`w*h*4`，自左上到右下）编码成 WebP 并落到 `output`。
@@ -70,7 +70,11 @@ pub fn program_icon_webp(rgba: &[u8], width: u32, height: u32, output: &Path) ->
     // `RgbaImage::from_raw` 要的是 `Vec`；这里复制一次（128×128×4 = 64 KiB，可忽略）。
     let buf = image::RgbaImage::from_raw(width, height, rgba.to_vec())
         .ok_or_else(|| HpError::InvalidArgument("图标像素无法构造为图像".into()))?;
-    encode_program_icon(&image::DynamicImage::ImageRgba8(buf), output)
+    let mut dyn_img = image::DynamicImage::ImageRgba8(buf);
+    if width > 128 || height > 128 {
+        dyn_img = dyn_img.thumbnail(128, 128);
+    }
+    encode_program_icon(&dyn_img, output)
 }
 
 #[cfg(test)]
@@ -108,5 +112,29 @@ mod tests {
         program_icon_webp(&rgba, 16, 16, &out).expect("合法缓冲应能编码");
         let len = std::fs::metadata(&out).expect("应写出文件").len();
         assert!(len > 0, "WebP 文件不得为空");
+    }
+
+    #[test]
+    fn transparent_rgba_preserves_alpha_in_webp() {
+        let dir = tempfile::tempdir().expect("临时目录");
+        let out = dir.path().join("alpha.webp");
+        let mut rgba = Vec::with_capacity(16 * 16 * 4);
+        for y in 0..16 {
+            for _x in 0..16 {
+                if y < 8 {
+                    rgba.extend_from_slice(&[0, 0, 0, 0]);
+                } else {
+                    rgba.extend_from_slice(&[200, 60, 40, 255]);
+                }
+            }
+        }
+        program_icon_webp(&rgba, 16, 16, &out).expect("透明图标应能编码");
+        let decoded = image::open(&out).expect("应能解回 WebP").to_rgba8();
+        assert_eq!(decoded.get_pixel(0, 0)[3], 0, "透明区域应保持 alpha = 0");
+        assert_eq!(
+            decoded.get_pixel(0, 15)[3],
+            255,
+            "不透明区域应保持 alpha = 255"
+        );
     }
 }

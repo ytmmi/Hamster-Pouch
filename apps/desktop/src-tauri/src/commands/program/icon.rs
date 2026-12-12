@@ -122,7 +122,7 @@ fn program_icon_blocking(
     })?;
 
     // **已生成且文件还在** → 直接命中（重扫不变，`file_id` 是 UUID）。
-    if !refresh && cached.is_file() {
+    if !refresh && icon_status == 1 && cached.is_file() {
         return Ok(ProgramIconOutcome {
             path: Some(cached.to_string_lossy().to_string()),
             status: 1,
@@ -207,13 +207,13 @@ fn hicon_to_rgba(
     hicon: windows::Win32::UI::WindowsAndMessaging::HICON,
 ) -> Option<(Vec<u8>, u32, u32)> {
     use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDIBits,
-        GetObjectW, HBITMAP, HDC,
+        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
+        DeleteObject, GetDIBits, GetObjectW, HBITMAP, HDC,
     };
     use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
 
     let mut ii = ICONINFO::default();
-    // SAFETY: `hicon` 由调用方的 `SHGetFileInfoW` 产出且尚未销毁；`GetIconInfo` 只写 `ii`。
+    // SAFETY: `hicon` 由调用方提取且尚未销毁；`GetIconInfo` 只写 `ii`。
     if unsafe { GetIconInfo(hicon, &mut ii) }.is_err() {
         return None;
     }
@@ -229,8 +229,31 @@ fn hicon_to_rgba(
             }
         }
     }
+    struct DcGuard(HDC);
+    impl Drop for DcGuard {
+        fn drop(&mut self) {
+            if !self.0.is_invalid() {
+                // SAFETY: 这个 DC 由 `CreateCompatibleDC` 创建，且只被这里释放一次。
+                unsafe {
+                    let _ = DeleteDC(self.0);
+                }
+            }
+        }
+    }
     let _color = BitmapGuard(ii.hbmColor);
     let _mask = BitmapGuard(ii.hbmMask);
+
+    if ii.hbmColor.is_invalid() {
+        return None;
+    }
+
+    // `GetDIBits` 在部分 Windows 驱动/主题下传入 NULL HDC 会直接返回 0；
+    // 创建一个屏幕兼容的内存 DC 传入，保证稳定取回位图数据。
+    let hdc = unsafe { CreateCompatibleDC(None) };
+    if hdc.is_invalid() {
+        return None;
+    }
+    let _dc = DcGuard(hdc);
 
     let mut bmp = BITMAP::default();
     // SAFETY: `ii.hbmColor` 有效；`GetObjectW` 只写 `bmp`。
@@ -260,10 +283,10 @@ fn hicon_to_rgba(
     };
     let mut buf = vec![0u8; (w * h * 4) as usize];
     // SAFETY: `buf` 至少 `w*h*4` 字节；`header` 描述的就是这个尺寸；
-    // `ii.hbmColor` 在 `_color` 的生命周期内有效；NULL HDC 是 `GetDIBits` 允许的只读用法。
+    // `ii.hbmColor` 在 `_color` 的生命周期内有效；`hdc` 为有效的内存 DC。
     let lines = unsafe {
         GetDIBits(
-            HDC(std::ptr::null_mut()),
+            hdc,
             ii.hbmColor,
             0,
             h,
@@ -285,20 +308,21 @@ fn hicon_to_rgba(
         }
     }
     if !has_alpha {
-        apply_icon_mask(&mut buf, w, h, ii.hbmMask);
+        apply_icon_mask(hdc, &mut buf, w, h, ii.hbmMask);
     }
     Some((buf, w, h))
 }
 
 #[cfg(windows)]
 fn apply_icon_mask(
+    hdc: windows::Win32::Graphics::Gdi::HDC,
     rgba: &mut [u8],
     w: u32,
     h: u32,
     hbm_mask: windows::Win32::Graphics::Gdi::HBITMAP,
 ) {
     use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDIBits, HDC,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDIBits,
     };
 
     if hbm_mask.is_invalid() {
@@ -330,7 +354,7 @@ fn apply_icon_mask(
     };
     let lines = unsafe {
         GetDIBits(
-            HDC(std::ptr::null_mut()),
+            hdc,
             hbm_mask,
             0,
             h,
@@ -365,7 +389,11 @@ fn embedded_icon_rgba(exe: &Path) -> Option<(Vec<u8>, u32, u32)> {
     use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
     use windows::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
-    use windows::Win32::UI::WindowsAndMessaging::DestroyIcon;
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON, PrivateExtractIconsW};
+
+    if !exe.is_file() {
+        return None;
+    }
 
     struct ComGuard(bool);
     impl Drop for ComGuard {
@@ -378,13 +406,59 @@ fn embedded_icon_rgba(exe: &Path) -> Option<(Vec<u8>, u32, u32)> {
     let com_hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let _com = ComGuard(com_hr.is_ok());
 
-    // Windows Shell API 不接受正斜杠 `/`（子目录 exe_relative_path 常含 `/`），统一转为反斜杠 `\`。
-    let normalized = exe.to_string_lossy().replace('/', "\\");
-    // 路径 → 宽字符 + NUL 结尾（`SHGetFileInfoW` 要求以 NUL 结束）。
+    // Windows Shell API 不接受正斜杠 `/` 与 `\\?\` 逐字前缀，统一清洗。
+    let raw = exe.to_string_lossy();
+    let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let normalized = stripped.replace('/', "\\");
+    // 路径 → 宽字符 + NUL 结尾。
     let wide: Vec<u16> = std::ffi::OsStr::new(&normalized)
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
+
+    let is_exe = exe
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+
+    let mut has_pe_icons = true;
+    if wide.len() <= 260 {
+        let mut path_buf = [0u16; 260];
+        path_buf[..wide.len()].copy_from_slice(&wide);
+        let total = unsafe { PrivateExtractIconsW(&path_buf, 0, 0, 0, None, None, 0) };
+        if total == 0 {
+            has_pe_icons = false;
+        } else {
+            let mut hicon = HICON::default();
+            let extracted = unsafe {
+                PrivateExtractIconsW(
+                    &path_buf,
+                    0,
+                    ICON_MAX_DIM as i32,
+                    ICON_MAX_DIM as i32,
+                    Some(std::slice::from_mut(&mut hicon)),
+                    None,
+                    0,
+                )
+            };
+            if extracted > 0 && !hicon.is_invalid() {
+                let rgba = hicon_to_rgba(hicon);
+                unsafe {
+                    let _ = DestroyIcon(hicon);
+                }
+                if rgba.is_some() {
+                    return rgba;
+                }
+            }
+        }
+    }
+
+    // `.exe` 明确没有任何嵌入图标资源时，不回落到 `SHGetFileInfoW`（否则拿到系统默认的
+    // 通用空白 exe 图标，挡住了第 ② 档目录封面与第 ③ 档文字封面）。
+    if is_exe && !has_pe_icons {
+        return None;
+    }
+
     let mut info = SHFILEINFOW::default();
     // SAFETY: `wide` 以 NUL 结尾且在本调用期间存活；`info` 是栈上的有效结构体；
     // `SHGetFileInfoW` 只写 `info`，不保留指针。
@@ -455,5 +529,27 @@ mod tests {
         // 空目录 → 没有任何目录图；前端据此画文字封面（第 ③ 档）。
         let dir = tempfile::tempdir().expect("临时目录");
         assert!(find_dir_icon(dir.path()).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn extracts_embedded_icon_from_windows_system_exe() {
+        let candidates = [
+            r"C:\Windows\System32\notepad.exe",
+            r"C:\Windows\explorer.exe",
+            r"C:\Windows\System32\cmd.exe",
+        ];
+        let exe = candidates
+            .iter()
+            .map(Path::new)
+            .find(|p| p.is_file())
+            .expect("应至少存在一个系统 exe");
+        let (rgba, w, h) = embedded_icon_rgba(exe).expect("系统 exe 应能提取出嵌入图标");
+        assert!(w > 0 && h > 0, "图标尺寸必须大于 0");
+        assert_eq!(rgba.len(), (w * h * 4) as usize);
+        assert!(
+            rgba.as_chunks::<4>().0.iter().any(|px| px[3] > 0),
+            "图标不应全透明"
+        );
     }
 }

@@ -2022,6 +2022,7 @@ dependencies = [
  "trash",
  "ureq",
  "uuid",
+ "webview2-com",
  "windows",
 ]
 

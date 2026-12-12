@@ -38,6 +38,7 @@ export type {
   FileRestoredPayload,
   PluginChangedPayload,
   PluginLoadedPayload,
+  ProgramDropResolvedPayload,
   ScanCompletedPayload,
   ScanErrorPayload,
   ScanProgressPayload,

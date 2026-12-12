@@ -60,10 +60,12 @@ tempfile = "3"
 # （GetDIBits、DeleteObject）/ `Win32_UI_Shell`（SHGetFileInfoW）/ 
 # `Win32_UI_WindowsAndMessaging`（GetIconInfo、DestroyIcon）。
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39.1"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Storage_FileSystem",
+    "Win32_System_Com",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

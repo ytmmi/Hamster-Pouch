@@ -32,6 +32,7 @@ import {
 import {
   isProgramLinkAvailable,
   PROGRAM_LINK_MODES,
+  resolveProgramLinkMode,
   type ProgramBadgeContext,
   type ProgramLinkMode,
 } from "./programLink";
@@ -79,6 +80,7 @@ export function ProgramToolbar({
   // **不可用的档位不出现**：没有当前目录就别给「跟随当前目录」——
   // 一个点下去必然退化成别的档位的选项是噪声（与候选抽屉的范围档同一条口径）。
   const linkModes = PROGRAM_LINK_MODES.filter((mode) => isProgramLinkAvailable(mode, context));
+  const activeLinkMode = resolveProgramLinkMode(linkMode, context);
   return (
     <div className="pp-toolbar">
       <span className="pp-title">
@@ -101,7 +103,7 @@ export function ProgramToolbar({
         </div>
         <select
           className="pp-select"
-          value={linkMode}
+          value={activeLinkMode}
           onChange={(e) => onLinkMode(e.currentTarget.value as ProgramLinkMode)}
           title={t("program.link.hint")}
         >

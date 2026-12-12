@@ -77,6 +77,50 @@ pub(crate) fn encode_webp(
     }
 }
 
+/// 把带 Alpha 通道的图像编码为 WebP 并原子落盘（用于程序图标等透明图标）。
+pub(crate) fn encode_webp_rgba(img: &image::DynamicImage, output_webp: &Path) -> HpResult<()> {
+    #[cfg(feature = "libwebp")]
+    {
+        use libwebp_sys::{WebPEncodeRGBA, WebPFree};
+
+        let rgba = img.to_rgba8();
+        let (w, h) = (rgba.width(), rgba.height());
+        let bytes = rgba.as_raw();
+
+        let mut out: *mut u8 = std::ptr::null_mut();
+        // SAFETY：`bytes` 是 `w*h*4` 字节的连续 RGBA 缓冲（`to_rgba8` 保证），
+        // stride 传 `w*4` 与之相符；`WebPEncodeRGBA` 只读入参、只写 `out` 指向的新分配。
+        let len = unsafe {
+            WebPEncodeRGBA(
+                bytes.as_ptr(),
+                w as i32,
+                h as i32,
+                (w * 4) as i32,
+                90.0,
+                &mut out as *mut *mut u8,
+            )
+        };
+        if len == 0 || out.is_null() {
+            return Err(HpError::Io("libwebp RGBA 编码失败（返回空缓冲）".into()));
+        }
+        // SAFETY：`len > 0` 且 `out` 非空时，libwebp 保证该指针指向 `len` 字节有效数据。
+        let data = unsafe { std::slice::from_raw_parts(out, len) }.to_vec();
+        // SAFETY：`out` 由 libwebp 分配，只能交回 `WebPFree`，且此处只释放一次。
+        unsafe { WebPFree(out as *mut std::ffi::c_void) };
+
+        let temp = temp_sibling(output_webp);
+        if let Err(e) = std::fs::write(&temp, &data) {
+            let _ = std::fs::remove_file(&temp);
+            return Err(HpError::Io(format!("写入 WebP 图标失败: {e}")));
+        }
+        commit(&temp, output_webp)
+    }
+    #[cfg(not(feature = "libwebp"))]
+    {
+        encode_webp(img, output_webp, None, Duration::from_secs(10))
+    }
+}
+
 /// 进程内 `libwebp` 编码（`libwebp-sys`，MIT，C 源码随 crate vendored）。
 ///
 /// 与 ffmpeg 内嵌的 libwebp **同源同版本**，实测输出**逐字节相同**（见模块文档），
