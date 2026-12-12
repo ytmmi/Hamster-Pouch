@@ -82,15 +82,7 @@ export function openProgramProfile(
   ownerSourceId: string,
 ): void {
   const fileId = node.program_file_id;
-  // `null` = 这个节点没有程序行（普通目录）。调用方已按 `root` 档过滤，
-  // 这里是**防御**：判据不该依赖调用点一定做对了。
   if (fileId === null) return;
-  app.dispatch({
-    trigger: "double_click",
-    target: { mediaType: "program", fileId, marks: ["program"] },
-  });
-  // `selectedFile` 是档案的**载入开关**：`ProgramProfilePanel` 只认
-  // `media_type === "program"` 的那一条（见它的 `fileId` 派生）。
   app.setSelectedFile({
     id: fileId,
     source_id: ownerSourceId,
@@ -102,5 +94,8 @@ export function openProgramProfile(
     width: null,
     height: null,
   });
-  app.focusPanel("programprofile");
+  app.dispatch({
+    trigger: "double_click",
+    target: { mediaType: "program", fileId, marks: ["program"] },
+  });
 }

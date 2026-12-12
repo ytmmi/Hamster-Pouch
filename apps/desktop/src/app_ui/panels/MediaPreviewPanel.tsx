@@ -68,8 +68,7 @@ import { useMediaPreviewData } from "./mediaPreviewData";
 import { MediaPreviewFolders } from "./mediaPreviewFolders";
 import { MediaContextMenu, useMediaContextMenu } from "./mediaPreviewMenu";
 import { programBadgeTier, type ProgramBadgeTier } from "./programpreview/programLink";
-import { sourceProgramRoots } from "../shared/api/program";
-import type { ProgramRootRef } from "../shared/types";
+import { useProgramStore } from "../core/programStore";
 import { useMediaSelection } from "./mediaPreviewSelection";
 import { createScrollSlot, onScrollEvent, planScrollApply } from "./mediaPreviewScroll";
 import { useMediaViewState } from "./mediaPreviewSession";
@@ -281,30 +280,8 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
    * `app.refreshKey` 在依赖里：登记 / 取消登记后源面板会 `app.refresh()`，
    * 这里跟着重取一次，角标不会停在旧快照上。
    */
-  const [programRoots, setProgramRoots] = useState<ProgramRootRef[]>([]);
-  // 依赖**必须**用具体字段而不是 `app`：`ctxValue` 虽然 memo 了，但它的依赖里含
-  // `selectedFile` / `selectedIds` / `dirPath` 这些高频字段——用户每点一下别的面板，
-  // `app` 的引用就换一次，effect 若依赖 `app` 就会**每点一次重发一条命令**。
-  const rootsRepoId = app.repoId;
-  const rootsRefreshKey = app.refreshKey;
-  useEffect(() => {
-    if (!rootsRepoId || !folderScope) {
-      setProgramRoots([]);
-      return;
-    }
-    let cancelled = false;
-    void sourceProgramRoots(rootsRepoId)
-      .then((outcome) => {
-        if (!cancelled) setProgramRoots(outcome.roots);
-      })
-      .catch(() => {
-        // 取不到清单**不是**面板错误：没有角标只是"这次没画"，不比报错更糟。
-        if (!cancelled) setProgramRoots([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [rootsRepoId, folderScope, rootsRefreshKey]);
+  const programStore = useProgramStore(app.repoId, app.refreshKey);
+  const programRoots = folderScope ? programStore.roots : [];
 
   /**
    * 这张目录卡片该画哪一档角标（`root` 实心 / `inner` 半透明 / `none` 不画）。

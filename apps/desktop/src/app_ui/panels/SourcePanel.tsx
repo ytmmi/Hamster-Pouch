@@ -10,6 +10,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type JSX } from "re
 import * as api from "../shared/api";
 import { errorTextOf } from "../shared/api/response";
 import { useApp } from "../core/AppContext";
+import { useProgramStore } from "../core/programStore";
 import { getTask, setTask, useTask } from "../core/taskStore";
 import { ContextMenu } from "../menu/ContextMenu";
 import { useDismissableLayer } from "../menu/useDismissableLayer";
@@ -122,33 +123,22 @@ export function SourcePanel(): JSX.Element {
   const [unexcludeChecked, setUnexcludeChecked] = useState<Set<string>>(new Set());
   // 本面板内的打标状态：与相册面板**各存一份**，自定义标记互不可见（用户口径）
   const { marks, persist: persistMarks } = usePanelMarks(app.repoId);
-  /**
-   * 全仓库已登记的程序根（`source.programRoots`，D272）。
-   *
-   * 角标三态的判据（`sourceProgramBadge.ts`）要两条来源：后端 `is_program` 说"在不在
-   * 某个根之下"，这份清单说"哪些路径**是**根"。**与目录树同一次取**——分两次会出现
-   * "树到了、角标还没认"的中间态，程序目录会在刷新时闪一下没有角标。
-   */
-  const [programRoots, setProgramRoots] = useState<ProgramRootRef[]>([]);
+  const programStore = useProgramStore(app.repoId, app.refreshKey);
+  const programRoots = programStore.roots;
 
   const load = useCallback(async () => {
     if (!app.repoId) {
       setNodes([]);
       setExclusions([]);
-      setProgramRoots([]);
       return;
     }
     try {
-      // 排除清单与目录树一起取：右键菜单要按它决定「取消排除」是否出现，
-      // 分两次请求会出现"树里没了、菜单里还没认"的中间态。
-      const [tree, excluded, roots] = await Promise.all([
+      const [tree, excluded] = await Promise.all([
         api.sourceTree({ repoId: app.repoId }),
         api.sourceExclusions({ repoId: app.repoId }),
-        api.sourceProgramRoots(app.repoId),
       ]);
       setNodes(tree);
       setExclusions(excluded.items);
-      setProgramRoots(roots.roots);
     } catch (e) {
       app.status(app.t("source.treeFailed", { err: errorTextOf(app.t, e) }), "error");
     }
@@ -531,21 +521,34 @@ export function SourcePanel(): JSX.Element {
    * 这里是"我在源树上指着它"——因此要程序行的 id。
    * 后端在 `source.tree` 里已经把 id 给了（`program_file_id`），前端不必再查。
    */
-  const unregisterProgram = async (fileId: string, name: string) => {
+  const unregisterProgram = async (fileId: string, name: string, ignore = false) => {
     if (!app.repoId) return;
-    const confirmed = await app.askConfirm({
-      title: t("source.unregisterProgram"),
-      message: t("program.unregister.confirm"),
-      danger: true,
-    });
-    if (!confirmed) return;
+    if (!ignore) {
+      const confirmed = await app.askConfirm({
+        title: t("source.unregisterProgram"),
+        message: t("program.unregister.confirm"),
+        danger: true,
+      });
+      if (!confirmed) return;
+    }
     try {
-      await api.programUnregister(app.repoId, fileId);
+      await api.programUnregister(app.repoId, fileId, ignore);
       app.status(t("source.unregisteredProgram", { name }), "info");
       await load();
       app.refresh();
     } catch (e) {
       app.status(t("source.unregisterProgramFailed", { err: errorTextOf(app.t, e) }), "error");
+    }
+  };
+
+  const promoteParentProgram = async (fileId: string) => {
+    if (!app.repoId) return;
+    try {
+      await api.programPromoteParent(app.repoId, fileId);
+      await load();
+      app.refresh();
+    } catch (e) {
+      app.status(errorTextOf(app.t, e), "error");
     }
   };
 
@@ -1067,8 +1070,26 @@ export function SourcePanel(): JSX.Element {
                         }
                         const name = menu.name;
                         setMenu(null);
-                        void unregisterProgram(fileId, name);
+                        void unregisterProgram(fileId, name, false);
                       },
+                      onUnregisterIgnore: () => {
+                        const fileId = menu.programFileId;
+                        if (fileId === null) {
+                          setMenu(null);
+                          return;
+                        }
+                        const name = menu.name;
+                        setMenu(null);
+                        void unregisterProgram(fileId, name, true);
+                      },
+                      onPromoteParent:
+                        menu.relativePath !== null && menu.relativePath.includes("/")
+                          ? () => {
+                              const fileId = menu.programFileId;
+                              setMenu(null);
+                              if (fileId !== null) void promoteParentProgram(fileId);
+                            }
+                          : undefined,
                       onScan: (scope) => {
                         const relativePath = menu.relativePath;
                         if (relativePath === null) {

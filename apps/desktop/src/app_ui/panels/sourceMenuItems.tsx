@@ -34,6 +34,10 @@ export interface ProgramMenuActions {
   onRegister: () => void;
   /** 「取消登记」：取消登记**拥有**这个目录的程序（删索引，不碰磁盘）。 */
   onUnregister: () => void;
+  /** 「取消登记并忽略」：取消登记并加入忽略清单，防止下次扫描自动登记。 */
+  onUnregisterIgnore?: () => void;
+  /** 「上移一级作为程序根」：当程序目录存在上层目录时，将其提升为程序根。 */
+  onPromoteParent?: () => void;
   /** 三条按需扫描：按内容范围扫这个程序目录的内部。 */
   onScan: (scope: ProgramScanScope) => void;
   /** 已有长任务在跑时把菜单项置灰（与扫描菜单同款口径）。 */
@@ -87,6 +91,24 @@ export function ProgramMenuItems({
           </button>
         );
       })}
+      {kind === "programDir" && actions.onPromoteParent && (
+        <button
+          className="menu-item"
+          disabled={actions.disabled}
+          onClick={actions.onPromoteParent}
+        >
+          {t("program.menu.promoteParent")}
+        </button>
+      )}
+      {kind === "programDir" && actions.onUnregisterIgnore && (
+        <button
+          className="menu-item danger"
+          disabled={actions.disabled}
+          onClick={actions.onUnregisterIgnore}
+        >
+          {t("program.menu.unregisterIgnore")}
+        </button>
+      )}
     </>
   );
 }

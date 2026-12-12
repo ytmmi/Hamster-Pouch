@@ -16,6 +16,7 @@ import { SwitchToggle } from "../shared/SwitchToggle";
 import { useApp } from "../core/AppContext";
 import {
   BLUEPRINT_ACTION_OPS,
+  BUILTIN_PANEL_SPECS,
   type BlueprintGraph,
   type BlueprintHideDirection,
   type BlueprintMediaType,
@@ -692,6 +693,46 @@ function panelIdOptions(
       {node.type === "action" && node.target === undefined && (
         <span className="dim bp-hints">{t("blueprint.targetHint")}</span>
       )}
+      {node.type === "action" && node.op === "open" && (() => {
+        const pObj =
+          node.payload && typeof node.payload === "object" && !Array.isArray(node.payload)
+            ? (node.payload as Record<string, unknown>)
+            : {};
+        const currentPanel = typeof pObj.panel === "string" ? pObj.panel : "";
+        const currentLaunch = pObj.launch === true;
+        return (
+          <>
+            {select(
+              t("blueprint.panelId"),
+              currentPanel,
+              [
+                { v: "", l: t("blueprint.targetUnset") },
+                ...BUILTIN_PANEL_SPECS.map((spec) => ({
+                  v: spec.id,
+                  l: t(spec.titleKey as TranslationKey),
+                })),
+              ],
+              (v) =>
+                onPatch({
+                  payload: v ? { ...pObj, panel: v } : undefined,
+                }),
+            )}
+            {row(
+              t("program.profile.launch"),
+              <SwitchToggle
+                checked={currentLaunch}
+                theme={theme}
+                label={t("program.profile.launch")}
+                onChange={(checked) =>
+                  onPatch({
+                    payload: { ...pObj, launch: checked },
+                  })
+                }
+              />,
+            )}
+          </>
+        );
+      })()}
       {node.type === "action" &&
         row(
           t("blueprint.payload"),
