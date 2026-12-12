@@ -16,6 +16,8 @@ import type {
   ProgramCandidatesResult,
   ProgramDetail,
   ProgramIconOutcome,
+  ProgramIgnoreResult,
+  ProgramIgnoredListResult,
   ProgramLaunchArgs,
   ProgramLaunchItem,
   ProgramLaunchOutcome,
@@ -69,9 +71,50 @@ export function programRegister(args: ProgramRegisterArgs): Promise<ProgramRegis
   });
 }
 
-/** 取消登记（**只删索引，不碰磁盘**）。下一轮扫描恢复对该目录的递归索引。 */
-export function programUnregister(repoId: string, fileId: string): Promise<ProgramUnregisterResult> {
-  return invokeApi<ProgramUnregisterResult>("program_unregister", { repoId, fileId });
+/** 取消登记（**只删索引，不碰磁盘**）。`ignore = true` 时同时加入忽略清单，防止全自动扫描再次登记。 */
+export function programUnregister(
+  repoId: string,
+  fileId: string,
+  ignore = false,
+): Promise<ProgramUnregisterResult> {
+  return invokeApi<ProgramUnregisterResult>("program_unregister", { repoId, fileId, ignore });
+}
+
+/** 将某目录加入程序忽略清单（若已登记为程序则一并取消登记）。 */
+export function programIgnore(
+  repoId: string,
+  sourceId: string,
+  dirRelativePath: string,
+): Promise<ProgramIgnoreResult> {
+  return invokeApi<ProgramIgnoreResult>("program_ignore", { repoId, sourceId, dirRelativePath });
+}
+
+/** 将某目录从程序忽略清单移除（下次扫描可重新自动识别）。 */
+export function programUnignore(
+  repoId: string,
+  sourceId: string,
+  dirRelativePath: string,
+): Promise<ProgramIgnoreResult> {
+  return invokeApi<ProgramIgnoreResult>("program_unignore", { repoId, sourceId, dirRelativePath });
+}
+
+/** 列出已忽略的程序目录清单。 */
+export function programIgnoredList(
+  repoId: string,
+  sourceId?: string | null,
+): Promise<ProgramIgnoredListResult> {
+  return invokeApi<ProgramIgnoredListResult>("program_ignored_list", {
+    repoId,
+    sourceId: sourceId ?? null,
+  });
+}
+
+/** 将嵌套程序根上移一层（如 `多娜多娜/多娜多娜ver1.1` → `多娜多娜`）。 */
+export function programPromoteParent(
+  repoId: string,
+  fileId: string,
+): Promise<ProgramRegisterResult> {
+  return invokeApi<ProgramRegisterResult>("program_promote_parent", { repoId, fileId });
 }
 
 /** 程序预览的取数口（键集游标分页；`nextCursor` 原样回传即可续页）。 */
