@@ -5638,6 +5638,47 @@ button.danger {
   margin-bottom: 10px;
 }
 
+.pp-search-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.pp-search {
+  width: 150px;
+  max-width: 100%;
+  padding: 3px 8px;
+  font-size: 12px;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  outline: none;
+}
+
+.pp-search:focus {
+  border-color: var(--accent);
+}
+
+.pp-virtual-canvas {
+  width: 100%;
+}
+
+.pp-virtual-row {
+  display: flex;
+  align-items: flex-start;
+  padding: 0 2px;
+}
+
+.pp-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: flex-end;
+  justify-content: stretch;
+  z-index: 20;
+}
+
 .pp-toolbar-right {
   display: flex;
   align-items: center;

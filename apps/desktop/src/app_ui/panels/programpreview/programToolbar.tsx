@@ -47,12 +47,14 @@ export interface ProgramToolbarProps {
   filter: ProgramFilter;
   /** 当前上下文（与面板取数用的是同一份）。 */
   context: ProgramBadgeContext;
+  searchQuery: string;
   busy: boolean;
   onView: (next: ProgramViewMode) => void;
   onSort: (key: ProgramSortKey, dir: ProgramSortDir) => void;
   onLinkMode: (next: ProgramLinkMode) => void;
   onFilter: (next: ProgramFilter) => void;
-  onAdd: () => void;
+  onSearch: (query: string) => void;
+  onOpenIgnored: () => void;
 }
 
 export function ProgramToolbar({
@@ -64,12 +66,14 @@ export function ProgramToolbar({
   linkMode,
   filter,
   context,
+  searchQuery,
   busy,
   onView,
   onSort,
   onLinkMode,
   onFilter,
-  onAdd,
+  onSearch,
+  onOpenIgnored,
 }: ProgramToolbarProps): JSX.Element {
   const { t } = useApp();
   // **不可用的档位不出现**：没有当前目录就别给「跟随当前目录」——
@@ -86,6 +90,15 @@ export function ProgramToolbar({
         )}
       </span>
       <div className="pp-toolbar-right">
+        <div className="pp-search-wrap">
+          <input
+            type="search"
+            className="pp-search"
+            value={searchQuery}
+            placeholder={t("program.search.placeholder")}
+            onChange={(e) => onSearch(e.currentTarget.value)}
+          />
+        </div>
         <select
           className="pp-select"
           value={linkMode}
@@ -141,8 +154,8 @@ export function ProgramToolbar({
             </option>
           ))}
         </select>
-        <button className="pp-btn" onClick={onAdd} disabled={busy}>
-          {t("program.preview.add")}
+        <button type="button" className="pp-btn" onClick={onOpenIgnored} disabled={busy}>
+          {t("program.ignored.button")}
         </button>
       </div>
     </div>

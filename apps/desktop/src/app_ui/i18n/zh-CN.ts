@@ -1,12 +1,4 @@
-/**
- * 简体中文（默认语言）。
- *
- * ## 为什么源域在另一个文件（D264）
- *
- * `zh-CN.ts` 在 D264 加了程序档的十条文案之后越过了 1200 行的硬门禁
- * （`tools/check-line-count.mjs`）。源域的键自成一块，因此整块搬进
- * `zh-CN.source.ts`——**键名与文案一字未改**，只是位置变了。
- */
+/** 简体中文（默认语言）。源域在 `zh-CN.source.ts`。 */
 
 import { zhCNSource } from "./zh-CN.source";
 
@@ -77,24 +69,29 @@ export const zhCN = {
   // 程序预览 / 程序档案（D262，2026-12-08）。
   "program.preview.add": "添加程序",
   "program.preview.candidates": "未登记的程序候选",
-  "program.preview.empty": "还没有登记任何程序。点「添加程序」从候选里选，或在源面板右键目录登记。",
+  "program.preview.empty": "还没有已登记的程序。扫描媒体源时会自动识别程序目录，也可在「源」面板右键手动登记。",
   "program.preview.loading": "正在读取程序列表…",
   "program.preview.noCandidates": "没有找到候选目录（依赖目录如 node_modules 不计入程序；其余要么已登记，要么这个范围里没有可执行文件）。",
   "program.preview.registerSelected": "添加选中的程序",
   "program.preview.registerSelectedHint": "先勾选上面的程序（可多选），再点这里添加",
   "program.preview.nestedHint": "其下还有更像程序的目录：{dir}",
-  // 「跟随源」置顶分节的两条标题（D266 阶段 1）：由 `programLink.partitionByLink`
-  // 的 `headingKey` 产出，取值域与 `PROGRAM_LINK_MODES` 一一对应（`off` 无标题）。
-  // 「跟随源」的**设置项声明**属于阶段 2（工具条下拉），届时它的 `program.settings.follow.*`
-  // 三条才随之进来——本阶段不预置，避免"字典里有、代码里没人读"。
   "program.preview.section.dir": "当前目录",
   "program.preview.section.source": "当前源",
   "program.preview.section.all": "全部程序",
-  // 「跟随源」与「只显示」是**本会话覆盖**（不落库），见 `programToolbar.tsx`。
-  "program.link.off": "不跟随",
-  "program.link.source": "跟随当前源",
-  "program.link.dir": "跟随当前目录",
-  "program.link.hint": "把当前源 / 当前目录里的程序置顶（只改展示顺序，不改排序）",
+  "program.link.off": "全部范围",
+  "program.link.source": "当前源",
+  "program.link.dir": "当前目录",
+  "program.link.hint": "按源面板当前选中的源 / 目录过滤程序列表",
+  "program.search.placeholder": "搜索程序名或路径…",
+  "program.ignored.button": "忽略清单",
+  "program.ignored.title": "已忽略的程序目录",
+  "program.ignored.empty": "当前没有被忽略的目录。右键程序选择「取消登记并忽略」后会列在这里。",
+  "program.ignored.restore": "恢复识别",
+  "program.menu.unregisterIgnore": "取消登记并忽略",
+  "program.menu.promoteParent": "上移一级作为程序根",
+  "program.menu.launch": "启动",
+  "program.profile.save": "保存",
+  "program.profile.cancel": "取消",
   "program.filter.all": "全部",
   "program.filter.game": "游戏",
   "program.filter.tool": "工具",
@@ -107,8 +104,6 @@ export const zhCN = {
   "program.candidates.scope.dir": "当前目录",
   "program.candidates.scope.source": "当前源",
   "program.candidates.scope.repo": "整个仓库",
-  // D-8：原写「及其下三层」，而 `CANDIDATE_MAX_DEPTH` 实测已是 **6**（D265 从 3 调到 6）。
-  // 这里改成不写死层数——写死一个数字就要跟着那个常量走，而没有任何门禁比对它。
   "program.candidates.scopeHint.dir": "只探测当前选中的目录及其子目录。",
   "program.candidates.scopeHint.source": "只探测当前选中的源及其子目录。",
   "program.candidates.scopeHint.repo": "探测仓库里所有已挂载源（可能较慢）。",

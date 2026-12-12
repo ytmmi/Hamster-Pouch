@@ -98,6 +98,20 @@ export interface ProgramSortable {
   size: number;
 }
 
+/** 按名称或相对路径关键词筛选（纯函数，不区分大小写）。 */
+export function searchPrograms<T extends { name: string; dir_relative_path: string }>(
+  items: readonly T[],
+  query: string,
+): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...items];
+  return items.filter(
+    (item) =>
+      item.name.toLowerCase().includes(q) ||
+      item.dir_relative_path.toLowerCase().includes(q),
+  );
+}
+
 /**
  * 按设置排序（**纯函数、稳定**）。
  *

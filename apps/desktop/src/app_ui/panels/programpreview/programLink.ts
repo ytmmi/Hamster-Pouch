@@ -365,3 +365,16 @@ export function partitionByLink<T extends ProgramLinkable>(
     headingKey: pinned.length > 0 ? `program.preview.section.${resolved}` : null,
   };
 }
+
+/**
+ * 严格作用域过滤：仅保留命中当前源 / 当前目录的程序（`off` 返回全部）。
+ */
+export function filterByLink<T extends ProgramLinkable>(
+  rows: readonly T[],
+  mode: ProgramLinkMode,
+  context: ProgramLinkContext,
+): T[] {
+  const resolved = resolveProgramLinkMode(mode, context);
+  if (resolved === "off") return [...rows];
+  return rows.filter((row) => matchesProgramLink(row, resolved, context));
+}
