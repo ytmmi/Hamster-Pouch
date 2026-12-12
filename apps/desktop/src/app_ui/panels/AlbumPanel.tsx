@@ -74,8 +74,8 @@ export function AlbumPanel(): JSX.Element {
   // 右键菜单内「创建子相册」行内输入状态
   const [creatingChild, setCreatingChild] = useState(false);
   const [childName, setChildName] = useState("");
-  // 折叠的相册（key = 相册 id）
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // 已展开的相册（key = 相册 id）；默认空集 = 不展开子树
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
   const albumTree = useMemo(() => buildAlbumTree(albums), [albums]);
   // **路径可疑时才自动扫描**（D258）：点相册时只扫该相册成员里**路径已失效**的源
@@ -112,8 +112,12 @@ export function AlbumPanel(): JSX.Element {
     if (next !== marks) persistMarks(next);
   }, [albums, marks, persistMarks]);
 
-  const toggleCollapse = useCallback((id: string) => {
-    setCollapsed((prev) => {
+  useEffect(() => {
+    setExpandedIds(new Set());
+  }, [app.repoId]);
+
+  const toggleExpand = useCallback((id: string) => {
+    setExpandedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) {
         next.delete(id);
@@ -204,6 +208,7 @@ export function AlbumPanel(): JSX.Element {
         parentAlbumId: parentId,
       });
       app.status(`${t("album.createChild")}: ${childNameValue.trim()}`, "ok");
+      setExpandedIds((prev) => new Set(prev).add(parentId));
       app.setAlbumId(r.album_id);
       app.refresh();
     } catch (e) {
@@ -493,7 +498,7 @@ export function AlbumPanel(): JSX.Element {
 
   /** 递归渲染相册树节点（呈现方式与媒体源目录树一致）。 */
   const renderAlbumNode = (node: AlbumNode, depth: number): JSX.Element => {
-    const expanded = !collapsed.has(node.id);
+    const expanded = expandedIds.has(node.id);
     const hasChildren = node.children.length > 0;
     const indent = depth * 14;
     // 相册拖相册时的三色命中提示；文件拖放仍走旧的 drop-target 高亮
@@ -666,7 +671,7 @@ export function AlbumPanel(): JSX.Element {
             onClick={(e) => {
               e.stopPropagation();
               if (hasChildren) {
-                toggleCollapse(node.id);
+                toggleExpand(node.id);
               }
             }}
           >

@@ -108,7 +108,8 @@ export function SourcePanel(): JSX.Element {
   // 任务进度走独立 store：进度变化只重渲染本面板与浮窗，不再波及所有面板
   const task = useTask();
   const [nodes, setNodes] = useState<SourceTreeNode[]>([]);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // 已展开的节点（key = 节点 key）；默认空集 = 不展开子树
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -148,8 +149,12 @@ export function SourcePanel(): JSX.Element {
     void load();
   }, [load, app.refreshKey]);
 
+  useEffect(() => {
+    setExpandedKeys(new Set());
+  }, [app.repoId]);
+
   const toggle = useCallback((key: string) => {
-    setCollapsed((prev) => {
+    setExpandedKeys((prev) => {
       const next = new Set(prev);
       if (next.has(key)) {
         next.delete(key);
@@ -722,7 +727,7 @@ export function SourcePanel(): JSX.Element {
     ownerSourceId: string,
   ): JSX.Element => {
     const isSource = node.source_id !== null;
-    const expanded = !collapsed.has(node.key);
+    const expanded = expandedKeys.has(node.key);
     const hasChildren = node.children.length > 0;
     const indent = depth * 14;
     // 重命名只针对源根节点（改名即改媒体源别名）。
