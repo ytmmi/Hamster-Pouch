@@ -16,8 +16,47 @@
  * 纯函数，便于脱离宿主验证（见 tools/blueprint-delete-check.mjs）。
  */
 
-import type { BlueprintGraph, BlueprintNode } from "@hamster-pouch/config";
+import type { BlueprintEdge, BlueprintGraph, BlueprintNode } from "@hamster-pouch/config";
 import { effectiveLayers, nodeLayerKey } from "@hamster-pouch/config";
+
+const REF_FIELDS = ["control", "class", "subclass", "object", "target", "mark_ref"] as const;
+
+/** 清理节点上指向被删节点的引用字段（使用 delete 避免留下显式 undefined 键）。 */
+function clearRefsTo(
+  node: BlueprintNode,
+  doomed: ReadonlySet<string>,
+): { node: BlueprintNode; cleared: boolean } {
+  const record = node as unknown as Record<string, unknown>;
+  let nextRecord: Record<string, unknown> | null = null;
+  let cleared = false;
+  const ensureCopy = () => {
+    if (!nextRecord) {
+      nextRecord = { ...record };
+    }
+    return nextRecord;
+  };
+  for (const field of REF_FIELDS) {
+    const val = record[field];
+    if (typeof val === "string" && doomed.has(val)) {
+      delete ensureCopy()[field];
+      cleared = true;
+    }
+  }
+  const visible = (node.default_visible ?? []).filter((k) => !doomed.has(k));
+  if (visible.length !== (node.default_visible ?? []).length) {
+    ensureCopy().default_visible = visible;
+  }
+  if (node.hide_direction?.startsWith("toward:")) {
+    const target = node.hide_direction.slice("toward:".length);
+    if (doomed.has(target)) {
+      delete ensureCopy().hide_direction;
+    }
+  }
+  return {
+    node: (nextRecord ?? node) as unknown as BlueprintNode,
+    cleared,
+  };
+}
 
 export interface SoftRemoveResult {
   doc: BlueprintGraph;
@@ -35,34 +74,16 @@ export function softRemove(doc: BlueprintGraph, rootKey: string): SoftRemoveResu
   if (!doc.nodes.some((n) => n.key === rootKey)) {
     return { doc, removed: [], unlinked: [] };
   }
+  const doomed = new Set([rootKey]);
   const cleared: string[] = [];
   const nodes: BlueprintNode[] = [];
   for (const node of doc.nodes) {
     if (node.key === rootKey) {
       continue;
     }
-    let next = node;
-    // 指向被删节点的必填引用就地清空（节点保留 → 后续按"未接通"灰显）。
-    if (node.control === rootKey || node.class === rootKey || node.target === rootKey) {
-      next = { ...next };
-      if (next.control === rootKey) {
-        next.control = undefined;
-      }
-      if (next.class === rootKey) {
-        next.class = undefined;
-      }
-      if (next.target === rootKey) {
-        next.target = undefined;
-      }
+    const { node: next, cleared: wasCleared } = clearRefsTo(node, doomed);
+    if (wasCleared) {
       cleared.push(node.key);
-    }
-    // 可选引用：组默认可见成员、hide_direction 指定邻居。
-    const visible = (next.default_visible ?? []).filter((k) => k !== rootKey);
-    if (visible.length !== (next.default_visible ?? []).length) {
-      next = { ...next, default_visible: visible };
-    }
-    if (next.hide_direction === `toward:${rootKey}`) {
-      next = { ...next, hide_direction: undefined };
     }
     nodes.push(next);
   }
@@ -87,12 +108,103 @@ export interface BladeRemoveResult {
   unlinked: string[];
 }
 
+export interface RemoveEdgesResult {
+  doc: BlueprintGraph;
+  removed: BlueprintEdge[];
+  unlinked: string[];
+}
+
+/**
+ * 删边并同步清理子节点上对应的引用字段（与 `applyConnect` 对称）。
+ * 只有当剩余边中不再有同类指向该父节点的边时才清除，避免误删。
+ */
+export function removeEdges(
+  doc: BlueprintGraph,
+  edgeIndexes: number[],
+): RemoveEdgesResult {
+  const drop = new Set(edgeIndexes.filter((i) => i >= 0 && i < doc.edges.length));
+  if (drop.size === 0) {
+    return { doc, removed: [], unlinked: [] };
+  }
+  const removed: BlueprintEdge[] = [];
+  const remaining: BlueprintEdge[] = [];
+  doc.edges.forEach((e, i) => {
+    if (drop.has(i)) {
+      removed.push(e);
+    } else {
+      remaining.push(e);
+    }
+  });
+
+  const unlinkedSet = new Set<string>();
+  const patches = new Map<string, Set<string>>();
+  const markClear = (childKey: string, field: string) => {
+    if (!patches.has(childKey)) {
+      patches.set(childKey, new Set());
+    }
+    patches.get(childKey)!.add(field);
+    unlinkedSet.add(childKey);
+  };
+
+  const hasRemaining = (from: string, to: string, kind?: BlueprintEdge["kind"]) =>
+    remaining.some((e) => e.from === from && e.to === to && (!kind || e.kind === kind));
+
+  for (const edge of removed) {
+    const child = doc.nodes.find((n) => n.key === edge.to);
+    if (!child) {
+      continue;
+    }
+    if (child.type === "class" && child.control === edge.from && !hasRemaining(edge.from, child.key)) {
+      markClear(child.key, "control");
+    } else if (child.type === "subclass" && child.subclass === edge.from && !hasRemaining(edge.from, child.key)) {
+      markClear(child.key, "subclass");
+    } else if (child.type === "mark" && child.object === edge.from && !hasRemaining(edge.from, child.key)) {
+      markClear(child.key, "object");
+    } else if (child.type === "object") {
+      if (child.class === edge.from && !hasRemaining(edge.from, child.key)) {
+        markClear(child.key, "class");
+      }
+      if (child.subclass === edge.from && !hasRemaining(edge.from, child.key)) {
+        markClear(child.key, "subclass");
+      }
+    } else if (
+      child.type === "event" &&
+      edge.kind === "on" &&
+      child.target === edge.from &&
+      !hasRemaining(edge.from, child.key, "on")
+    ) {
+      markClear(child.key, "target");
+    }
+  }
+
+  const nodes =
+    patches.size === 0
+      ? doc.nodes
+      : doc.nodes.map((node) => {
+          const fields = patches.get(node.key);
+          if (!fields) {
+            return node;
+          }
+          const copy = { ...(node as unknown as Record<string, unknown>) };
+          for (const field of fields) {
+            delete copy[field];
+          }
+          return copy as unknown as BlueprintNode;
+        });
+
+  return {
+    doc: { ...doc, nodes, edges: remaining },
+    removed,
+    unlinked: [...unlinkedSet],
+  };
+}
+
 /**
  * 一次划线（右键直线刀痕）删除**多处**：边按**整文档下标**、节点按 key，**原子应用一次**。
  *
  * 为什么必须是一次：画布早前对每个命中项各调一次 `removeEdgeAt` / `removeNode`，而两者都基于
  * **同一份调用前的 `doc`** 算出新文档 → 后一次把前一次覆盖掉，实际只删掉最后一项——用户看到的是
- * "划线只能删一个节点/一条连线"。这里改为：边一次过滤、节点在**演进后的文档**上逐个软删除。
+ * "划线只能删一个节点/一条连线"。这里改为：边一次过滤并清引用、节点在**演进后的文档**上逐个软删除。
  */
 export function softRemoveMany(
   doc: BlueprintGraph,
@@ -100,14 +212,14 @@ export function softRemoveMany(
   edgeIndexes: number[],
 ): BladeRemoveResult {
   let next = doc;
-  // 边：下标来自划痕命中时的 `doc.edges`，这里一次过滤（重复调用的下标语义会互相错位）。
+  const unlinked: string[] = [];
   if (edgeIndexes.length > 0) {
-    const drop = new Set(edgeIndexes);
-    next = { ...next, edges: next.edges.filter((_, i) => !drop.has(i)) };
+    const edgeOutcome = removeEdges(next, edgeIndexes);
+    next = edgeOutcome.doc;
+    unlinked.push(...edgeOutcome.unlinked);
   }
   // 节点：逐个软删除，保证"引用清理"与"关联边剔除"在后续节点上相互可见。
   const removed: string[] = [];
-  const unlinked: string[] = [];
   const seen = new Set<string>();
   for (const key of nodeKeys) {
     if (seen.has(key)) {
@@ -171,33 +283,7 @@ export function removeLayer(doc: BlueprintGraph, layerKey: string): RemoveLayerR
     if (doomed.has(node.key)) {
       continue;
     }
-    let next = node;
-    if (
-      (node.control && doomed.has(node.control)) ||
-      (node.class && doomed.has(node.class)) ||
-      (node.target && doomed.has(node.target))
-    ) {
-      next = { ...next };
-      if (next.control && doomed.has(next.control)) {
-        next.control = undefined;
-      }
-      if (next.class && doomed.has(next.class)) {
-        next.class = undefined;
-      }
-      if (next.target && doomed.has(next.target)) {
-        next.target = undefined;
-      }
-    }
-    const visible = (next.default_visible ?? []).filter((k) => !doomed.has(k));
-    if (visible.length !== (next.default_visible ?? []).length) {
-      next = { ...next, default_visible: visible };
-    }
-    if (next.hide_direction?.startsWith("toward:")) {
-      const target = next.hide_direction.slice("toward:".length);
-      if (doomed.has(target)) {
-        next = { ...next, hide_direction: undefined };
-      }
-    }
+    const { node: next } = clearRefsTo(node, doomed);
     nodes.push(next);
   }
 

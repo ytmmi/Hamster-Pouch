@@ -125,6 +125,42 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   );
 }
 
+// ---- 6. centeredNodePosition：正中生成且允许重叠 ----
+{
+  const center = { x: 1000, y: 600 };
+  const p = slots.centeredNodePosition(center);
+  const visualCenter = {
+    x: p.x + slots.NODE_CARD.w / 2,
+    y: p.y + slots.NODE_CARD.h / 2,
+  };
+  check(
+    "centeredNodePosition：节点视觉中心与视口世界中心一致（误差 ≤ 0.5px）",
+    Math.abs(visualCenter.x - center.x) <= 0.5 && Math.abs(visualCenter.y - center.y) <= 0.5,
+    `center=(${center.x},${center.y}) → pos=(${p.x},${p.y})`,
+  );
+
+  // 同一中心再次调用，允许重叠
+  const p2 = slots.centeredNodePosition(center);
+  check(
+    "centeredNodePosition：允许重叠（同一中心返回相同坐标）",
+    p2.x === p.x && p2.y === p.y,
+    `p1=(${p.x},${p.y}) p2=(${p2.x},${p2.y})`,
+  );
+
+  // 负数与小数世界坐标
+  const neg = { x: -412.6, y: 89.3 };
+  const pNeg = slots.centeredNodePosition(neg);
+  const vcNeg = {
+    x: pNeg.x + slots.NODE_CARD.w / 2,
+    y: pNeg.y + slots.NODE_CARD.h / 2,
+  };
+  check(
+    "centeredNodePosition：负数/小数世界坐标同样居中取整",
+    Math.abs(vcNeg.x - neg.x) <= 0.51 && Math.abs(vcNeg.y - neg.y) <= 0.51,
+    `neg=(${neg.x},${neg.y}) → pos=(${pNeg.x},${pNeg.y})`,
+  );
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} 通过`);
 process.exit(failed.length === 0 ? 0 : 1);

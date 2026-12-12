@@ -1499,6 +1499,53 @@ if (dbPath && existsSync(dbPath)) {
   );
 }
 
+// ---- setGraph 切图时重置 groupCollapsed 状态 ----
+{
+  const engine = new BlueprintEngine();
+  const ops = [];
+  engine.setExecutor({
+    showPanel: () => {},
+    hidePanel: () => {},
+    togglePanel: () => {},
+    collapsePanels: (ids) => ops.push(`collapse:${ids.join(",")}`),
+    expandPanels: (ids) => ops.push(`expand:${ids.join(",")}`),
+    playFile: () => {},
+    navigateLayer: () => {},
+    applyOverlay: () => {},
+    showOverlayPanel: () => {},
+    openPanel: () => {},
+    openProgram: () => {},
+  });
+  const makeGroupGraph = () => ({
+    schema_version: 2,
+    layers: [{ key: "l_main", name: "主界面" }],
+    nodes: [
+      { key: "ui", type: "interface", layer: "l_main", position: { x: 0, y: 0 } },
+      { key: "g1", type: "group", layer: "l_main", mode: "exclusive", position: { x: 0, y: 0 } },
+      { key: "c1", type: "control", layer: "l_main", panel_id: "media", position: { x: 0, y: 0 } },
+      { key: "e1", type: "event", layer: "l_main", trigger: "double_click", position: { x: 0, y: 0 } },
+      { key: "a1", type: "action", layer: "l_main", op: "toggle", target: "g1", position: { x: 0, y: 0 } },
+    ],
+    edges: [
+      { from: "ui", to: "g1", kind: "contains", order: 1 },
+      { from: "g1", to: "c1", kind: "contains", order: 2 },
+      { from: "c1", to: "e1", kind: "on", order: 3 },
+      { from: "e1", to: "a1", kind: "fires", order: 4 },
+    ],
+  });
+  engine.setGraph(makeGroupGraph());
+  engine.setLayer("l_main");
+  engine.dispatch({ trigger: "double_click", target: { panelId: "media" } });
+  // 切换新图（哪怕复用相同组 key g1），toggle 应该从未折叠开始（再次 collapse 而不是 expand）
+  engine.setGraph(makeGroupGraph());
+  engine.dispatch({ trigger: "double_click", target: { panelId: "media" } });
+  check(
+    "setGraph 切图时重置 groupCollapsed（新图同名组不会继承旧折叠记忆）",
+    ops.length === 2 && ops[0] === "collapse:media" && ops[1] === "collapse:media",
+    ops.join(" ; "),
+  );
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} 通过`);
 process.exit(failed.length === 0 ? 0 : 1);

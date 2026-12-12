@@ -71,14 +71,21 @@ let activeId: string | null = null;
 let activeGraph: BlueprintGraph | null = null;
 /** 本窗口内蓝图已保存但后端事件未到达时的兜底通知（非 Tauri 运行时同样可用）。 */
 let localRevision = 0;
-/** 同时进行的装载去重（种子默认蓝图时后端会广播 `blueprint.changed`，避免重复装载）。 */
+/** 同时进行的装载去重与并发代际控制。 */
 let inflight: Promise<LoadedBlueprint> | null = null;
+let inflightKey: string | null = null;
+let loadSeq = 0;
 /** 已装载文档的指纹（轮询安全网用于判断"库里是否已经变了"）。 */
 let activeDigest: string | null = null;
 
-/** 文档指纹：长度 + 节点/边数量（足够区分变更，避免与装载路径重复解析）。 */
-function digestOf(json: string, parsed: BlueprintGraph): string {
-  return `${json.length}:${parsed.nodes.length}:${parsed.edges.length}`;
+/** 文档指纹：长度 + FNV-1a 32 位哈希（无需重复解析，且能捕获等长修改）。 */
+export function digestOf(json: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < json.length; i += 1) {
+    hash ^= json.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${json.length}:${(hash >>> 0).toString(16)}`;
 }
 
 const LOCAL_EVENT = "hp-blueprint-local-changed";
@@ -183,25 +190,36 @@ export async function loadActiveBlueprint(
   blueprintId?: string | null,
   apiImpl: BlueprintLoadApi = api,
 ): Promise<LoadedBlueprint> {
-  if (inflight) {
+  const key = `${repoId}::${blueprintId ?? ""}`;
+  if (inflight && inflightKey === key && apiImpl === api) {
     return inflight;
   }
-  inflight = loadActiveBlueprintInner(repoId, blueprintId, apiImpl).finally(() => {
-    inflight = null;
+  const seq = (loadSeq += 1);
+  inflightKey = key;
+  const current = loadActiveBlueprintInner(repoId, blueprintId, apiImpl, seq).finally(() => {
+    if (inflight === current) {
+      inflight = null;
+      inflightKey = null;
+    }
   });
-  return inflight;
+  inflight = current;
+  return current;
 }
 
 async function loadActiveBlueprintInner(
   repoId: string,
   blueprintId: string | null | undefined,
   client: BlueprintLoadApi,
+  seq: number,
 ): Promise<LoadedBlueprint> {
-  setActiveBlueprintId(blueprintId ?? null);
+  const isStale = () => seq !== loadSeq;
   try {
     let doc = blueprintId
       ? await client.blueprintGet({ repoId, blueprintId })
       : await client.blueprintGetDefault({ repoId });
+    if (isStale()) {
+      return { graph: activeGraph ?? DEFAULT_BLUEPRINT, loaded: false };
+    }
     trace(
       `[blueprint] load repo=${repoId} requested=${blueprintId ?? "(default)"} doc=${doc ? doc.length : "null"}`,
     );
@@ -214,10 +232,14 @@ async function loadActiveBlueprintInner(
       });
       await client.blueprintSetDefault({ repoId, blueprintId: created.id });
       doc = await client.blueprintGetDefault({ repoId });
+      if (isStale()) {
+        return { graph: activeGraph ?? DEFAULT_BLUEPRINT, loaded: false };
+      }
       trace(`[blueprint] seeded default id=${created.id}`);
     }
     if (!doc) {
       trace("[blueprint] no doc → built-in default (not loaded)");
+      setActiveBlueprintId(blueprintId ?? null);
       return { graph: activate(null), loaded: false };
     }
     const parsed = BlueprintEngine.parse(doc);
@@ -225,14 +247,18 @@ async function loadActiveBlueprintInner(
       // 解析层非法（未知节点类型/op/trigger/边类型、版本高于当前…）→ 回退内置默认并提示用户。
       trace("[blueprint] parse/解析层校验失败 → built-in default");
       fallbackNotifier?.("invalid-document");
+      setActiveBlueprintId(blueprintId ?? null);
       return { graph: activate(null), loaded: false };
     }
-    const digest = digestOf(doc, parsed);
     if (isObsoleteDefaultBlueprint(parsed)) {
       // 旧库存内置默认蓝图 → 升级为新版内置默认（不保留旧模式兼容）。
       // 必须落库：否则下次装载又从库里读回旧的，表现为"默认蓝图永远没更新"。
+      const upgradedJson = JSON.stringify(DEFAULT_BLUEPRINT);
       const list = await client.blueprintList({ repoId });
       const def = list.find((i) => i.is_default);
+      if (isStale()) {
+        return { graph: activeGraph ?? DEFAULT_BLUEPRINT, loaded: false };
+      }
       trace(
         `[blueprint] obsolete v${parsed.default_version} → upgrade; list=${list.length} default=${def?.id ?? "none"}`,
       );
@@ -241,7 +267,7 @@ async function loadActiveBlueprintInner(
           repoId,
           blueprintId: def.id,
           name: def.name,
-          blueprintJson: JSON.stringify(DEFAULT_BLUEPRINT),
+          blueprintJson: upgradedJson,
         });
         trace(`[blueprint] upgraded default persisted id=${def.id}`);
       } else if (!blueprintId) {
@@ -249,18 +275,27 @@ async function loadActiveBlueprintInner(
         const created = await client.blueprintCreate({
           repoId,
           name: DEFAULT_BLUEPRINT_NAME,
-          blueprintJson: JSON.stringify(DEFAULT_BLUEPRINT),
+          blueprintJson: upgradedJson,
         });
         await client.blueprintSetDefault({ repoId, blueprintId: created.id });
         trace(`[blueprint] re-seeded default id=${created.id}`);
       }
-      return { graph: activate(DEFAULT_BLUEPRINT, digest), loaded: true };
+      if (isStale()) {
+        return { graph: activeGraph ?? DEFAULT_BLUEPRINT, loaded: false };
+      }
+      setActiveBlueprintId(blueprintId ?? null);
+      return { graph: activate(DEFAULT_BLUEPRINT, digestOf(upgradedJson)), loaded: true };
     }
     trace(`[blueprint] loaded doc v=${parsed.default_version ?? "-"} nodes=${parsed.nodes.length}`);
-    return { graph: activate(parsed, digest), loaded: true };
+    setActiveBlueprintId(blueprintId ?? null);
+    return { graph: activate(parsed, digestOf(doc)), loaded: true };
   } catch (e) {
+    if (isStale()) {
+      return { graph: activeGraph ?? DEFAULT_BLUEPRINT, loaded: false };
+    }
     trace(`[blueprint] load failed repo=${repoId}: ${String(e)}`);
     fallbackNotifier?.("load-failed");
+    setActiveBlueprintId(blueprintId ?? null);
     return { graph: activate(null), loaded: false };
   }
 }
@@ -590,11 +625,7 @@ function subscribeBlueprintHotReloadInner(
         if (!doc) {
           return;
         }
-        const parsed = BlueprintEngine.parse(doc);
-        if (!parsed) {
-          return;
-        }
-        const digest = digestOf(doc, parsed);
+        const digest = digestOf(doc);
         if (activeDigest !== null && digest !== activeDigest) {
           trace(`[hot] 轮询发现文档变更（${activeDigest} → ${digest}）`);
           void reload("poll");

@@ -47,7 +47,7 @@ const REPO = "repo-check";
 
 const sourceDb = process.argv[2] ?? pickDevRepoDb();
 
-const { loadActiveBlueprint } = await import(
+const { loadActiveBlueprint, digestOf } = await import(
   pathToFileURL(`${ROOT}/apps/desktop/src/app_ui/shared/blueprintRuntime.ts`).href
 );
 const config = await import(
@@ -201,6 +201,17 @@ const check = (label, ok, detail = "") => {
     `补种节点数=${stored ? stored.nodes.length : "无"}`,
   );
   db.close();
+}
+
+// ---- 4. digestOf 能区分等长修改 ----
+{
+  const a = JSON.stringify({ nodes: [{ key: "k1", position: { x: 100, y: 200 } }], edges: [] });
+  const b = JSON.stringify({ nodes: [{ key: "k1", position: { x: 101, y: 200 } }], edges: [] });
+  check(
+    "digestOf 能捕获等长文本变更",
+    a.length === b.length && digestOf(a) !== digestOf(b),
+    `${digestOf(a)} vs ${digestOf(b)}`,
+  );
 }
 
 const failed = results.filter((r) => !r.ok);

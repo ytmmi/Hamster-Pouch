@@ -25,6 +25,7 @@
 
 import type {
   BlueprintActionOp,
+  BlueprintEdge,
   BlueprintGraph,
   BlueprintNode,
   BlueprintTargetRef,
@@ -156,6 +157,10 @@ const SCOPE_FOR_TRIGGER: Record<BlueprintTrigger, string> = {
 export class BlueprintEngine {
   private graph: BlueprintGraph | null = null;
   private executor: BlueprintExecutor | null = null;
+  /** 图索引缓存：随 `setGraph` 重建，将运行时查找从 O(N) 降为 O(1)。 */
+  private nodeByKey = new Map<string, BlueprintNode>();
+  private outEdgesByFrom = new Map<string, BlueprintEdge[]>();
+  private inEdgesByTo = new Map<string, BlueprintEdge[]>();
   /** 当前层（D51/D54）：只求值该层的事件；null = 不限层（单层兜底文档）。 */
   private layer: string | null = null;
   /** 浮层期望可见态（`visible` 只是初始值；`toggle` 需要运行时当前态）。 */
@@ -203,6 +208,32 @@ export class BlueprintEngine {
   /** 设置当前生效蓝图（仓库默认或内置默认；null = 无蓝图）。 */
   setGraph(graph: BlueprintGraph | null): void {
     this.graph = graph;
+    this.groupCollapsed.clear();
+    if (!graph) {
+      this.overlayState.clear();
+    }
+    this.nodeByKey.clear();
+    this.outEdgesByFrom.clear();
+    this.inEdgesByTo.clear();
+    if (graph) {
+      for (const n of graph.nodes) {
+        this.nodeByKey.set(n.key, n);
+      }
+      for (const e of graph.edges) {
+        let out = this.outEdgesByFrom.get(e.from);
+        if (!out) {
+          out = [];
+          this.outEdgesByFrom.set(e.from, out);
+        }
+        out.push(e);
+        let inc = this.inEdgesByTo.get(e.to);
+        if (!inc) {
+          inc = [];
+          this.inEdgesByTo.set(e.to, inc);
+        }
+        inc.push(e);
+      }
+    }
     this.log(
       `[engine] setGraph nodes=${graph?.nodes.length ?? "null"} edges=${graph?.edges.length ?? "-"} layers=${
         graph?.layers?.length ?? 0
@@ -253,6 +284,27 @@ export class BlueprintEngine {
     return nodeLayerKey(graph, node) === this.layer;
   }
 
+  private findNode(graph: BlueprintGraph, key: string): BlueprintNode | undefined {
+    if (graph === this.graph) {
+      return this.nodeByKey.get(key);
+    }
+    return graph.nodes.find((n) => n.key === key);
+  }
+
+  private edgesFrom(graph: BlueprintGraph, key: string): readonly BlueprintEdge[] {
+    if (graph === this.graph) {
+      return this.outEdgesByFrom.get(key) ?? [];
+    }
+    return graph.edges.filter((e) => e.from === key);
+  }
+
+  private edgesTo(graph: BlueprintGraph, key: string): readonly BlueprintEdge[] {
+    if (graph === this.graph) {
+      return this.inEdgesByTo.get(key) ?? [];
+    }
+    return graph.edges.filter((e) => e.to === key);
+  }
+
   /** 事件 target（控件/类/对象）与上报目标是否匹配。 */
   private eventMatches(
     event: BlueprintNode,
@@ -262,14 +314,14 @@ export class BlueprintEngine {
   ): boolean {
     // 规则三元组：对象 → 操作 → 状态。操作节点的对象来源 = on 入边（优先），
     // 兼容旧图回退 target 字段。
-    const objectKeys = graph.edges
-      .filter((e) => e.kind === "on" && e.to === event.key)
+    const objectKeys = this.edgesTo(graph, event.key)
+      .filter((e) => e.kind === "on")
       .map((e) => e.from);
     const candidates =
       objectKeys.length > 0
-        ? objectKeys.map((k) => graph.nodes.find((n) => n.key === k))
+        ? objectKeys.map((k) => this.findNode(graph, k))
         : event.target
-          ? [graph.nodes.find((n) => n.key === event.target)]
+          ? [this.findNode(graph, event.target)]
           : [];
     return candidates.some(
       (node) => node && this.objectNodeMatches(node, target, scope, graph),
@@ -338,7 +390,7 @@ export class BlueprintEngine {
       // 由校验层判硬错误（task-4 §2），引擎按契约原样走递归。
       const parentKey = node.object;
       const parent = parentKey
-        ? graph.nodes.find((n) => n.key === parentKey)
+        ? this.findNode(graph, parentKey)
         : undefined;
       if (!parent) {
         return false;
@@ -363,7 +415,7 @@ export class BlueprintEngine {
       // 重新接活，等于绕过迁移。
       const parentKey = node.class ?? node.subclass;
       const parent = parentKey
-        ? graph.nodes.find((n) => n.key === parentKey)
+        ? this.findNode(graph, parentKey)
         : undefined;
       if (!parent) {
         return false;
@@ -400,8 +452,8 @@ export class BlueprintEngine {
         return true;
       }
       // 结构从属也可以只由 `contains` 边表达（连线即写字段，但旧图/手工 JSON 可能只有边）。
-      return graph.edges.some(
-        (e) => e.kind === "contains" && e.from === classKey && e.to === n.key,
+      return this.edgesFrom(graph, classKey).some(
+        (e) => e.kind === "contains" && e.to === n.key,
       );
     });
   }
@@ -417,15 +469,11 @@ export class BlueprintEngine {
       return;
     }
     visited.add(fromKey);
-    const out = graph.edges
-      .filter(
-        (e) =>
-          e.from === fromKey &&
-          (e.kind === "fires" || e.kind === "guards"),
-      )
+    const out = this.edgesFrom(graph, fromKey)
+      .filter((e) => e.kind === "fires" || e.kind === "guards")
       .sort((a, b) => a.order - b.order);
     for (const edge of out) {
-      const node = graph.nodes.find((n) => n.key === edge.to);
+      const node = this.findNode(graph, edge.to);
       if (!node) {
         continue;
       }
@@ -486,7 +534,7 @@ export class BlueprintEngine {
     if (!graph) {
       return;
     }
-    const target = graph.nodes.find((n) => n.key === action.target);
+    const target = this.findNode(graph, action.target);
 
     this.log(
       `[engine] 执行动作 ${action.key}: ${op} → ${action.target}${
@@ -689,11 +737,11 @@ export class BlueprintEngine {
    * 因此既不能显示，也不能响应显隐动作。
    */
   private isOverlayAttached(graph: BlueprintGraph, node: BlueprintNode): boolean {
-    return graph.edges.some((e) => {
-      if (e.kind !== "contains" || e.to !== node.key) {
+    return this.edgesTo(graph, node.key).some((e) => {
+      if (e.kind !== "contains") {
         return false;
       }
-      const from = graph.nodes.find((n) => n.key === e.from);
+      const from = this.findNode(graph, e.from);
       return from?.type === "interface";
     });
   }
@@ -714,7 +762,7 @@ export class BlueprintEngine {
           continue;
         }
         seen.add(key);
-        const node = graph.nodes.find((n) => n.key === key);
+        const node = this.findNode(graph, key);
         if (!node) {
           continue;
         }
@@ -724,16 +772,16 @@ export class BlueprintEngine {
           }
         } else if (node.type === "group") {
           walk(
-            graph.edges
-              .filter((e) => e.kind === "contains" && e.from === key)
+            this.edgesFrom(graph, key)
+              .filter((e) => e.kind === "contains")
               .map((e) => e.to),
           );
         }
       }
     };
     walk(
-      graph.edges
-        .filter((e) => e.kind === "contains" && e.from === overlayKey)
+      this.edgesFrom(graph, overlayKey)
+        .filter((e) => e.kind === "contains")
         .map((e) => e.to),
     );
     return ids;
@@ -743,20 +791,18 @@ export class BlueprintEngine {
   private groupMemberPanelIds(groupKey: string, graph: BlueprintGraph): string[] {
     const ids: string[] = [];
     const seen = new Set<string>();
-    for (const edge of graph.edges) {
-      const isGroupContains =
-        edge.kind === "contains" && edge.from === groupKey;
-      const isMemberOf =
-        edge.kind === "memberOf" && edge.to === groupKey;
-      const controlKey = isGroupContains ? edge.to : isMemberOf ? edge.from : null;
-      if (!controlKey || seen.has(controlKey)) {
+    const edges = [
+      ...this.edgesFrom(graph, groupKey).filter((e) => e.kind === "contains"),
+      ...this.edgesTo(graph, groupKey).filter((e) => e.kind === "memberOf"),
+    ];
+    for (const edge of edges) {
+      const controlKey = edge.kind === "contains" ? edge.to : edge.from;
+      if (seen.has(controlKey)) {
         continue;
       }
       seen.add(controlKey);
-      const node = graph.nodes.find(
-        (n) => n.key === controlKey && n.type === "control",
-      );
-      if (node?.panel_id) {
+      const node = this.findNode(graph, controlKey);
+      if (node?.type === "control" && node.panel_id) {
         ids.push(node.panel_id);
       }
     }

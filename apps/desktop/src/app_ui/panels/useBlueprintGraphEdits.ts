@@ -12,6 +12,7 @@ import { useCallback } from "react";
 import {
   effectiveLayers,
   interfaceOfLayer,
+  nodeLayerKey,
   type BlueprintEdge,
   type BlueprintGraph,
   type BlueprintNode,
@@ -21,11 +22,11 @@ import {
 import { useApp } from "../core/AppContext";
 import { arrangeTree } from "./blueprintArrange";
 import { applyConnect } from "./blueprintConnect";
-import { softRemove, softRemoveMany } from "./blueprintDelete";
+import { removeEdges, softRemove, softRemoveMany } from "./blueprintDelete";
 import { ensureInterface } from "./blueprintLayers";
 import { syncLayoutIntoGraph } from "./blueprintLayoutSync";
 import { appendNode, parentHintFor } from "./blueprintNodeFactory";
-import { canvasCenter, freeSlotPosition } from "./blueprintSlots";
+import { canvasCenter, centeredNodePosition } from "./blueprintSlots";
 import { readStructure, snapshotFromDockview } from "./blueprintStructure";
 import type { BlueprintEditorState } from "./useBlueprintEditorState";
 
@@ -76,6 +77,8 @@ export function useBlueprintGraphEdits({
    */
   const addNode = useCallback(
     (type: BlueprintNodeType) => {
+      const center = viewCenter ?? canvasCenter(doc.nodes);
+      const position = centeredNodePosition(center);
       // 「界面」= 一个页面 = 一个层（D51）：不在当前层里再塞第二个界面节点
       // （那是硬错误"每层至多一个界面"）。
       // - 当前层**还没有**界面节点（无根层，D55）→ 为它补出根（修复未接通）；
@@ -83,16 +86,18 @@ export function useBlueprintGraphEdits({
       if (type === "interface") {
         const current = layerKey ?? effectiveLayers(doc)[0].key;
         if (!interfaceOfLayer(doc, current)) {
-          mutate(ensureInterface(doc, current, viewCenter ?? undefined));
+          const next = ensureInterface(doc, current, position);
+          mutate(next);
+          const created = interfaceOfLayer(next, current);
+          if (created) {
+            setSelectedKey(created.key);
+          }
           app.status(app.t("blueprint.layer.rootRepaired"), "ok");
           return;
         }
         addNewLayer();
         return;
       }
-      // 视口中心（世界坐标）由画布上报；未上报前退回已有节点附近。
-      const center = viewCenter ?? canvasCenter(doc.nodes);
-      const position = freeSlotPosition(doc.nodes, center);
       const hint = parentHintFor(type, selectedKey, doc, layerKey);
       // **所有类型都可随意创建**（用户口径 2026-10-10）：编辑器只规定**连接方式与层级**，
       // 不限制"能不能建"。缺结构父时引用**留空**（画布灰显「未接通」），由使用者拖线
@@ -169,15 +174,15 @@ export function useBlueprintGraphEdits({
     [doc, mutate, app, setSelectedKey],
   );
 
-  /** 删除一条边（单条：选中后按 Delete，或点击命中单条时用）。 */
+  /** 删除一条边（单条：选中后按 Delete，或点击命中单条时用），同步清理对应引用字段。 */
   const removeEdgeAt = useCallback(
     (index: number) => {
-      const edge = doc.edges[index];
-      if (!edge) {
+      const { doc: next, removed } = removeEdges(doc, [index]);
+      if (removed.length === 0) {
         return;
       }
-      mutate({ ...doc, edges: doc.edges.filter((_, i) => i !== index) });
-      app.status(app.t("blueprint.edgeRemoved", { kind: edge.kind }), "info");
+      mutate(next);
+      app.status(app.t("blueprint.edgeRemoved", { kind: removed[0].kind }), "info");
     },
     [doc, mutate, app],
   );
@@ -238,14 +243,19 @@ export function useBlueprintGraphEdits({
 
   /** 一键整理：以选中节点为根树状展开（纯算法在 `blueprintArrange`），随后静默落库。 */
   const onArrange = useCallback(() => {
-    const root = selectedKey ?? doc.nodes[0]?.key;
+    const currentLayer = layerKey ?? effectiveLayers(doc)[0]?.key ?? null;
+    const layerRoot = currentLayer
+      ? (interfaceOfLayer(doc, currentLayer)?.key ??
+        doc.nodes.find((n) => nodeLayerKey(doc, n) === currentLayer)?.key)
+      : undefined;
+    const root = selectedKey ?? layerRoot ?? doc.nodes[0]?.key;
     if (!root) {
       return;
     }
     const next = arrangeTree(doc, root);
     mutate(next);
     persistDoc(next);
-  }, [selectedKey, doc, mutate, persistDoc]);
+  }, [selectedKey, layerKey, doc, mutate, persistDoc]);
 
   /**
    * 同步布局：读一次**当前页面布局**的结构快照，把「布局块（一栏）→ 标签组 → 控件（面板）」

@@ -152,7 +152,18 @@ export function applyConnect(doc: BlueprintGraph, input: ConnectInput): ConnectR
     doc: {
       ...doc,
       nodes: Object.keys(patch).length
-        ? doc.nodes.map((n) => (n.key === child.key ? { ...n, ...patch } : n))
+        ? doc.nodes.map((n) => {
+            if (n.key !== child.key) {
+              return n;
+            }
+            const next = { ...n, ...patch } as unknown as Record<string, unknown>;
+            for (const [k, v] of Object.entries(patch)) {
+              if (v === undefined) {
+                delete next[k];
+              }
+            }
+            return next as unknown as BlueprintNode;
+          })
         : doc.nodes,
       edges: [...doc.edges, edge],
     },

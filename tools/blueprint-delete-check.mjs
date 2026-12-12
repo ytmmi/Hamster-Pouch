@@ -46,7 +46,7 @@ function pickDevRepoDb() {
 
 const dbPath = process.argv[2] ?? pickDevRepoDb();
 
-const { softRemove, softRemoveMany } = await import(
+const { removeEdges, softRemove, softRemoveMany } = await import(
   pathToFileURL(`${ROOT}/apps/desktop/src/app_ui/panels/blueprintDelete.ts`).href
 );
 const { analyzeUnlinked } = await import(
@@ -234,6 +234,65 @@ const has = (doc, key) => doc.nodes.some((n) => n.key === key);
     "批量删除：被清空引用的节点若随后也被删掉，不再计入「未接通」提示",
     softRemoveMany(cloned(), ["k1", "o1"], []).unlinked.length === 0,
     `unlinked=[${softRemoveMany(cloned(), ["k1", "o1"], []).unlinked.join(", ")}]`,
+  );
+}
+
+// ---- 7. v3 引用字段清理（subclass / object）与删边同步清引用 ----
+{
+  const v3Doc = {
+    schema_version: 2,
+    layers: [{ key: "l_main", name: "主界面" }],
+    nodes: [
+      { key: "ui", type: "interface", layer: "l_main", position: { x: 0, y: 0 } },
+      { key: "c1", type: "control", panel_id: "bookpreview", layer: "l_main", position: { x: 0, y: 0 } },
+      { key: "k1", type: "class", control: "c1", media_type: "text", layer: "l_main", position: { x: 0, y: 0 } },
+      { key: "sub1", type: "subclass", subclass: "k1", format: "epub", layer: "l_main", position: { x: 0, y: 0 } },
+      { key: "o1", type: "object", subclass: "sub1", scope: "double_clicked", layer: "l_main", position: { x: 0, y: 0 } },
+      { key: "m1", type: "mark", object: "o1", mark: "manga", layer: "l_main", position: { x: 0, y: 0 } },
+      { key: "e1", type: "event", trigger: "double_click", target: "m1", layer: "l_main", position: { x: 0, y: 0 } },
+    ],
+    edges: [
+      { from: "ui", to: "c1", kind: "contains", order: 1 },
+      { from: "c1", to: "k1", kind: "contains", order: 2 },
+      { from: "k1", to: "sub1", kind: "contains", order: 3 },
+      { from: "sub1", to: "o1", kind: "contains", order: 4 },
+      { from: "o1", to: "m1", kind: "contains", order: 5 },
+      { from: "m1", to: "e1", kind: "on", order: 6 },
+    ],
+  };
+  const cloneV3 = () => JSON.parse(JSON.stringify(v3Doc));
+
+  const rmClass = softRemove(cloneV3(), "k1");
+  const subAfter = rmClass.doc.nodes.find((n) => n.key === "sub1");
+  check(
+    "v3 软删除 class：清理 subclass.subclass 且不留 undefined 键",
+    subAfter && !("subclass" in subAfter) && rmClass.unlinked.includes("sub1"),
+  );
+
+  const rmSub = softRemove(cloneV3(), "sub1");
+  const objAfter = rmSub.doc.nodes.find((n) => n.key === "o1");
+  check(
+    "v3 软删除 subclass：清理 object.subclass 且不留 undefined 键",
+    objAfter && !("subclass" in objAfter) && rmSub.unlinked.includes("o1"),
+  );
+
+  const rmObj = softRemove(cloneV3(), "o1");
+  const markAfter = rmObj.doc.nodes.find((n) => n.key === "m1");
+  check(
+    "v3 软删除 object：清理 mark.object 且不留 undefined 键",
+    markAfter && !("object" in markAfter) && rmObj.unlinked.includes("m1"),
+  );
+
+  // removeEdges：删掉 c1->k1、sub1->o1、o1->m1、m1->e1，对应引用字段一并清空并被 analyzeUnlinked 标记
+  const edgeRes = removeEdges(cloneV3(), [1, 3, 4, 5]);
+  const lintAfterEdge = analyzeUnlinked(edgeRes.doc);
+  check(
+    "removeEdges：删边后同步清理 control/subclass/object/target 并标记未接通",
+    Boolean(lintAfterEdge.k1) &&
+      Boolean(lintAfterEdge.o1) &&
+      Boolean(lintAfterEdge.m1) &&
+      Boolean(lintAfterEdge.e1),
+    `unlinked=[${Object.keys(lintAfterEdge).join(", ")}]`,
   );
 }
 

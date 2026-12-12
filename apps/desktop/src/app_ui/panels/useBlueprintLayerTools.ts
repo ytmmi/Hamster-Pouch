@@ -25,6 +25,7 @@ import {
   renameLayer,
   setHomeLayer,
 } from "./blueprintLayers";
+import { centeredNodePosition } from "./blueprintSlots";
 import type { BlueprintEditorState } from "./useBlueprintEditorState";
 
 /** 层工具条要用的层清单与层命令。 */
@@ -89,7 +90,11 @@ export function useBlueprintLayerTools(
 
   /** 新增层：自动建出该层的界面节点（否则是无根层）。 */
   const addNewLayer = useCallback(() => {
-    const { doc: next, layer } = addLayer(doc, undefined, viewCenter ?? undefined);
+    const { doc: next, layer } = addLayer(
+      doc,
+      undefined,
+      viewCenter ? centeredNodePosition(viewCenter) : undefined,
+    );
     mutate(next);
     setLayerKey(layer.key);
     setCurrentLayerKey(layer.key);

@@ -44,7 +44,7 @@ pub(crate) struct ToolSpec {
 }
 
 /// 组装一个 `type: object` 的入参声明。
-fn object(props: Value, required: &[&str]) -> Value {
+pub(super) fn object(props: Value, required: &[&str]) -> Value {
     json!({
         "type": "object",
         "properties": props,
@@ -54,7 +54,7 @@ fn object(props: Value, required: &[&str]) -> Value {
 }
 
 /// 字符串参数声明。
-fn string(desc: &str) -> Value {
+pub(super) fn string(desc: &str) -> Value {
     json!({ "type": "string", "description": desc })
 }
 
@@ -70,7 +70,7 @@ fn integer(desc: &str) -> Value {
 
 /// 全部工具（顺序即 `tools/list` 的展示顺序：先只读、后写）。
 pub(crate) fn list() -> Vec<ToolSpec> {
-    vec![
+    let mut specs = vec![
         ToolSpec {
             name: "repo_list",
             title: "列出仓库",
@@ -223,6 +223,9 @@ pub(crate) fn list() -> Vec<ToolSpec> {
             write: false,
             schema: object(json!({}), &[]),
         },
+    ];
+    specs.extend(super::blueprint_tools::read_tools());
+    specs.extend(vec![
         ToolSpec {
             name: "file_rename",
             title: "重命名文件",
@@ -367,14 +370,16 @@ pub(crate) fn list() -> Vec<ToolSpec> {
             write: true,
             schema: object(json!({}), &[]),
         },
-    ]
+    ]);
+    specs.extend(super::blueprint_tools::write_tools());
+    specs
 }
 
 /// 把命令的 [`ApiResponse`] 摊平成 `Result<T, String>`。
 ///
 /// MCP 里"业务失败"不是协议错误：它会被包成 `isError: true` 的工具结果，
 /// 这样模型能看到错误码与原因并自行决定下一步，而不是让整个调用链断掉。
-fn flatten<T>(resp: ApiResponse<T>) -> Result<T, String> {
+pub(super) fn flatten<T>(resp: ApiResponse<T>) -> Result<T, String> {
     if resp.ok {
         resp.data
             .ok_or_else(|| "命令报告成功但没有返回数据".to_string())
@@ -389,7 +394,7 @@ fn flatten<T>(resp: ApiResponse<T>) -> Result<T, String> {
 }
 
 /// 取一个必填字符串参数。
-fn req_str(args: &Value, key: &str) -> Result<String, RpcError> {
+pub(super) fn req_str(args: &Value, key: &str) -> Result<String, RpcError> {
     args.get(key)
         .and_then(Value::as_str)
         .map(str::to_string)
@@ -413,7 +418,7 @@ fn req_str_list(args: &Value, key: &str) -> Result<Vec<String>, RpcError> {
 }
 
 /// 取一个可选字符串参数（空串按缺省处理）。
-fn opt_str(args: &Value, key: &str) -> Option<String> {
+pub(super) fn opt_str(args: &Value, key: &str) -> Option<String> {
     args.get(key)
         .and_then(Value::as_str)
         .map(str::trim)
@@ -674,12 +679,15 @@ pub(crate) fn call(
             app.clone(),
         ))
         .and_then(to_json),
-        other => {
-            return Err(RpcError::new(
-                INTERNAL_ERROR,
-                format!("工具 {other} 有定义但缺少执行分支"),
-            ));
-        }
+        other => match super::blueprint_tools::call(app, repo_id, other, &args) {
+            Some(res) => res?,
+            None => {
+                return Err(RpcError::new(
+                    INTERNAL_ERROR,
+                    format!("工具 {other} 有定义但缺少执行分支"),
+                ));
+            }
+        },
     };
 
     Ok(match outcome {
@@ -698,7 +706,7 @@ fn str_vec(items: &[Value]) -> Vec<String> {
 }
 
 /// 序列化命令返回体。
-fn to_json<T: serde::Serialize>(value: T) -> Result<Value, String> {
+pub(super) fn to_json<T: serde::Serialize>(value: T) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|e| format!("序列化失败: {e}"))
 }
 
@@ -839,6 +847,12 @@ mod tests {
             "album_remove_members",
             "python_runtime_enable",
             "python_runtime_disable",
+            "blueprint_create",
+            "blueprint_save",
+            "blueprint_delete",
+            "blueprint_set_default",
+            "blueprint_template_install",
+            "blueprint_current_layer_set",
         ] {
             assert!(
                 write_names.contains(&expected),
@@ -870,6 +884,72 @@ mod tests {
         assert!(!find("python_runtime_selftest").write);
         assert!(find("python_runtime_enable").write);
         assert!(find("python_runtime_disable").write);
+    }
+
+    /// 蓝图工具的读写权限标记校验：6 个只读、6 个写操作。
+    #[test]
+    fn blueprint_tools_are_registered_with_correct_write_flags() {
+        let specs = list();
+        let find = |name: &str| {
+            specs
+                .iter()
+                .find(|spec| spec.name == name)
+                .unwrap_or_else(|| panic!("MCP 工具表缺少 {name}"))
+        };
+        for name in [
+            "blueprint_list",
+            "blueprint_get",
+            "blueprint_get_default",
+            "blueprint_validate",
+            "blueprint_template_list",
+            "blueprint_current_layer_get",
+        ] {
+            assert!(!find(name).write, "{name} 应为只读工具");
+        }
+        for name in [
+            "blueprint_create",
+            "blueprint_save",
+            "blueprint_delete",
+            "blueprint_set_default",
+            "blueprint_template_install",
+            "blueprint_current_layer_set",
+        ] {
+            assert!(find(name).write, "{name} 应为写工具");
+        }
+    }
+
+    /// 蓝图 JSON 入参同时兼容字符串与对象两种形态。
+    #[test]
+    fn blueprint_json_arg_accepts_string_and_object() {
+        use super::super::blueprint_tools::{opt_json_str, req_json_str};
+
+        let s = req_json_str(
+            &json!({ "blueprintJson": "{\"nodes\":[]}" }),
+            "blueprintJson",
+        )
+        .expect("字符串应通过");
+        assert_eq!(s, "{\"nodes\":[]}");
+
+        let obj = req_json_str(
+            &json!({ "blueprintJson": { "nodes": [] } }),
+            "blueprintJson",
+        )
+        .expect("对象应自动序列化");
+        assert_eq!(obj, "{\"nodes\":[]}");
+
+        assert!(
+            req_json_str(&json!({ "blueprintJson": 123 }), "blueprintJson").is_err(),
+            "非字符串/对象应报错"
+        );
+        assert_eq!(
+            opt_json_str(&json!({}), "blueprintJson").expect("缺省应为 None"),
+            None
+        );
+        assert_eq!(
+            opt_json_str(&json!({ "blueprintJson": "  " }), "blueprintJson")
+                .expect("空白串应视为 None"),
+            None
+        );
     }
 
     /// `repo_current` 必须是无参工具（模型第一步就要调它，不该先问参数）。

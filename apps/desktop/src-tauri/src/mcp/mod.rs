@@ -26,6 +26,7 @@
 //! JSON-RPC 编解码在 [`jsonrpc`]，协议方法分发在 [`protocol`]，
 //! 工具实现在 [`tools`]，传输在 [`http`]。
 
+pub(crate) mod blueprint_tools;
 pub(crate) mod http;
 pub(crate) mod jsonrpc;
 pub(crate) mod protocol;

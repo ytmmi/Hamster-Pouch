@@ -46,6 +46,7 @@ import { BlueprintMinimap } from "./BlueprintMinimap";
 // 「?」包含关系帮助（D136-B）：内容由 `blueprintHelp` 从节点定义表派生，
 // 此处只持有"开/关"这一个画布本地状态（浮层挂在画布内，定位靠 `.bp-help-*`）。
 import { BlueprintHelpView } from "./BlueprintHelpView";
+import { NODE_CARD } from "./blueprintSlots";
 import {
   nearestWithin,
   pointToPolylineDistance,
@@ -135,9 +136,6 @@ const PORT_SNAP_RADIUS = 34;
 
 /** 节点抓取余量（画布本地像素）：卡片外扩这么多也算抓住卡片（边框/阴影上也能拖）。 */
 const NODE_GRAB_MARGIN = 6;
-
-/** 节点卡片近似尺寸（刀痕命中用；与样式中的卡片尺寸一致）。 */
-const NODE_CARD = { w: 216, h: 110 };
 
 /** 刀痕状态：起点固定为右键按下处，终点跟随指针（**直线**）。 */
 interface BladeState {
@@ -463,8 +461,8 @@ export function BlueprintCanvas({
       const nodes: string[] = [];
       for (const node of visibleNodes) {
         const pos = nodePos(node);
-        // 刀痕在视口坐标、节点在世界坐标：把节点矩形换算到视口坐标后再判交。
-        const screenRect = {
+        // 优先使用实测卡片矩形；未测量时回落到世界坐标换算的近似矩形。
+        const screenRect = cardMap.current.get(node.key) ?? {
           x: view.x + pos.x * view.zoom,
           y: view.y + pos.y * view.zoom,
           w: NODE_CARD.w * view.zoom,
@@ -508,10 +506,17 @@ export function BlueprintCanvas({
     [visibleEdges, portPointFor],
   );
 
-  /** 画布局部坐标命中的**节点**（卡片矩形外扩 `NODE_GRAB_MARGIN`；DOM 未命中时兜底）。 */
+  /** 画布局部坐标命中的**节点**（卡片矩形外扩 `NODE_GRAB_MARGIN`；遵循视觉 z-order）。 */
   const nodeHitAt = useCallback(
     (p: Point): string | null => {
-      for (const node of visibleNodes) {
+      if (selectedKey && visibleNodes.some((n) => n.key === selectedKey)) {
+        const card = cardMap.current.get(selectedKey);
+        if (card && pointToRectDistance(p, card) <= NODE_GRAB_MARGIN) {
+          return selectedKey;
+        }
+      }
+      for (let i = visibleNodes.length - 1; i >= 0; i -= 1) {
+        const node = visibleNodes[i];
         const card = cardMap.current.get(node.key);
         if (card && pointToRectDistance(p, card) <= NODE_GRAB_MARGIN) {
           return node.key;
@@ -519,7 +524,7 @@ export function BlueprintCanvas({
       }
       return null;
     },
-    [visibleNodes],
+    [visibleNodes, selectedKey],
   );
 
   /**
@@ -770,9 +775,13 @@ export function BlueprintCanvas({
       return;
     }
     const idx = selectedEdge;
-    onChange({ ...doc, edges: doc.edges.filter((_, i) => i !== idx) });
+    if (onRemoveEdge) {
+      onRemoveEdge(idx);
+    } else {
+      onChange({ ...doc, edges: doc.edges.filter((_, i) => i !== idx) });
+    }
     setSelectedEdge(null);
-  }, [selectedEdge, doc, onChange]);
+  }, [selectedEdge, doc, onChange, onRemoveEdge]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Delete" || e.key === "Backspace") {

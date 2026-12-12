@@ -16,7 +16,7 @@
  * 一致——几何/布局算法不进面板组件，面板只负责把结果落库。
  */
 
-import type { BlueprintGraph } from "@hamster-pouch/config";
+import { nodeLayerKey, type BlueprintGraph } from "@hamster-pouch/config";
 
 /** 列间距（x：每深一层向右推进）。 */
 const H_GAP = 300;
@@ -85,10 +85,11 @@ export function arrangeTreePositions(
 
   // 起始节点保持原位（用户口径 1）：整理不搬动它。
   const rootPos = root.position ?? ORIGIN;
-  /** 已占用位置：先放**不参与整理**的孤立节点，它们原位不动，新落位必须避让。 */
+  const rootLayer = nodeLayerKey(doc, root);
+  /** 已占用位置：先放**同层中不参与整理**的孤立节点，它们原位不动，新落位必须避让。 */
   const occupied: { x: number; y: number }[] = [];
   for (const node of doc.nodes) {
-    if (!depth.has(node.key) && node.position) {
+    if (!depth.has(node.key) && node.position && nodeLayerKey(doc, node) === rootLayer) {
       occupied.push(node.position);
     }
   }

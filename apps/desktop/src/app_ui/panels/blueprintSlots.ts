@@ -13,8 +13,21 @@ import type { BlueprintGraph, BlueprintNode } from "@hamster-pouch/config";
 /** 画布槽位尺寸（近似节点卡片占位 + 间距）。 */
 export const SLOT_W = 260;
 export const SLOT_H = 130;
+/** 节点卡片近似尺寸（与画布/整理算法保持同口径）。 */
+export const NODE_CARD = { w: 216, h: 110 } as const;
 /** 槽位原点（与默认蓝图坐标基准一致）。 */
 const ORIGIN = 40;
+
+/**
+ * 画布正中间落点：将视口中心的世界坐标偏移半个卡片宽高并取整，
+ * 不做空位搜索，允许与其他节点重叠。
+ */
+export function centeredNodePosition(center: { x: number; y: number }): { x: number; y: number } {
+  return {
+    x: Math.round(center.x - NODE_CARD.w / 2),
+    y: Math.round(center.y - NODE_CARD.h / 2),
+  };
+}
 
 /** 槽位列数（按已有节点横向范围取整，至少 6 列）。 */
 function slotColumns(nodes: BlueprintNode[]): number {
