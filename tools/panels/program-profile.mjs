@@ -26,9 +26,15 @@ const PANEL_ID = "programprofile";
 
 const PANEL_DIR = join(ROOT, "apps/desktop/src/app_ui/panels/programprofile");
 const styleSrc = readFileSync(join(PANEL_DIR, "programStyle.ts"), "utf8");
-const panelSrc = stripComments(
-  readFileSync(join(PANEL_DIR, "ProgramProfilePanel.tsx"), "utf8"),
-);
+const panelSrc = [
+  "ProgramProfilePanel.tsx",
+  "ProgramHero.tsx",
+  "ProgramLaunchSection.tsx",
+  "ProgramMetaSection.tsx",
+  "ProgramStatsSection.tsx",
+]
+  .map((f) => stripComments(readFileSync(join(PANEL_DIR, f), "utf8")))
+  .join("\n");
 const tagBlockSrc = stripComments(
   readFileSync(join(PANEL_DIR, "ProgramTagBlock.tsx"), "utf8"),
 );
@@ -64,7 +70,7 @@ export default async function run() {
   );
   check(
     "面板设置 `showStats` 关掉即**整块不渲染**（不是渲染成空）",
-    /showStats && stats !== null/.test(panelSrc),
+    /showStats && <ProgramStatsSection/.test(panelSrc),
   );
 
   // ============================== 2. 七块内容（R7） ==============================
@@ -97,9 +103,9 @@ export default async function run() {
       // 统计那三处（启动次数 / 累计时长 / 最近启动）由 `runStatsParts` 统一给，
       // 它内部对缺值给 `—`、对估值给 `≈`（见下一条）。
       /runStatsParts\(/.test(panelSrc) &&
-      /stats\.last/.test(panelSrc) &&
-      /stats\.duration/.test(panelSrc) &&
-      /stats\.launches/.test(panelSrc),
+      /parts\.last/.test(panelSrc) &&
+      /parts\.duration/.test(panelSrc) &&
+      /parts\.launches/.test(panelSrc),
   );
   check(
     "封面是唯一**不存在空态**的一块：拿不到图标时画文字封面（不是空白/灰块）",
@@ -107,7 +113,7 @@ export default async function run() {
   );
   check(
     "启动按钮**永远显示**（未设主 exe 时仍可点，并就地展开候选列表）",
-    /pf-launch-btn/.test(panelSrc) &&
+    /pf-launch/.test(panelSrc) &&
       /launchCandidates !== null/.test(panelSrc) &&
       /launchCandidates\.length > 0/.test(panelSrc),
   );
@@ -120,7 +126,7 @@ export default async function run() {
         "utf8",
       );
       return (
-        /runStatsParts\(detail\.stats\)/.test(panelSrc) &&
+        /runStatsParts\(stats\)/.test(panelSrc) &&
         // `runStatsParts` 里 `estimated` 由 `estimatedRunSeconds > 0` 判定，
         // 再传给 `formatRunDuration` 决定前缀。
         /estimatedRunSeconds > 0/.test(viewSrc) &&
@@ -454,7 +460,7 @@ export default async function run() {
     "F2 主 exe 是**常驻下拉**（候选来自 `program.exeCandidates`），不是靠启动失败来补",
     /programExeCandidates\(/.test(panelSrc) &&
       /setExeCandidates\(/.test(panelSrc) &&
-      /setMainExe\(/.test(panelSrc) &&
+      /onSetMainExe\(/.test(panelSrc) &&
       // 下拉里必须有"当前没设"的空值项，否则看不出当前是未设置。
       /program\.profile\.noExeSet/.test(panelSrc),
     "旧版只能靠「未设时点启动」补，而那条路是死代码（needs_setup 恒空，D-1）",
@@ -470,25 +476,24 @@ export default async function run() {
     "F3 备用启动项有**写入口**（`altLaunches` 整体替换；这一列此前从没被写进过，D-2）",
     /altLaunches:/.test(panelSrc) &&
       /addAltLaunch\(/.test(panelSrc) &&
-      /removeAltLaunch\(/.test(panelSrc) &&
+      /onRemoveAltLaunch\(/.test(panelSrc) &&
       // 整体替换：两次写都传的是**整组**，不是单条。
-      (panelSrc.match(/altLaunches: \[\.\.\./g) ?? []).length >= 1,
+      /altLaunches: nextAlts/.test(panelSrc),
     "`alt_launches_json` 建了列、`ProgramPatch` 也有字段，但入参没暴露 ⇒ 用户改不了",
   );
   check(
     "F3 备用项与主 exe **不重复**（主 exe 在 `exe_relative_path`，备用项只放其余那些）",
-    /it\.path !== detail\.item\.exe_relative_path/.test(panelSrc),
+    /item\.path !== detail\.item\.exe_relative_path/.test(panelSrc),
   );
 
-  // ---- F4 简介可折叠 ----
+  // ---- F4 简介可折叠 + 点击行内直编 ----
   check(
-    "F4 简介的「展开 / 收起」与「编辑」是**两个独立按钮**（不再把两个手势挂在同一块文本上）",
+    "F4 简介支持点击直编与长文本「展开 / 收起」",
     /pf-desc-actions/.test(panelSrc) &&
-      /descExpanded/.test(panelSrc) &&
+      /expanded/.test(panelSrc) &&
       /program\.profile\.expandDesc/.test(panelSrc) &&
       /program\.profile\.collapseDesc/.test(panelSrc) &&
-      /program\.profile\.edit"/.test(panelSrc) &&
-      // 反向：简介元素上不得再挂 `onDoubleClick`（那正是两个手势打架的地方）。
+      /pf-editable/.test(panelSrc) &&
       !/className="pf-desc"[\s\S]{0,200}onDoubleClick/.test(panelSrc),
   );
 
@@ -517,8 +522,8 @@ export default async function run() {
 
   // ---- F6 设为封面 ----
   check(
-    "F6 封面右键给「设为封面 / 清除封面」，候选是 `program.cover` 返回的目录内图片",
-    /openCoverMenu\(/.test(panelSrc) &&
+    "F6 封面右键/按钮给「设为封面 / 清除封面」，候选是 `program.cover` 返回的目录内图片",
+    /onOpenCoverMenu/.test(panelSrc) &&
       /coverCandidates\.map\(/.test(panelSrc) &&
       /applyCover\(/.test(panelSrc) &&
       /programSetCover\(/.test(panelSrc) &&

@@ -57,9 +57,9 @@ const cellSrc = stripComments(
  * 探测状态（`useCandidateProbe`）与抽屉渲染（`ProgramCandidateDrawer`）都在这里，
  * 因此"按范围探测 / 进度 / 取消 / 不留转圈"那几条断言读它。
  */
-const candidatesSrc = stripComments(
+const ignoredSrc = stripComments(
   readFileSync(
-    join(ROOT, "apps/desktop/src/app_ui/panels/programpreview/programCandidates.tsx"),
+    join(ROOT, "apps/desktop/src/app_ui/panels/programpreview/programIgnoredModal.tsx"),
     "utf8",
   ),
 );
@@ -670,73 +670,30 @@ export default async function run() {
       view.normalizeRootKind(undefined) === "direct",
   );
   check(
-    "候选行**显示程序根的判定依据**（用户有权看到「为什么是这一层」并改判）",
-    /pp-candidate-rootkind/.test(candidatesSrc) &&
-      /normalizeRootKind\(/.test(candidatesSrc) &&
-      /program\.candidates\.rootKind\./.test(candidatesSrc),
-  );
-
-  // ---- ③ 面板真的按范围调命令（而不是无范围地全库扫）----
-  //
-  // **D266 阶段 2 / P7**：候选抽屉与探测状态从 687 行的面板里拆进了
-  // `programCandidates.tsx`（含 `useCandidateProbe` 钩子）。这一段断言因此改读
-  // **拆出后的那个文件**——判据一字未改，只是它们现在住在那里。
-  // 拆文件时最容易发生的事是"断言读老文件、于是永远绿"，所以下面每一条
-  // 仍然要求**具体锚点**（不只是"文件里出现过"）。
-  check(
-    "面板调用 `programCandidates` 时**带上范围**（sourceId / dirPrefix），且范围由档位算出",
-    /programCandidates\(\{/.test(candidatesSrc) &&
-      /sourceId:/.test(candidatesSrc) &&
-      /dirPrefix:/.test(candidatesSrc) &&
-      /candidateScopeArgs\(/.test(candidatesSrc),
-    "只传 repoId = 每次都全仓库全深度（旧实现卡死界面的成因）",
+    "忽略清单抽屉**已从主面板拆出**，并走 `programIgnoredList` / `programUnignore` 管理已忽略目录",
+    /export function ProgramIgnoredDrawer\(/.test(ignoredSrc) &&
+      /programIgnoredList\(/.test(ignoredSrc) &&
+      /programUnignore\(/.test(ignoredSrc) &&
+      /<ProgramIgnoredDrawer/.test(panelSrc),
   );
   check(
-    "抽屉里的**范围档位**由 `CANDIDATE_SCOPES` 渲染（不是手写一串选项）",
-    /CANDIDATE_SCOPES\.filter\(/.test(candidatesSrc) &&
-      /program\.candidates\.scope\./.test(candidatesSrc),
-  );
-
-  // ---- ④ 异步 / 进度 / 取消 / 不留转圈 ----
-  check(
-    "候选探测是**异步任务**：面板订阅 `program.candidates.progress` 拿进度",
-    /program\.candidates\.progress/.test(candidatesSrc) &&
-      /listenHp/.test(candidatesSrc),
-  );
-  check(
-    "用户**能取消**正在跑的探测（走既有 `task.cancel` 通道，按 taskId 定位）",
-    /taskCancel\(/.test(candidatesSrc) && /taskStatus\(/.test(candidatesSrc) &&
-      /program\.candidates\.cancel/.test(candidatesSrc),
-  );
-  check(
-    "**失败不留转圈**：探测出错时清掉进度并把错误显示在抽屉里（不是永远转下去）",
-    // 状态在钩子里，因此落点从 `setDrawerError` 变成 `setError`（同一个状态，
-    // 只是不再叫"抽屉的"——它由钩子持有，抽屉只是渲染）。
-    /setError\(errorTextOf\(t, e\)\)/.test(candidatesSrc) &&
-      /errorTextOf\(/.test(candidatesSrc) &&
-      // `finally` 里无条件收掉进度指示（先关 `probingRef`，再清 `probe`）。
-      /finally\s*\{[\s\S]{0,200}?setProbe\(null\);\s*\}/.test(candidatesSrc),
-  );
-  check(
-    "**迟到的进度事件不复活转圈**（否则脚注按钮永远 `disabled`：能勾选、点不动添加）",
-    // 收口时先置 `probingRef.current = false`，监听器据此丢弃迟到的进度事件。
-    /probingRef\.current = false;/.test(candidatesSrc) &&
-      /probingRef\.current = true;/.test(candidatesSrc) &&
-      /!probingRef\.current/.test(candidatesSrc),
-  );
-  check(
-    "探测中**不显示「没有找到候选」**（那会把「还在扫」说成「扫过了没有」）",
-    /probe === null && error === null && candidates\.length === 0/.test(candidatesSrc),
-  );
-  check(
-    "候选抽屉**已从主面板拆出**（P7：主面板降压），且主面板仍从它取用同一份状态",
-    // 拆出后的两个硬条件：① 抽屉组件与钩子都在新文件里；
-    // ② 主面板**不再自己**订阅进度 / 调探测命令（否则就是两份真值）。
-    /export function ProgramCandidateDrawer\(/.test(candidatesSrc) &&
-      /export function useCandidateProbe\(/.test(candidatesSrc) &&
-      /useCandidateProbe\(\)/.test(panelSrc) &&
-      !/program\.candidates\.progress/.test(panelSrc) &&
-      !/CANDIDATE_SCOPES\.filter\(/.test(panelSrc),
+    "全自动识别与忽略管理新文案三语齐备（`program.ignored.*` / `program.search.*` / `program.menu.*`）",
+    (() => {
+      const dicts = ["zh-CN.ts", "zh-TW.ts", "en.ts"].map((f) =>
+        readFileSync(join(ROOT, `apps/desktop/src/app_ui/i18n/${f}`), "utf8"),
+      );
+      const needed = [
+        "program.search.placeholder",
+        "program.ignored.button",
+        "program.ignored.title",
+        "program.ignored.empty",
+        "program.ignored.restore",
+        "program.menu.unregisterIgnore",
+        "program.menu.promoteParent",
+        "program.menu.launch",
+      ];
+      return dicts.every((d) => needed.every((k) => d.includes(`"${k}"`)));
+    })(),
   );
 
   // ---- ⑤ i18n：三语齐备（`program.candidates.*` 全族）----
@@ -852,17 +809,17 @@ export default async function run() {
   //
   // 刷新走 `app.refresh()`（递增 `refreshKey`，源面板据此重取 `source.tree`）。
   check(
-    "登记 / 取消登记后**触发全局刷新**（源面板的目录树要跟着重读，否则右键菜单分档用的是旧状态）",
+    "层级提升 / 取消登记后**触发全局刷新**（源面板与全局 programStore 同步更新）",
     (() => {
-      const register = /await programRegister\(\{[\s\S]*?\}\);[\s\S]*?app\.refresh\(\)/.test(
+      const promote = /await programPromoteParent\([^)]*\);[\s\S]*?app\.refresh\(\)/.test(
         panelSrc,
       );
       const unregister = /await programUnregister\([^)]*\);[\s\S]*?app\.refresh\(\)/.test(
         panelSrc,
       );
-      return register && unregister;
+      return promote && unregister;
     })(),
-    "登记后源面板不知情 ⇒ 用户右键拿到的还是普通目录菜单",
+    "变更后未刷新 ⇒ 源面板右键拿到的还是旧状态",
   );
 
   // ============================== 9. D266 阶段 2：面板接线（P1–P6 + §15.4） ==============================
@@ -872,40 +829,21 @@ export default async function run() {
 
   // ---- P1：跟随源（判据在 programLink.ts，本段只钉"面板真的用它"）----
   check(
-    "P1 跟随源：面板真的走 `partitionByLink` 置顶，且**只改展示顺序、不改取数**",
-    /partitionByLink\(/.test(panelSrc) &&
-      /linked\.pinned/.test(panelSrc) &&
-      // 置顶段与其余段**分别**渲染（合成一坨就分不出"置顶"这件事）。
-      /linked\.rest/.test(panelSrc) &&
-      // 分节标题由判据产出（空分组不配标题）。
-      /linked\.headingKey/.test(panelSrc),
+    "P1 跟随源：面板走 `filterByLink` 严格作用域过滤，并支持关键词搜索与行虚拟化",
+    /filterByLink\(/.test(panelSrc) &&
+      /searchPrograms\(/.test(panelSrc) &&
+      /useVariableRowVirtualizer\(/.test(panelSrc),
   );
   check(
     "P1 跟随源的**上下文**取自 `app.sourceId` / `app.dirPath`（不是面板自己维护一份）",
     /sourceId: app\.sourceId/.test(panelSrc) && /dirPath: app\.dirPath/.test(panelSrc),
   );
 
-  // ---- P2：随全局刷新重读 ----
+  // ---- P2/P3：统一消费全局 programStore（随全局刷新重读 + 单一运行态订阅）----
   check(
-    "P2 随全局刷新重读：`reload` 的 effect 依赖含 `app.refreshKey`（别的面板登记后本面板立刻见）",
-    /const refreshKey = app\.refreshKey/.test(panelSrc) &&
-      /\}, \[reload, refreshKey\]\)/.test(panelSrc),
-    "不读 refreshKey ⇒ 别的面板登记完要等重开面板才见",
-  );
-
-  // ---- P3：运行态联动 ----
-  check(
-    "P3 运行态联动：面板级订阅 `program.launched` / `program.exited`（此前只有档案面板订阅）",
-    /"program\.launched"/.test(panelSrc) &&
-      /"program\.exited"/.test(panelSrc) &&
-      /listenHp/.test(panelSrc),
-  );
-  check(
-    "P3 `exited` 之后**只替换这一行**（不整表重载——重载会让正在滚动的网格跳回顶部）",
-    /programRunStats\(repoId, id\)/.test(panelSrc) &&
-      /row\.file_id === id/.test(panelSrc) &&
-      // 反向：不得用 `reload()` 处理退出事件。
-      !/onExited[\s\S]{0,600}void reload\(\)/.test(panelSrc),
+    "P2/P3 全局程序 Store：面板消费 `useProgramStore(repoId, app.refreshKey)`（随刷新重读 + 共享运行态）",
+    /useProgramStore\(repoId, app\.refreshKey\)/.test(panelSrc) &&
+      /store\.runningIds\.has\(/.test(panelSrc),
   );
 
   // ---- P4：per-file 图标刷新种子 ----
@@ -1007,7 +945,7 @@ export default async function run() {
         openFn.length > 0 &&
         !/setSelectedFile/.test(selectFn) &&
         /setSelectedFile/.test(openFn) &&
-        /focusPanel\("programprofile"\)/.test(openFn)
+        !/focusPanel\(/.test(openFn)
       );
     })(),
     "单击写 selectedFile ⇒ 拖拽 / 多选都会把档案面板换掉",
@@ -1053,7 +991,7 @@ export default async function run() {
     [
       "ProgramPreviewPanel.tsx",
       "programToolbar.tsx",
-      "programCandidates.tsx",
+      "programIgnoredModal.tsx",
       "programView.ts",
       "programLink.ts",
       "programSelection.ts",

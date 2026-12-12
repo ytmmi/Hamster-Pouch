@@ -2096,11 +2096,9 @@ check(
 );
 
 check(
-  "目录卡片的清单取数依赖**具体字段**而不是 `app`（否则每点一次别的面板就重发一条命令）",
-  /const rootsRepoId = app\.repoId;/.test(mediaPanelFullSrc) &&
-    /const rootsRefreshKey = app\.refreshKey;/.test(mediaPanelFullSrc) &&
-    /\}, \[rootsRepoId, folderScope, rootsRefreshKey\]\);/.test(mediaPanelFullSrc) &&
+  "目录卡片的清单取数走全局 `useProgramStore`（依赖具体字段，不手写命令重复拉取）",
+  /useProgramStore\(app\.repoId, app\.refreshKey\)/.test(mediaPanelFullSrc) &&
     !/sourceProgramRoots\(app\.repoId\)/.test(mediaPanelFullSrc),
-  "`ctxValue` 的依赖含 selectedFile / selectedIds 等高频字段，依赖 `app` 会让命令随每次点选重发",
+  "依赖 `app` 或各面板自行拉取会让命令随点选重发",
 );
 }

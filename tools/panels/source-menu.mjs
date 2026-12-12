@@ -395,11 +395,11 @@ export default async function run() {
   );
 
   check(
-    "双击落点三步齐：上报程序语义 + `setSelectedFile` + `focusPanel(\"programprofile\")`",
+    "双击落点只设选中并上报蓝图（由蓝图系统控制跳转，不硬编码 `focusPanel`）",
     /trigger: "double_click"/.test(badgeSrc) &&
       /mediaType: "program"/.test(badgeSrc) &&
       /setSelectedFile\(/.test(badgeSrc) &&
-      /focusPanel\("programprofile"\)/.test(badgeSrc) &&
+      !/focusPanel\(/.test(badgeSrc) &&
       // 上报必须带 `program` 标记：默认图 v10 的链靠它收敛（D271 实测过不带标记的误命中）。
       /marks: \["program"\]/.test(badgeSrc),
   );

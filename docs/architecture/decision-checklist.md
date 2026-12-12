@@ -1522,6 +1522,15 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 **本轮验证汇总**：`cargo test -p hp-core` **179 passed**（含新增 2 条）；桥接层 `cargo test` **166 passed**（含新增 2 条）；
 真机复现 `F:\YX` 源候选 **99 → 4**（四个游戏一一对应）；`pnpm check:panels` 全绿；`pnpm typecheck` exit 0；提交 `b58ec1b`。
 
+### 第 156 轮 · D275：程序预览 / 程序档案及联动全量重写（全自动识别、全局 Store、虚拟化、蓝图控制跳转）（2026-12-12）
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **① 全自动识别入库 + 忽略清单（迁移 `repo/0019`）** | `hp-scanner` 在 `WalkDir` 命中非忽略程序目录时自动建 `files` 代表行 + `programs` 行（附 `listing_suggested_exe`）；新增 `program_ignores` 表与 `program.ignore` / `unignore` / `ignoredList` / `promoteParent` 命令；移除旧 `programCandidates.tsx` 抽屉。 | 半自动候选抽屉操作路径偏重；改为扫描即自动入库，同时用 `program_ignores` 防止误判目录在重扫时复发，并用 `promoteParent` 处理嵌套层级（如 `多娜多娜/多娜多娜ver1.1`）。 | `hp-scanner` `m2_program_pruning`（自动入库 + 忽略目录跳过回归）、`hp-repo` / `hp-global` 版本 19 回归全绿。 |
+| **② 全局 `programStore` 统一跨面板状态** | 新增 `apps/desktop/src/app_ui/core/programStore.ts`（基于 `createStore`），统一托管 `items` / `roots` / `runningIds` 与 `program.launched`/`exited` 订阅；`ProgramPreviewPanel`、`ProgramProfilePanel`、`SourcePanel`、`MediaPreviewPanel` 共同消费。 | 消除各面板各自拉取 `program.list` / `source.programRoots` 与重复订阅事件导致的 IPC 冗余及状态不同步。 | `pnpm check:stores` 通过、`pnpm check:panels` 735/735。 |
+| **③ 程序预览与程序档案面板重写** | `ProgramPreviewPanel` 改用 `filterByLink` 严格作用域过滤、关键词搜索、`useVariableRowVirtualizer` 行虚拟化与 `ProgramIgnoredDrawer`；`ProgramProfilePanel` 拆分为 `ProgramHero` / `ProgramLaunchSection` / `ProgramMetaSection` / `ProgramStatsSection`，支持点击字段行内直编。 | 降低单文件复杂度，提升大量程序时的滚动性能与编辑体验。 | `pnpm typecheck`、`pnpm build`、`pnpm check:line-count`、`pnpm check:i18n-literals` 全绿。 |
+| **④ 跳转完全交由蓝图控制 + 编辑器 `open` 可视化** | 移除 `ProgramPreviewPanel.onOpen` 与 `sourceProgramBadge.openProgramProfile` 中的硬编码 `app.focusPanel("programprofile")`，仅更新 `selectedFile` 并上报 `double_click`；`BlueprintInspector` 为 `op === "open"` 补全 `payload.panel` 下拉与 `payload.launch` 开关。 | 双击跳转目标与行为应完全由蓝图规则配置控制，面板本身不硬编码跳转落点。 | `pnpm check:panels`、`pnpm check:blueprint-*` 全绿。 |
+
 ### 第 155 轮 · D274：候选抽屉的「添加选中的程序」看得见、点得动——实心提交键 + 迟到进度事件丢弃 + 悬空 token 清理（2026-12-12）
 
 用户 m01523 截图：抽屉里已勾选 4 条候选（范围「当前源」），但**没有任何确定 / 添加入口**。真机诊断（105 条候选的沙箱库 + CDP）：按钮**存在**、坐标 `(940,744,100×24)`、`elementFromPoint` 命中它，但 computed style 是 `color: rgb(255,255,255)` + `background-color: rgba(0,0,0,0)` + `border: 0px none` —— **白字白底、无边框，完全隐形**。
