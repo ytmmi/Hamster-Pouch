@@ -186,6 +186,8 @@ export const BLUEPRINT_MEDIA_TYPES = [
   "album",
   // 源面板（`sources`）的条目分类：一个类目 = 源目录树里的一支。
   "source",
+  // 程序预览（`programpreview`）的条目分类：一个类目 = 一组程序。
+  "program",
   // 空（D136）：类目排除全部媒体类型。放末项——它是最窄的一档（什么都不收）。
   "empty",
 ] as const;

@@ -968,6 +968,7 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   // 類型）、`empty` = 空（排除全部）。文案先就位，取值域由 D 線擴充。
   "blueprint.mediaType.unlimited": "無限制",
   "blueprint.mediaType.empty": "空",
+  "blueprint.mediaType.program": "程式",
   // 子類格式（`subclass.format`）：文字類目下的三個子類。
   "blueprint.format.epub": "EPUB",
   "blueprint.format.txt": "TXT",

@@ -145,7 +145,9 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
         } else {
           setLaunchCandidates(null);
           markProgramRunning(fileId, true);
-          await reload();
+          // 启动后只刷新档案统计，避免重复触发图标/封面/候选的磁盘枚举
+          const next = await programGet(repoId, fileId);
+          setDetail(next);
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -153,7 +155,7 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
         setBusy(false);
       }
     },
-    [repoId, fileId, busy, reload],
+    [repoId, fileId, busy],
   );
 
   const saveField = useCallback(

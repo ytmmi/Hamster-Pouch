@@ -979,6 +979,7 @@ export const en: Record<keyof DictZhCN, string> = {
   // by the D line.
   "blueprint.mediaType.unlimited": "Unlimited",
   "blueprint.mediaType.empty": "Empty",
+  "blueprint.mediaType.program": "Program",
   // Subclass formats (`subclass.format`): the three subclasses under the Text category.
   "blueprint.format.epub": "EPUB",
   "blueprint.format.txt": "TXT",

@@ -988,6 +988,7 @@ export const zhCN = {
   // 只有「源」，见 `classMediaTypesForPanel` 的分域）。
   "blueprint.mediaType.album": "相册",
   "blueprint.mediaType.source": "源",
+  "blueprint.mediaType.program": "程序",
   // D136 追加的两个**特殊**类目类型（取值域 7 → 9，D 线负责扩 `BLUEPRINT_MEDIA_TYPES`）：
   // `unlimited` = 无限制（匹配一切媒体类型）、`empty` = 空（排除全部）。
   // 文案先就位：这两个值由 `BLUEPRINT_MEDIA_TYPES` 动态渲染，键先加不会因取值域未扩而报错。

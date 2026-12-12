@@ -27,14 +27,16 @@
 //! 退出由事件回报。这也保证 `ApiResponse` 不需要长连接（规划 §6 的表注）。
 
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
-use crate::commands::shared::{api_from_hp, emit_hp_checked, with_repo_mut};
+use crate::commands::shared::{
+    ApiAsync, api_async, api_from_hp, emit_hp_checked, with_repo, with_repo_mut,
+};
 use hp_dto::{ProgramExitedPayload, ProgramLaunchItem, ProgramLaunchResult};
 use hp_repo::RepoDb;
 use serde::Serialize;
 use tauri::State;
 
-use super::super::shared::ApiResponse;
 use crate::AppState;
 
 /// `program.launch` 的两种应答：成功（有 `runId`）或"未设置启动文件"（带候选）。
@@ -71,17 +73,46 @@ impl ProgramLaunchOutcome {
 }
 
 /// `program.launch`：启动一个已登记的程序（`launchIndex` 缺省 0 = 主 exe）。
+///
+/// 异步命令 + `spawn_blocking`：避免 `canonicalize`、`CreateProcess` 或仓库锁竞争阻塞 UI 主线程；
+/// 并在 `resolve_inside` 与 `cmd.spawn()` 之前释放仓库锁。
 #[tauri::command]
-pub(crate) fn program_launch(
+pub(crate) async fn program_launch(
     repo_id: String,
     file_id: String,
     launch_index: Option<usize>,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     app: tauri::AppHandle,
-) -> ApiResponse<ProgramLaunchOutcome> {
-    let outcome = with_repo_mut(&state, &repo_id, |db| {
+) -> ApiAsync<ProgramLaunchOutcome> {
+    let st = state.inner().clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        program_launch_blocking(&st, &app, &repo_id, &file_id, launch_index)
+    })
+    .await
+    .map_err(|e| hp_core::HpError::Io(format!("启动任务线程异常: {e}")))
+    .and_then(|res| res);
+    api_async(api_from_hp(outcome))
+}
+
+fn program_launch_blocking(
+    state: &AppState,
+    app: &tauri::AppHandle,
+    repo_id: &str,
+    file_id: &str,
+    launch_index: Option<usize>,
+) -> hp_core::HpResult<ProgramLaunchOutcome> {
+    // 第 1 段：短暂持锁读取目标路径并校验，随即释放仓库锁。
+    enum LaunchPlan {
+        NeedsSetup,
+        Ready {
+            program_root: PathBuf,
+            chosen_path: String,
+        },
+    }
+
+    let plan = with_repo(state, repo_id, |db| {
         let file = db
-            .get_file(&file_id)?
+            .get_file(file_id)?
             .ok_or_else(|| hp_core::HpError::NotFound(format!("文件不存在: {file_id}")))?;
         if !file.media_type.is_program() {
             return Err(hp_core::HpError::InvalidArgument(format!(
@@ -91,11 +122,11 @@ pub(crate) fn program_launch(
         let source = db
             .get_source(file.source_id.as_str())?
             .ok_or_else(|| hp_core::HpError::NotFound("媒体源不存在".into()))?;
-        let ext = db.get_program(&file_id)?;
+        let ext = db.get_program(file_id)?;
         let launches = launch_items(ext.as_ref());
         if launches.is_empty() {
             // **没设主 exe**：这不是错误，回候选让面板就地展开。
-            return Ok(ProgramLaunchOutcome::needs_setup(Vec::new()));
+            return Ok(LaunchPlan::NeedsSetup);
         }
         let index = launch_index.unwrap_or(0);
         let Some(chosen) = launches.get(index) else {
@@ -105,65 +136,83 @@ pub(crate) fn program_launch(
                 launches.len()
             )));
         };
-        // ── 边界 1：路径**只能来自库里那一列**（`programs.exe_relative_path` /
-        //    `alt_launches_json`）。`chosen.path` 就是库里的值，上面没有任何一处
-        //    读过前端传入的路径。
-        // ── 边界 2：解析后必须仍在源根之下，且**是文件**。
         let program_root = PathBuf::from(&source.local_path).join(&file.relative_path);
-        let target = resolve_inside(&program_root, &chosen.path)?;
-        // 记录"这次启动"（`launch_count` 在这里 +1；时长等结算）。
-        let run = db.start_program_run(&file_id)?;
-        // ── 边界 3：`hidden_command` + `arg`（不拼 shell、不裸 Command::new）。
-        //    工作目录设成**exe 所在目录**：绿色版游戏的相对路径资源全靠这个
-        //    （Unity/NW.js 的 `*_Data`、`www` 都相对 exe，而不是相对程序根）。
-        let workdir = target
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| program_root.clone());
-        let mut cmd = hp_media::hidden_command(&target);
-        cmd.current_dir(&workdir);
-        // 显式声明参数为空：这里**没有任何**用户可控的参数拼装点。
-        let child = match cmd.spawn() {
-            Ok(child) => child,
-            Err(e) => {
-                // 启动失败也要把这次尝试**撤掉**：否则用户看到"启动 1 次、时长 0 秒"，
-                // 而实际上进程根本没起来（缺 DLL / 需要管理员）。
-                // 用 `delete_program_run` 而不是结算 0 秒——"没启动起来"不该算一次运行。
-                let _ = db.abort_program_run(&run.id);
-                return Err(hp_core::HpError::Io(format!("启动失败: {e}")));
-            }
-        };
-        let pid = child.id();
-        // 后台线程等退出 → 结算 → 广播。**连接独立**（`RepoDb::open`）：
-        // 子进程可能跑几个小时，绝不能占着命令线程共用的那把仓库锁。
-        let repo_path = repo_path_of(&state)?;
-        let app_handle = app.clone();
-        let run_id = run.id.clone();
-        let file_id_for_task = file_id.clone();
-        std::thread::Builder::new()
-            .name(format!("hp-program-wait-{pid}"))
-            .spawn(move || {
-                wait_and_settle(app_handle, repo_path, file_id_for_task, run_id, child);
-            })
-            .map_err(|e| hp_core::HpError::Io(format!("创建工作线程失败: {e}")))?;
-        // 广播"已启动"（面板据此立刻显示"运行中"，不必等统计回读）。
-        emit_hp_checked(
-            &app,
-            "program.launched",
-            hp_dto::ProgramLaunchedPayload {
-                file_id: file_id.clone(),
-                run_id: run.id.clone(),
-            },
-        );
-        Ok(ProgramLaunchOutcome::launched(
-            ProgramLaunchResult {
-                run_id: run.id,
-                started_at: run.started_at,
-            },
-            &target,
-        ))
-    });
-    api_from_hp(outcome)
+        Ok(LaunchPlan::Ready {
+            program_root,
+            chosen_path: chosen.path.clone(),
+        })
+    })?;
+
+    let (program_root, chosen_path) = match plan {
+        LaunchPlan::NeedsSetup => return Ok(ProgramLaunchOutcome::needs_setup(Vec::new())),
+        LaunchPlan::Ready {
+            program_root,
+            chosen_path,
+        } => (program_root, chosen_path),
+    };
+
+    // 第 2 段：无锁做磁盘 canonicalize（避免慢盘/网络盘拖住其它命令）。
+    // ── 边界 1：路径**只能来自库里那一列**（`programs.exe_relative_path` /
+    //    `alt_launches_json`）。`chosen_path` 就是库里的值。
+    // ── 边界 2：解析后必须仍在源根之下，且**是文件**。
+    let target = resolve_inside(&program_root, &chosen_path)?;
+    let repo_path = repo_path_of(state)?;
+
+    // 第 3 段：短暂持锁记录"这次启动"（`launch_count` +1），随即释放仓库锁。
+    let run = with_repo_mut(state, repo_id, |db| db.start_program_run(file_id))?;
+
+    // 第 4 段：无锁 spawn 子进程。
+    // ── 边界 3：`hidden_command` + `arg`（不拼 shell、不裸 Command::new）。
+    //    工作目录设成**exe 所在目录**：绿色版游戏的相对路径资源全靠这个
+    //    （Unity/NW.js 的 `*_Data`、`www` 都相对 exe，而不是相对程序根）。
+    let workdir = target
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| program_root.clone());
+    let mut cmd = hp_media::hidden_command(&target);
+    cmd.current_dir(&workdir);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // 显式声明参数为空：这里**没有任何**用户可控的参数拼装点。
+    let child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            // 启动失败也要把这次尝试**撤掉**：否则用户看到"启动 1 次、时长 0 秒"，
+            // 而实际上进程根本没起来（缺 DLL / 需要管理员）。
+            // 用 `abort_program_run` 而不是结算 0 秒——"没启动起来"不该算一次运行。
+            let _ = with_repo_mut(state, repo_id, |db| db.abort_program_run(&run.id));
+            return Err(hp_core::HpError::Io(format!("启动失败: {e}")));
+        }
+    };
+    let pid = child.id();
+    // 后台线程等退出 → 结算 → 广播。**连接独立**（`RepoDb::open`）：
+    // 子进程可能跑几个小时，绝不能占着命令线程共用的那把仓库锁。
+    let app_handle = app.clone();
+    let run_id = run.id.clone();
+    let file_id_for_task = file_id.to_string();
+    std::thread::Builder::new()
+        .name(format!("hp-program-wait-{pid}"))
+        .spawn(move || {
+            wait_and_settle(app_handle, repo_path, file_id_for_task, run_id, child);
+        })
+        .map_err(|e| hp_core::HpError::Io(format!("创建工作线程失败: {e}")))?;
+    // 广播"已启动"（面板据此立刻显示"运行中"，不必等统计回读）。
+    emit_hp_checked(
+        app,
+        "program.launched",
+        hp_dto::ProgramLaunchedPayload {
+            file_id: file_id.to_string(),
+            run_id: run.id.clone(),
+        },
+    );
+    Ok(ProgramLaunchOutcome::launched(
+        ProgramLaunchResult {
+            run_id: run.id,
+            started_at: run.started_at,
+        },
+        &target,
+    ))
 }
 
 /// `program.reveal`：在系统资源管理器中打开这个程序的目录。
@@ -180,41 +229,52 @@ pub(crate) fn program_launch(
 /// 本条命令的入参**只有 `fileId`**：路径由后端从 `files` 表取，且必须是**已登记的程序行**。
 /// 前端仍然构造不出任意路径。
 #[tauri::command]
-pub(crate) fn program_reveal(
+pub(crate) async fn program_reveal(
     repo_id: String,
     file_id: String,
-    state: State<AppState>,
-) -> ApiResponse<()> {
-    let outcome = with_repo_mut(&state, &repo_id, |db| {
-        let file = db
-            .get_file(&file_id)?
-            .ok_or_else(|| hp_core::HpError::NotFound(format!("文件不存在: {file_id}")))?;
-        // 只允许打开**程序行**的目录（拿一个图片 id 进来是调用方给错了）。
-        if !file.media_type.is_program() {
-            return Err(hp_core::HpError::InvalidArgument(format!(
-                "该条目不是程序: {file_id}"
-            )));
-        }
-        let source = db
-            .get_source(file.source_id.as_str())?
-            .ok_or_else(|| hp_core::HpError::NotFound("媒体源不存在".into()))?;
+    state: State<'_, AppState>,
+) -> ApiAsync<()> {
+    let st = state.inner().clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let (dir, rel_path) = with_repo(&st, &repo_id, |db| {
+            let file = db
+                .get_file(&file_id)?
+                .ok_or_else(|| hp_core::HpError::NotFound(format!("文件不存在: {file_id}")))?;
+            // 只允许打开**程序行**的目录（拿一个图片 id 进来是调用方给错了）。
+            if !file.media_type.is_program() {
+                return Err(hp_core::HpError::InvalidArgument(format!(
+                    "该条目不是程序: {file_id}"
+                )));
+            }
+            let source = db
+                .get_source(file.source_id.as_str())?
+                .ok_or_else(|| hp_core::HpError::NotFound("媒体源不存在".into()))?;
+            Ok((
+                PathBuf::from(&source.local_path).join(&file.relative_path),
+                file.relative_path,
+            ))
+        })?;
         // 解析后必须仍是**文件系统上的目录**（源可能已离线 / 路径已删）。
-        let dir = PathBuf::from(&source.local_path).join(&file.relative_path);
         if !dir.is_dir() {
             return Err(hp_core::HpError::NotFound(format!(
-                "程序目录不可访问（源离线或路径已删）: {}",
-                file.relative_path
+                "程序目录不可访问（源离线或路径已删）: {rel_path}"
             )));
         }
         // `explorer` 是**系统外壳**而不是 shell 拼串：参数经 `Command::arg` 传入，
         // 且走 `hidden_command`（GUI 父进程下不新建控制台窗口）。
         let mut cmd = hp_media::hidden_command("explorer");
         cmd.arg(&dir);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         cmd.spawn()
             .map_err(|e| hp_core::HpError::Io(format!("打开资源管理器失败: {e}")))?;
         Ok(())
-    });
-    api_from_hp(outcome)
+    })
+    .await
+    .map_err(|e| hp_core::HpError::Io(format!("打开资源管理器线程异常: {e}")))
+    .and_then(|res| res);
+    api_async(api_from_hp(outcome))
 }
 
 /// 当前仓库库文件路径（后台线程要据此另开连接）。

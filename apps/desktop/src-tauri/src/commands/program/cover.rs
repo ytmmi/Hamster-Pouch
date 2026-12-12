@@ -23,11 +23,12 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::commands::shared::{HpError, HpResult, api_from_hp, with_repo, with_repo_mut};
+use crate::commands::shared::{
+    ApiAsync, ApiResponse, HpError, HpResult, api_async, api_from_hp, with_repo, with_repo_mut,
+};
 use serde::Serialize;
 use tauri::State;
 
-use super::super::shared::ApiResponse;
 use super::register::build_program_detail;
 use crate::AppState;
 
@@ -85,19 +86,25 @@ fn program_root_of(
 
 /// `program.cover`：读封面路径 + 列出目录内的封面候选。
 #[tauri::command]
-pub(crate) fn program_cover(
+pub(crate) async fn program_cover(
     repo_id: String,
     file_id: String,
-    state: State<AppState>,
-) -> ApiResponse<ProgramCoverOutcome> {
-    let outcome = with_repo(&state, &repo_id, |db| {
-        let (_row, root) = program_root_of(db, &file_id)?;
-        let ext = db.get_program(&file_id)?;
-        let path = ext
-            .as_ref()
-            .and_then(|p| p.cover_file_name.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
+    state: State<'_, AppState>,
+) -> ApiAsync<ProgramCoverOutcome> {
+    let st = state.inner().clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let (root, cover_name) = with_repo(&st, &repo_id, |db| {
+            let (_row, root) = program_root_of(db, &file_id)?;
+            let ext = db.get_program(&file_id)?;
+            let cover_name = ext
+                .as_ref()
+                .and_then(|p| p.cover_file_name.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            Ok((root, cover_name))
+        })?;
+        let path = cover_name
             .map(|name| root.join(name))
             // 封面文件必须**还在**：库里的裸文件名是事实，但用户可能已把图删了。
             // 不在就当作"没设封面"（回落图标），而不是给前端一个 404 的 URL。
@@ -107,8 +114,11 @@ pub(crate) fn program_cover(
             path,
             candidates: cover_candidates(&root),
         })
-    });
-    api_from_hp(outcome)
+    })
+    .await
+    .map_err(|e| HpError::Io(format!("封面读取线程异常: {e}")))
+    .and_then(|res| res);
+    api_async(api_from_hp(outcome))
 }
 
 /// `program.setCover`：把某个**裸文件名**定为封面（只改索引）。
@@ -159,25 +169,32 @@ pub(crate) fn program_set_cover(
 /// 与 `program.candidates` 的 `exeCandidates` 同一套判据，但作用对象是**已登记**的程序根
 /// ——那正是"补设主 exe"最需要它的时刻（旧版只有未登记的目录拿得到候选，D-1 的形态）。
 #[tauri::command]
-pub(crate) fn program_exe_candidates(
+pub(crate) async fn program_exe_candidates(
     repo_id: String,
     file_id: String,
-    state: State<AppState>,
-) -> ApiResponse<ProgramExeCandidatesOutcome> {
-    let outcome = with_repo(&state, &repo_id, |db| {
-        let (_row, root) = program_root_of(db, &file_id)?;
-        let ext = db.get_program(&file_id)?;
-        let current = ext
-            .as_ref()
-            .and_then(|p| p.exe_relative_path.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
+    state: State<'_, AppState>,
+) -> ApiAsync<ProgramExeCandidatesOutcome> {
+    let st = state.inner().clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let (root, current) = with_repo(&st, &repo_id, |db| {
+            let (_row, root) = program_root_of(db, &file_id)?;
+            let ext = db.get_program(&file_id)?;
+            let current = ext
+                .as_ref()
+                .and_then(|p| p.exe_relative_path.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            Ok((root, current))
+        })?;
         Ok(ProgramExeCandidatesOutcome {
             candidates: exe_candidates(&root, current.as_deref()),
         })
-    });
-    api_from_hp(outcome)
+    })
+    .await
+    .map_err(|e| HpError::Io(format!("启动项枚举线程异常: {e}")))
+    .and_then(|res| res);
+    api_async(api_from_hp(outcome))
 }
 
 // ============================== 纯函数（便于单测与门禁驱动） ==============================

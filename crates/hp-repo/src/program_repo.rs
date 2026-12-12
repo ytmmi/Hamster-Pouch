@@ -293,6 +293,7 @@ impl RepoDb {
             .execute(
                 "UPDATE programs SET
                      exe_relative_path = CASE WHEN ?2 = 0 THEN exe_relative_path ELSE ?3 END,
+                     icon_status       = CASE WHEN ?2 = 0 THEN icon_status ELSE 0 END,
                      alt_launches_json = CASE WHEN ?4 = 0 THEN alt_launches_json ELSE ?5 END,
                      version           = CASE WHEN ?6 = 0 THEN version ELSE ?7 END,
                      version_source    = CASE WHEN ?8 = 0 THEN version_source ELSE ?9 END,

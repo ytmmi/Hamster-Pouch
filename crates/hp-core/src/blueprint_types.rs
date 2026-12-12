@@ -159,7 +159,7 @@ impl fmt::Display for NodeType {
 /// `unlimited` 匹配一切（排首项）、`empty` 排除全部（排末项，用于"暂时停用这条类目链"）。
 ///
 /// 这是**并集**：具体面板能用哪些类型由 [`class_media_types_for_panel`] 按面板收窄。
-pub const CLASS_MEDIA_TYPES: [&str; 9] = [
+pub const CLASS_MEDIA_TYPES: [&str; 10] = [
     "unlimited",
     "image",
     "video",
@@ -168,6 +168,7 @@ pub const CLASS_MEDIA_TYPES: [&str; 9] = [
     "pdf",
     "album",
     "source",
+    "program",
     "empty",
 ];
 
@@ -235,14 +236,10 @@ const PANEL_CLASS_TYPES_ALBUMS: [&str; 3] = ["unlimited", "album", "empty"];
 /// 源面板的类目类型域：面板条目就是源目录（首尾是 D136 的两端档位）。
 const PANEL_CLASS_TYPES_SOURCES: [&str; 3] = ["unlimited", "source", "empty"];
 
-/// 程序预览的类目类型域（D262 裁决 7）：**只有两端档位**。
-///
-/// **不新增类目类型取值**——程序预览的条目全部是程序，一个专属类型值等于"恒真条件"
-/// （与 D136 不给 `unlimited` 派生标记的理由同源）。程序用 `unlimited`，
-/// 细分交给 `program ⊃ {game, tool}` 两个**标记**。
+/// 程序预览的类目类型域：支持「无限制 / 程序 / 空」。
 ///
 /// 与 TS `PANEL_CLASS_MEDIA_TYPE_DOMAINS.programpreview` **逐项一致（含顺序）**。
-const PANEL_CLASS_TYPES_PROGRAMPREVIEW: [&str; 2] = ["unlimited", "empty"];
+const PANEL_CLASS_TYPES_PROGRAMPREVIEW: [&str; 3] = ["unlimited", "program", "empty"];
 
 /// 该类目类型在当前面板里是否**属于该面板的分域**（D135 硬错误判据）。
 ///

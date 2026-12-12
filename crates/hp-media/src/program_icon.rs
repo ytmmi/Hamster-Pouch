@@ -43,6 +43,13 @@ pub fn open_dir_icon_image(path: &Path, max_dim: u32) -> Option<image::DynamicIm
 /// 目录图片则是已经解码好的 `DynamicImage`——两条路最后都汇到这里，
 /// 因此"怎么编码"只有一处。
 pub fn encode_program_icon(img: &image::DynamicImage, output: &Path) -> HpResult<()> {
+    // 确保分片目录存在（`path_for_program_icon` 落在 `<cache>/<2-char>/` 子目录下）。
+    if let Some(parent) = output.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| HpError::Io(format!("创建程序图标缓存目录失败: {e}")))?;
+    }
     // **不启用 ffmpeg 降级**：图标是纯本地生成的小图（≤128³），起一个 ffmpeg 进程
     // 只为编一张 64 KiB 的图不划算；libwebp 不可用时如实报错，由调用方回落下一档。
     encode_webp(img, output, None, std::time::Duration::from_secs(10))

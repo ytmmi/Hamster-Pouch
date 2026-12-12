@@ -148,10 +148,10 @@ check(
 
 // ==================== 三轴模型：类目 / 子类 / 标记（D102）====================
 check(
-  "类目取值域 9 项（D136 追加 unlimited 顶端 / empty 底端，含 text / pdf / album / source）；子类取值域按类目分域（text → epub / txt / md，其余无子类）",
+  "类目取值域 10 项（D136 追加 unlimited 顶端 / empty 底端，含 text / pdf / album / source / program）；子类取值域按类目分域（text → epub / txt / md，其余无子类）",
   eqList(
     [...config.BLUEPRINT_MEDIA_TYPES],
-    ["unlimited", "image", "video", "audio", "text", "pdf", "album", "source", "empty"],
+    ["unlimited", "image", "video", "audio", "text", "pdf", "album", "source", "program", "empty"],
   ) &&
     eqList([...config.subclassFormatsFor("text")], ["epub", "txt", "md"]) &&
     // 其余类目类型**没有**子类取值域（该类目下不能建子类）。
@@ -356,9 +356,10 @@ const EXPECTED_CLASS_DOMAIN = {
   bookpreview: ["unlimited", "text", "pdf", "empty"],
   albums: ["unlimited", "album", "empty"],
   sources: ["unlimited", "source", "empty"],
+  programpreview: ["unlimited", "program", "empty"],
 };
 check(
-  "classMediaTypesForPanel：四个已注册面板的分域逐项等于约定值（unlimited 首 / empty 尾），未注册 / 无参返回全量 9 项",
+  "classMediaTypesForPanel：已注册面板的分域逐项等于约定值（unlimited 首 / empty 尾），未注册 / 无参返回全量 10 项",
   (() => {
     const drift = [];
     for (const [panelId, expected] of Object.entries(EXPECTED_CLASS_DOMAIN)) {
@@ -371,8 +372,8 @@ check(
     const full = [...config.BLUEPRINT_MEDIA_TYPES];
     const unknown = [...config.classMediaTypesForPanel(undefined)];
     const unregistered = [...config.classMediaTypesForPanel("plugin.demo.unknown")];
-    if (!eqList(unknown, full)) drift.push(`未注册: [${unknown.join(",")}] ≠ 全量 9 项`);
-    if (!eqList(unregistered, full)) drift.push(`plugin.demo.unknown: [${unregistered.join(",")}] ≠ 全量 9 项`);
+    if (!eqList(unknown, full)) drift.push(`未注册: [${unknown.join(",")}] ≠ 全量 10 项`);
+    if (!eqList(unregistered, full)) drift.push(`plugin.demo.unknown: [${unregistered.join(",")}] ≠ 全量 10 项`);
     // 分域必须**是**全量表的子集：越域取值一定也被"取值域非法"那条硬错误拦住。
     for (const [panelId, list] of Object.entries(EXPECTED_CLASS_DOMAIN)) {
       for (const value of list) {

@@ -6027,11 +6027,11 @@ button.danger {
 .pf-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
   height: 100%;
   min-height: 0;
   overflow: auto;
-  padding: 12px;
+  padding: 14px 16px;
   background: var(--bg-panel);
   color: var(--fg);
   container-type: inline-size;
@@ -6039,11 +6039,15 @@ button.danger {
 
 .pf-empty {
   margin: auto;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--fg-dim);
   text-align: center;
-  max-width: 320px;
-  line-height: 1.6;
+  max-width: 340px;
+  line-height: 1.65;
+  padding: 24px 16px;
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+  background: color-mix(in srgb, var(--bg-2) 55%, transparent);
 }
 
 .pf-actions {
@@ -6057,7 +6061,7 @@ button.danger {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 6px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
   flex-wrap: wrap;
@@ -6067,6 +6071,7 @@ button.danger {
   font-size: 12px;
   color: var(--fg-dim);
   font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .pf-toolbar-actions {
@@ -6076,54 +6081,79 @@ button.danger {
   flex-wrap: wrap;
 }
 
-.pf-btn.danger {
-  color: var(--danger, #e05252);
-}
-
 .pf-hero-media-and-head {
   display: contents;
 }
 
 .pf-cover {
+  grid-column: 1;
+  grid-row: 1 / span 2;
   position: relative;
   aspect-ratio: 2 / 3;
-  border-radius: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--bg-2);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
 }
 
 .pf-cover-pick {
   position: absolute;
-  right: 6px;
-  bottom: 6px;
-  padding: 2px 6px;
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 8px;
   font-size: 11px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: rgba(0, 0, 0, 0.55);
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
   color: #fff;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity 0.15s ease, background 0.15s ease;
 }
 
 .pf-cover:hover .pf-cover-pick {
   opacity: 1;
 }
 
+.pf-cover-pick:hover {
+  background: rgba(0, 0, 0, 0.82);
+}
+
 .pf-head-fields {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
+}
+
+.pf-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 6px;
+  margin-left: -6px;
+}
+
+.pf-title-edit {
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .pf-editable {
   cursor: text;
-  border-radius: 4px;
+  border-radius: 5px;
   transition: background 0.12s ease;
 }
 
@@ -6141,54 +6171,55 @@ button.danger {
 .pf-path-badge {
   font-size: 11px;
   color: var(--fg-dim);
-  opacity: 0.75;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 7px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
 }
 
-.pf-launch.running {
-  background: var(--success, #3ba55d);
-}
-
 .pf-btn {
-  height: 24px;
-  padding: 0 8px;
+  height: 26px;
+  padding: 0 10px;
   font-size: 12px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 5px;
   background: var(--bg-2);
   color: var(--fg);
   cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
 }
 
 .pf-btn:hover:not(:disabled) {
   background: var(--bg-hover);
 }
 
+.pf-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .pf-error {
   font-size: 12px;
   color: var(--danger, #e05252);
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger, #e05252) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger, #e05252) 32%, transparent);
 }
 
 /* 海报式：封面（2:3）在左、信息在右。 */
 .pf-hero {
   display: grid;
   grid-template-columns: 180px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-rows: auto 1fr;
+  column-gap: 16px;
+  row-gap: 10px;
   align-items: start;
   flex: 0 0 auto;
-}
-
-.pf-cover {
-  aspect-ratio: 2 / 3;
-  border-radius: 8px;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-2);
 }
 
 .pf-cover-img {
@@ -6198,9 +6229,11 @@ button.danger {
 }
 
 .pf-info {
+  grid-column: 2;
+  grid-row: 2;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -6215,17 +6248,27 @@ button.danger {
 }
 
 .pf-version {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--fg-dim);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 7px;
   cursor: text;
+}
+
+.pf-version-edit {
+  width: 140px;
 }
 
 .pf-desc {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 12.5px;
+  line-height: 1.65;
   color: var(--fg-dim);
-  /* 简介是长文本：折 4 行后省略，双击进编辑态看全部（用户口径"多行，可折叠"）。 */
+  padding: 4px 6px;
+  margin-left: -6px;
+  /* 简介是长文本：折 4 行后省略，点击进编辑态看全部（用户口径"多行，可折叠"）。 */
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
@@ -6234,7 +6277,7 @@ button.danger {
 }
 
 .pf-desc-edit {
-  min-height: 72px;
+  min-height: 76px;
   width: 100%;
   font-family: inherit;
   resize: vertical;
@@ -6259,7 +6302,7 @@ button.danger {
   padding: 0;
   border: none;
   background: none;
-  color: var(--accent);
+  color: var(--focus-ring);
   font-size: 11px;
   cursor: pointer;
 }
@@ -6282,18 +6325,73 @@ button.danger {
 
 .pf-edit {
   font-size: 13px;
-  padding: 2px 6px;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--focus-ring);
+  border-radius: 5px;
   background: var(--bg-2);
   color: var(--fg);
   width: 100%;
+  outline: none;
+}
+
+.pf-launch-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+}
+
+.pf-launch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .pf-launch {
-  display: flex;
-  flex-direction: column;
+  height: 32px;
+  padding: 0 18px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--focus-ring);
+  border-radius: 6px;
+  background: var(--focus-ring);
+  color: #fff;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: filter 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.pf-launch:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.pf-launch:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.pf-launch.running {
+  background: var(--success, #3ba55d);
+  border-color: var(--success, #3ba55d);
+}
+
+.pf-exe-picker {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.pf-exe-label {
+  font-size: 12px;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .pf-launch-btn {
@@ -6301,10 +6399,10 @@ button.danger {
   padding: 0 18px;
   font-size: 13px;
   font-weight: 600;
-  border: 1px solid var(--accent);
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  color: var(--accent);
+  border: 1px solid var(--focus-ring);
+  border-radius: 6px;
+  background: var(--focus-ring);
+  color: #fff;
   cursor: pointer;
   align-self: flex-start;
 }
@@ -6342,13 +6440,15 @@ button.danger {
 }
 
 .pf-select {
-  height: 24px;
+  height: 26px;
+  flex: 1 1 auto;
+  min-width: 120px;
   max-width: 100%;
   padding: 0 8px;
   font-size: 12px;
   border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg-2);
+  border-radius: 5px;
+  background: var(--bg-panel);
   color: var(--fg);
   cursor: pointer;
 }
@@ -6403,14 +6503,18 @@ button.danger {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   border-top: 1px solid var(--border);
-  padding-top: 10px;
+  padding-top: 12px;
 }
 
 .pf-block {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
 }
 
 .pf-block-title {
@@ -6418,26 +6522,28 @@ button.danger {
   font-size: 11px;
   font-weight: 600;
   color: var(--fg-dim);
+  letter-spacing: 0.02em;
   text-transform: none;
 }
 
 .pf-block-actions {
   display: flex;
   gap: 6px;
+  margin-top: auto;
 }
 
 .pf-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
 }
 
 .pf-chip {
   font-size: 11px;
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: var(--bg-2);
+  background: var(--bg-panel);
 }
 
 /* 两类 chip 的**配色不同**：它们不是同一样东西（tag 自由命名 / 标记固定清单）。 */
@@ -6470,19 +6576,37 @@ button.danger {
 }
 
 .pf-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
   border-top: 1px solid var(--border);
-  padding-top: 10px;
+  padding-top: 12px;
   font-size: 12px;
   color: var(--fg-dim);
+}
+
+.pf-stat {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 窄面板：改**竖排**（封面在上、信息在下）。判据是容器宽度，不是窗口宽度。 */
 @container (max-width: 520px) {
   .pf-hero {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+  }
+
+  .pf-cover,
+  .pf-head-fields,
+  .pf-info {
+    grid-column: 1;
+    grid-row: auto;
   }
 
   .pf-cover {
@@ -6506,13 +6630,14 @@ button.danger {
  */
 .pf-panel[data-style="list"] .pf-hero {
   grid-template-columns: 96px minmax(0, 1fr);
-  gap: 10px;
-  align-items: center;
+  column-gap: 12px;
+  row-gap: 6px;
+  align-items: start;
 }
 
 .pf-panel[data-style="list"] .pf-cover {
   aspect-ratio: 1;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 .pf-panel[data-style="list"] .pf-cover-img {
@@ -6521,11 +6646,12 @@ button.danger {
 
 /* 列表式下名字与版本各占一行、间距收紧（海报式那 8px 的 gap 是为大名字留的）。 */
 .pf-panel[data-style="list"] .pf-info {
-  gap: 4px;
+  gap: 6px;
 }
 
-.pf-panel[data-style="list"] .pf-name {
-  font-size: 15px;
+.pf-panel[data-style="list"] .pf-name,
+.pf-panel[data-style="list"] .pf-title {
+  font-size: 16px;
 }
 
 /*

@@ -31,11 +31,10 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::commands::shared::{api_from_hp, with_repo_mut};
+use crate::commands::shared::{ApiAsync, api_async, api_from_hp, with_repo, with_repo_mut};
 use serde::Serialize;
 use tauri::State;
 
-use super::super::shared::ApiResponse;
 use crate::AppState;
 
 /// `program.icon` 的应答。
@@ -68,89 +67,110 @@ const DIR_ICON_NAMES: &[&str] = &[
 ];
 
 /// `program.icon`：取（或生成）程序图标，返回缓存文件绝对路径。
+///
+/// 异步命令 + `spawn_blocking`：避免 `SHGetFileInfoW` / 图像编解码 / 读目录阻塞 UI 主线程。
 #[tauri::command]
-pub(crate) fn program_icon(
+pub(crate) async fn program_icon(
     repo_id: String,
     file_id: String,
     refresh: Option<bool>,
-    state: State<AppState>,
-) -> ApiResponse<ProgramIconOutcome> {
+    state: State<'_, AppState>,
+) -> ApiAsync<ProgramIconOutcome> {
     let refresh = refresh.unwrap_or(false);
-    let outcome = with_repo_mut(&state, &repo_id, |db| {
+    let st = state.inner().clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        program_icon_blocking(&st, &repo_id, &file_id, refresh)
+    })
+    .await
+    .map_err(|e| hp_core::HpError::Io(format!("图标读取线程异常: {e}")))
+    .and_then(|res| res);
+    api_async(api_from_hp(outcome))
+}
+
+fn program_icon_blocking(
+    state: &AppState,
+    repo_id: &str,
+    file_id: &str,
+    refresh: bool,
+) -> hp_core::HpResult<ProgramIconOutcome> {
+    let cache = (*state.thumb_cache).clone();
+    let cached = cache.path_for_program_icon(file_id);
+
+    // 短暂持锁取库记录，随即释放仓库锁再做磁盘与 Shell IO。
+    let (icon_status, program_root, exe_rel) = with_repo(state, repo_id, |db| {
         let file = db
-            .get_file(&file_id)?
+            .get_file(file_id)?
             .ok_or_else(|| hp_core::HpError::NotFound(format!("文件不存在: {file_id}")))?;
         if !file.media_type.is_program() {
             return Err(hp_core::HpError::InvalidArgument(format!(
                 "该条目不是程序: {file_id}",
             )));
         }
-        let ext = db.get_program(&file_id)?;
-        let cache = (*state.thumb_cache).clone();
-        let cached = cache.path_for_program_icon(&file_id);
-
-        // **已生成且文件还在** → 直接命中（重扫不变，`file_id` 是 UUID）。
-        if !refresh && cached.is_file() {
-            return Ok(ProgramIconOutcome {
-                path: Some(cached.to_string_lossy().to_string()),
-                status: 1,
-                source: "cache".into(),
-            });
-        }
-        // `icon_status = -1` 且用户没要求刷新 → 不再重复尝试。
-        if !refresh && ext.as_ref().is_some_and(|e| e.icon_status == -1) {
-            return Ok(ProgramIconOutcome {
-                path: None,
-                status: -1,
-                source: "none".into(),
-            });
-        }
-
+        let ext = db.get_program(file_id)?;
         let source = db
             .get_source(file.source_id.as_str())?
             .ok_or_else(|| hp_core::HpError::NotFound("媒体源不存在".into()))?;
-        let program_root = PathBuf::from(&source.local_path).join(&file.relative_path);
-
-        // ── ① 主 exe 的嵌入图标 ──
+        let root = PathBuf::from(&source.local_path).join(&file.relative_path);
         let exe_rel = ext
             .as_ref()
             .and_then(|e| e.exe_relative_path.as_deref())
             .map(str::trim)
-            .filter(|s| !s.is_empty());
-        if let Some(exe_rel) = exe_rel
-            && let Some(rgba) = embedded_icon_rgba(&program_root.join(exe_rel))
-            && hp_media::program_icon_webp(&rgba.0, rgba.1, rgba.2, &cached).is_ok()
-        {
-            db.set_program_icon_status(&file_id, 1)?;
-            return Ok(ProgramIconOutcome {
-                path: Some(cached.to_string_lossy().to_string()),
-                status: 1,
-                source: "exe".into(),
-            });
-        }
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let status = ext.as_ref().map(|e| e.icon_status).unwrap_or(0);
+        Ok((status, root, exe_rel))
+    })?;
 
-        // ── ② 目录里的图片 ──
-        if let Some(found) = find_dir_icon(&program_root)
-            && let Some(img) = hp_media::open_dir_icon_image(&found, ICON_MAX_DIM)
-            && hp_media::encode_program_icon(&img, &cached).is_ok()
-        {
-            db.set_program_icon_status(&file_id, 1)?;
-            return Ok(ProgramIconOutcome {
-                path: Some(cached.to_string_lossy().to_string()),
-                status: 1,
-                source: "dir".into(),
-            });
-        }
-
-        // ── ③ 都没有：记 -1 并交给前端画文字封面 ──
-        db.set_program_icon_status(&file_id, -1)?;
-        Ok(ProgramIconOutcome {
+    // **已生成且文件还在** → 直接命中（重扫不变，`file_id` 是 UUID）。
+    if !refresh && cached.is_file() {
+        return Ok(ProgramIconOutcome {
+            path: Some(cached.to_string_lossy().to_string()),
+            status: 1,
+            source: "cache".into(),
+        });
+    }
+    // `icon_status = -1` 且用户没要求刷新 → 不再重复尝试。
+    if !refresh && icon_status == -1 {
+        return Ok(ProgramIconOutcome {
             path: None,
             status: -1,
             source: "none".into(),
-        })
-    });
-    api_from_hp(outcome)
+        });
+    }
+
+    // ── ① 主 exe 的嵌入图标 ──
+    if let Some(exe_rel) = exe_rel.as_deref()
+        && let Some(rgba) = embedded_icon_rgba(&program_root.join(exe_rel))
+        && hp_media::program_icon_webp(&rgba.0, rgba.1, rgba.2, &cached).is_ok()
+    {
+        with_repo_mut(state, repo_id, |db| db.set_program_icon_status(file_id, 1))?;
+        return Ok(ProgramIconOutcome {
+            path: Some(cached.to_string_lossy().to_string()),
+            status: 1,
+            source: "exe".into(),
+        });
+    }
+
+    // ── ② 目录里的图片 ──
+    if let Some(found) = find_dir_icon(&program_root)
+        && let Some(img) = hp_media::open_dir_icon_image(&found, ICON_MAX_DIM)
+        && hp_media::encode_program_icon(&img, &cached).is_ok()
+    {
+        with_repo_mut(state, repo_id, |db| db.set_program_icon_status(file_id, 1))?;
+        return Ok(ProgramIconOutcome {
+            path: Some(cached.to_string_lossy().to_string()),
+            status: 1,
+            source: "dir".into(),
+        });
+    }
+
+    // ── ③ 都没有：记 -1 并交给前端画文字封面 ──
+    with_repo_mut(state, repo_id, |db| db.set_program_icon_status(file_id, -1))?;
+    Ok(ProgramIconOutcome {
+        path: None,
+        status: -1,
+        source: "none".into(),
+    })
 }
 
 /// 找目录里的封面图（按 [`DIR_ICON_NAMES`] 的优先级）。
@@ -255,9 +275,8 @@ fn hicon_to_rgba(
     if lines == 0 {
         return None;
     }
-    // BGRA → RGBA。整张全透明（alpha 全 0）说明这个图标没带 alpha 通道
-    // （`SHGFI_LARGEICON` 的常见形态），此时当作"没有图标"——让第 ②③ 档接手，
-    // 比画一个全黑的方块好。
+    // BGRA → RGBA。若整张 alpha 全 0（常见于 24-bit 或带独立掩码的传统 exe 图标），
+    // 用 `ii.hbmMask`（1bpp AND 掩码：0 = 不透明，1 = 透明）恢复透明度，而不是直接丢弃。
     let mut has_alpha = false;
     for px in buf.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
@@ -265,7 +284,75 @@ fn hicon_to_rgba(
             has_alpha = true;
         }
     }
-    has_alpha.then_some((buf, w, h))
+    if !has_alpha {
+        apply_icon_mask(&mut buf, w, h, ii.hbmMask);
+    }
+    Some((buf, w, h))
+}
+
+#[cfg(windows)]
+fn apply_icon_mask(
+    rgba: &mut [u8],
+    w: u32,
+    h: u32,
+    hbm_mask: windows::Win32::Graphics::Gdi::HBITMAP,
+) {
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDIBits, HDC,
+    };
+
+    if hbm_mask.is_invalid() {
+        for px in rgba.as_chunks_mut::<4>().0 {
+            px[3] = 255;
+        }
+        return;
+    }
+
+    // 1bpp DIB 每行按 4 字节对齐
+    let stride = (w.div_ceil(32) * 4) as usize;
+    let mut mask_buf = vec![0u8; stride * (h as usize)];
+    #[repr(C)]
+    struct MaskBitmapInfo {
+        header: BITMAPINFOHEADER,
+        colors: [u32; 2],
+    }
+    let mut mask_info = MaskBitmapInfo {
+        header: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w as i32,
+            biHeight: -(h as i32),
+            biPlanes: 1,
+            biBitCount: 1,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        colors: [0x0000_0000, 0x00FF_FFFF],
+    };
+    let lines = unsafe {
+        GetDIBits(
+            HDC(std::ptr::null_mut()),
+            hbm_mask,
+            0,
+            h,
+            Some(mask_buf.as_mut_ptr() as *mut _),
+            &mut mask_info as *mut _ as *mut BITMAPINFO,
+            DIB_RGB_COLORS,
+        )
+    };
+    if lines == 0 {
+        for px in rgba.as_chunks_mut::<4>().0 {
+            px[3] = 255;
+        }
+        return;
+    }
+    for y in 0..(h as usize) {
+        let row = &mask_buf[y * stride..(y + 1) * stride];
+        for x in 0..(w as usize) {
+            let bit = (row[x >> 3] >> (7 - (x & 7))) & 1;
+            let idx = (y * (w as usize) + x) * 4 + 3;
+            rgba[idx] = if bit == 0 { 255 } else { 0 };
+        }
+    }
 }
 
 /// 从 exe 里取**嵌入图标**的像素：`(RGBA, 宽, 高)`；`None` = 拿不到 → 回落到第 ②③ 档。
@@ -276,12 +363,25 @@ fn hicon_to_rgba(
 fn embedded_icon_rgba(exe: &Path) -> Option<(Vec<u8>, u32, u32)> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
     use windows::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
     use windows::Win32::UI::WindowsAndMessaging::DestroyIcon;
 
+    struct ComGuard(bool);
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+    let com_hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let _com = ComGuard(com_hr.is_ok());
+
+    // Windows Shell API 不接受正斜杠 `/`（子目录 exe_relative_path 常含 `/`），统一转为反斜杠 `\`。
+    let normalized = exe.to_string_lossy().replace('/', "\\");
     // 路径 → 宽字符 + NUL 结尾（`SHGetFileInfoW` 要求以 NUL 结束）。
-    let wide: Vec<u16> = exe
-        .as_os_str()
+    let wide: Vec<u16> = std::ffi::OsStr::new(&normalized)
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();

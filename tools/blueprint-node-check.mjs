@@ -1731,21 +1731,19 @@ try {
   const rustMediaTypes = rustStrArrayOrdered(typesSrc, "CLASS_MEDIA_TYPES");
   const tsMediaTypes = [...config.BLUEPRINT_MEDIA_TYPES];
   check(
-    "D136：类目类型取值域 TS `BLUEPRINT_MEDIA_TYPES` ↔ Rust `CLASS_MEDIA_TYPES` 逐项相等（9 项，含顺序）",
+    "D136：类目类型取值域 TS `BLUEPRINT_MEDIA_TYPES` ↔ Rust `CLASS_MEDIA_TYPES` 逐项相等（10 项，含顺序）",
     rustMediaTypes !== null &&
-      rustMediaTypes.length === 9 &&
-      tsMediaTypes.length === 9 &&
+      rustMediaTypes.length === 10 &&
+      tsMediaTypes.length === 10 &&
       tsMediaTypes.every((v, i) => v === rustMediaTypes[i]),
     rustMediaTypes === null
       ? "Rust CLASS_MEDIA_TYPES 解析失败（常量名解析不出值）"
       : `TS=${tsMediaTypes.join(",")} Rust=${rustMediaTypes.join(",")}`,
   );
-  // 取值域本身：**9 项、顺序固定**。D135 追加 `album`/`source`；D136 追加 `unlimited`（**顶端**，
-  // 匹配一切、最粗一档）与 `empty`（**底端**，排除全部）。**位置不是装饰**：`unlimited` 放顶端
-  // 表示"最终兜底"，`empty` 放底端表示"最终排除"，把它们插在中间会让下拉里"越来越窄"的
-  // 直觉顺序被打断。同时断言**首尾**就是这两个值（不只断言长度，否则串位不红）。
+  // 取值域本身：**10 项、顺序固定**。D135 追加 `album`/`source`；D136 追加 `unlimited`（**顶端**，
+  // 匹配一切、最粗一档）与 `empty`（**底端**，排除全部）；程序预览追加 `program`。
   check(
-    "D136：类目类型取值域是 9 项且顺序固定（unlimited 在顶端、empty 在底端）",
+    "D136：类目类型取值域是 10 项且顺序固定（unlimited 在顶端、empty 在底端）",
     eqList(tsMediaTypes, [
       "unlimited",
       "image",
@@ -1755,6 +1753,7 @@ try {
       "pdf",
       "album",
       "source",
+      "program",
       "empty",
     ]) && tsMediaTypes[0] === "unlimited" && tsMediaTypes.at(-1) === "empty",
     `实际 ${tsMediaTypes.join(",")}`,
@@ -1835,6 +1834,7 @@ try {
     bookpreview: ["unlimited", "text", "pdf", "empty"],
     albums: ["unlimited", "album", "empty"],
     sources: ["unlimited", "source", "empty"],
+    programpreview: ["unlimited", "program", "empty"],
   };
   check(
     "D136：TS `classMediaTypesForPanel` ↔ Rust `class_media_types_for_panel` 逐面板逐项相等（含 unlimited/empty 首尾）",

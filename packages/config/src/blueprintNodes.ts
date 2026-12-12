@@ -682,15 +682,10 @@ export const PANEL_CLASS_MEDIA_TYPE_DOMAINS: Readonly<
   bookpreview: ["unlimited", "text", "pdf", "empty"],
   albums: ["unlimited", "album", "empty"],
   sources: ["unlimited", "source", "empty"],
-  // 程序预览（D262 裁决 7）：**类目类型不新增取值**（仍 9 项）。
-  // 程序条目的类目用 `unlimited`（它们全部是程序，一个专属类型值等于"恒真条件"——
-  // 与 D136 不给 `unlimited` 派生标记的理由同源）；细分交给
-  // `program ⊃ {game, tool}` 两个**标记**。
-  //
-  // 首尾仍是 D136 的两端档位——`empty` 在这里也有意义（"暂时停用这条类目链"）。
+  // 程序预览：类目可选「无限制 / 程序 / 空」（默认仍为 `unlimited`）。
   // 与 Rust `class_media_types_for_panel("programpreview")` 的
   // `PANEL_CLASS_TYPES_PROGRAMPREVIEW` **逐项一致（含顺序）**。
-  programpreview: ["unlimited", "empty"],
+  programpreview: ["unlimited", "program", "empty"],
 };
 
 /**

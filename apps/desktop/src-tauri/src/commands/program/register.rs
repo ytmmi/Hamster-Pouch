@@ -13,7 +13,9 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::commands::shared::{HpResult, api_from_hp, with_repo, with_repo_mut};
+use crate::commands::shared::{
+    ApiAsync, HpResult, api_async, api_from_hp, with_repo, with_repo_mut,
+};
 use hp_core::MediaType;
 use hp_dto::{
     ProgramDetail, ProgramIgnoreItem, ProgramIgnoreResult, ProgramIgnoredListResult, ProgramItem,
@@ -552,13 +554,19 @@ fn derive_version_from_name(relative_path: &str) -> Option<String> {
 
 /// `program.get`：程序档案（样式 1 的七块内容全在这里）。
 #[tauri::command]
-pub(crate) fn program_get(
+pub(crate) async fn program_get(
     repo_id: String,
     file_id: String,
-    state: State<AppState>,
-) -> ApiResponse<ProgramDetail> {
-    let outcome = with_repo(&state, &repo_id, |db| build_program_detail(db, &file_id));
-    api_from_hp(outcome)
+    state: State<'_, AppState>,
+) -> ApiAsync<ProgramDetail> {
+    let st = state.inner().clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        with_repo(&st, &repo_id, |db| build_program_detail(db, &file_id))
+    })
+    .await
+    .map_err(|e| hp_core::HpError::Io(format!("读取档案线程异常: {e}")))
+    .and_then(|res| res);
+    api_async(api_from_hp(outcome))
 }
 
 /// 组装 [`ProgramDetail`]（`program.get` / `program.update` / `program.setCover` 共用同一份形状）。
