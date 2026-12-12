@@ -79,3 +79,6 @@ export type { ProgramScopedScanResult } from "./ProgramScopedScanResult";
 export type { ProgramScanProgressPayload } from "./ProgramScanProgressPayload";
 export type { ProgramScanCompletedPayload } from "./ProgramScanCompletedPayload";
 export type { ProgramScanErrorPayload } from "./ProgramScanErrorPayload";
+export type { ProgramIgnoreItem } from "./ProgramIgnoreItem";
+export type { ProgramIgnoredListResult } from "./ProgramIgnoredListResult";
+export type { ProgramIgnoreResult } from "./ProgramIgnoreResult";

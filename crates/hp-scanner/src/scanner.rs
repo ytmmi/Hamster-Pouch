@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use hp_core::{
     FileId, FileIndexRow, FileMark, HpError, HpResult, MediaType, ScanStrategy, Source,
@@ -26,7 +26,11 @@ use crate::derivatives::purge_excluded_derivatives;
 use crate::media_type::{default_file_marks, detect_media_type};
 use crate::scan_compute;
 use crate::scan_pool;
-use crate::scan_strategy::{StrategyResolver, probe_listing};
+pub use crate::scan_strategy::file_stat;
+use crate::scan_strategy::{
+    DiscoveredProgram, StrategyResolver, apply_discovered_programs, make_discovered_program,
+    probe_listing,
+};
 use crate::scan_task::{Computed, DERIVATION_VERSION, Prepared, compute, pixel_cost};
 use crate::source_path::{SourceRootState, classify_source_root};
 use crate::walk_data::{PrepareMeta, ScopeStack, WalkedFile, entry_stat};
@@ -266,8 +270,11 @@ impl Scanner {
         // 而用户给某个程序选定了内容范围（`media` / `document` / `all`）时，
         // 它的内部**要**按那个范围索引。
         // 档位解析在 `scan_strategy::StrategyResolver`（判据与遍历分开，便于单独测）。
-        let program_prefixes = db.program_root_prefixes(source.id.as_str())?;
-        let mut strategy = StrategyResolver::new(db.program_scan_scopes(source.id.as_str())?);
+        let mut program_prefixes = db.program_root_prefixes(source.id.as_str())?;
+        let ignored_dirs = db.ignored_program_dirs_for_source(source.id.as_str())?;
+        let mut strategy = StrategyResolver::new(db.program_scan_scopes(source.id.as_str())?)
+            .with_ignored(ignored_dirs);
+        let mut discovered_programs: Vec<DiscoveredProgram> = Vec::new();
         // `WalkDir` 不报总数，因此只能从空 `Vec` 起步（倍增策略下 5 万文件约 16 次扩容，
         // 每次搬整个数组；实测遍历本身 2 万文件只花 0.01 s，扩容不是瓶颈，不做猜测性预分配）。
         let mut entries: Vec<WalkedFile> = Vec::new();
@@ -362,6 +369,11 @@ impl Scanner {
                             strategy.resolve(&dir_rel, listing.as_ref()),
                             ScanStrategy::ProgramCandidate
                         ) {
+                            discovered_programs.push(make_discovered_program(
+                                dir_rel,
+                                listing.as_ref(),
+                                &e,
+                            ));
                             walker.skip_current_dir();
                             continue;
                         }
@@ -736,6 +748,17 @@ impl Scanner {
             phase: ScanPhase::Indexing,
             current: None,
         });
+
+        if !discovered_programs.is_empty() {
+            let (added, next_strategy) = apply_discovered_programs(
+                db,
+                source_id,
+                &discovered_programs,
+                &mut program_prefixes,
+            )?;
+            outcome.indexed += added;
+            strategy = next_strategy;
+        }
 
         // 4. 缺失检测：索引里有、这次**没遍历到**、且磁盘上确实没有 → 标记 missing（RFC 0001）。
         //
@@ -1169,31 +1192,6 @@ fn default_marks_for(prep: &Prepared) -> Vec<FileMark> {
 }
 
 /// 调色板是否被**手动锁定**（`color_json.locked == true`）。
-///
-/// 锁定是用户的判定权，重扫不得覆盖（D82）；锁定时干脆不算它，省下一次全尺寸重采样。
-/// 判定只依赖 `color_refs.color_json`，因此源扫描可以把这一列**随既有行一起**取回来
-/// （[`hp_repo::ScanPrepareRow::color_json`]），不必再逐图查一次；单文件重分析拿不到
-/// 批量快照，就自己查一行（`rescan_file`）。两种路径共用这里，口径不会分叉。
-/// 缺行或 JSON 解析失败一律按"未锁定"处理（`hp_media::palette_is_locked` 的口径）。
 pub(crate) fn palette_locked(color_json: Option<&str>) -> bool {
     color_json.is_some_and(palette_is_locked)
-}
-
-/// 读取文件 size 与 mtime（mtime 存 epoch 纳秒十进制字符串，便于精确比较）。
-///
-/// **对外可见**（`hp_scanner::file_stat`）：实时监听（`watcher::decide`）要用**同一套**
-/// 口径比较"磁盘现状 vs 索引里记的值"，两处各算一份必然漂移。
-pub fn file_stat(path: &Path) -> Option<(i64, String)> {
-    let meta = std::fs::metadata(path).ok()?;
-    Some((meta.len() as i64, mtime_nanos(&meta)?))
-}
-
-/// 把 `SystemTime` 的 mtime 折成 epoch 纳秒十进制字符串（口径只有这一处）。
-fn mtime_nanos(meta: &std::fs::Metadata) -> Option<String> {
-    let mtime = meta.modified().ok()?;
-    let nanos = mtime
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0);
-    Some(nanos.to_string())
 }

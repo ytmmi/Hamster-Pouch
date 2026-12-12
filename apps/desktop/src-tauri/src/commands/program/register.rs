@@ -16,8 +16,9 @@ use std::path::Path;
 use crate::commands::shared::{HpResult, api_from_hp, with_repo, with_repo_mut};
 use hp_core::MediaType;
 use hp_dto::{
-    ProgramDetail, ProgramItem, ProgramLaunchItem, ProgramListResult, ProgramRegisterResult,
-    ProgramRunItem, ProgramRunStats, ProgramUnregisterResult,
+    ProgramDetail, ProgramIgnoreItem, ProgramIgnoreResult, ProgramIgnoredListResult, ProgramItem,
+    ProgramLaunchItem, ProgramListResult, ProgramRegisterResult, ProgramRunItem, ProgramRunStats,
+    ProgramUnregisterResult,
 };
 use hp_repo::{FileQueryCursor, FileQueryFilter, NewProgram, ProgramPatch, ProgramRow};
 use serde::Deserialize;
@@ -135,6 +136,8 @@ pub(crate) fn program_register(
         // 程序默认带 `program` 标记（与扫描器 `default_file_marks` 同口径，
         // 但程序行不走扫描，因此这一条必须在这里补）。
         db.add_file_mark(&file_id, hp_core::PROGRAM_MARK)?;
+        // 手动登记会解除该目录之前的忽略记录。
+        db.unignore_program_dir(&args.source_id, &rel)?;
         Ok(ProgramRegisterResult { file_id, created })
     });
     api_from_hp(outcome)
@@ -250,6 +253,7 @@ use std::path::PathBuf;
 pub(crate) fn program_unregister(
     repo_id: String,
     file_id: String,
+    ignore: Option<bool>,
     state: State<AppState>,
 ) -> ApiResponse<ProgramUnregisterResult> {
     let outcome = with_repo_mut(&state, &repo_id, |db| {
@@ -262,8 +266,145 @@ pub(crate) fn program_unregister(
                 "该条目不是程序: {file_id}"
             )));
         }
+        let source_id = file.source_id.as_str().to_string();
+        let rel = file.relative_path.clone();
         let removed = db.delete_files(&[file_id])? > 0;
+        if removed && ignore == Some(true) {
+            db.ignore_program_dir(&source_id, &rel)?;
+        }
         Ok(ProgramUnregisterResult { removed })
+    });
+    api_from_hp(outcome)
+}
+
+/// `program.ignore`：将某目录加入忽略清单（同时若已登记为程序则取消登记）。
+#[tauri::command]
+pub(crate) fn program_ignore(
+    repo_id: String,
+    source_id: String,
+    dir_relative_path: String,
+    state: State<AppState>,
+) -> ApiResponse<ProgramIgnoreResult> {
+    let outcome = with_repo_mut(&state, &repo_id, |db| {
+        let rel = normalize_rel(&dir_relative_path)?;
+        if let Some(existing) = db.get_file_by_path(&source_id, &rel)?
+            && existing.media_type.is_program()
+        {
+            db.delete_files(&[existing.id.as_str().to_string()])?;
+        }
+        db.ignore_program_dir(&source_id, &rel)?;
+        Ok(ProgramIgnoreResult { ignored: true })
+    });
+    api_from_hp(outcome)
+}
+
+/// `program.unignore`：将某目录从程序忽略清单移除（下次扫描可重新识别）。
+#[tauri::command]
+pub(crate) fn program_unignore(
+    repo_id: String,
+    source_id: String,
+    dir_relative_path: String,
+    state: State<AppState>,
+) -> ApiResponse<ProgramIgnoreResult> {
+    let outcome = with_repo_mut(&state, &repo_id, |db| {
+        let rel = normalize_rel(&dir_relative_path)?;
+        db.unignore_program_dir(&source_id, &rel)?;
+        Ok(ProgramIgnoreResult { ignored: false })
+    });
+    api_from_hp(outcome)
+}
+
+/// `program.ignoredList`：列出已忽略的程序目录清单。
+#[tauri::command]
+pub(crate) fn program_ignored_list(
+    repo_id: String,
+    source_id: Option<String>,
+    state: State<AppState>,
+) -> ApiResponse<ProgramIgnoredListResult> {
+    let outcome = with_repo(&state, &repo_id, |db| {
+        let rows = db.list_ignored_program_dirs(source_id.as_deref())?;
+        Ok(ProgramIgnoredListResult {
+            items: rows
+                .into_iter()
+                .map(|r| ProgramIgnoreItem {
+                    source_id: r.source_id,
+                    dir_relative_path: r.dir_relative_path,
+                    created_at: r.created_at,
+                })
+                .collect(),
+        })
+    });
+    api_from_hp(outcome)
+}
+
+/// `program.promoteParent`：把嵌套程序根上移一层（如 `多娜多娜/多娜多娜ver1.1` → `多娜多娜`）。
+#[tauri::command]
+pub(crate) fn program_promote_parent(
+    repo_id: String,
+    file_id: String,
+    state: State<AppState>,
+) -> ApiResponse<ProgramRegisterResult> {
+    let outcome = with_repo_mut(&state, &repo_id, |db| {
+        let file = db
+            .get_file(&file_id)?
+            .ok_or_else(|| hp_core::HpError::NotFound(format!("文件不存在: {file_id}")))?;
+        if !file.media_type.is_program() {
+            return Err(hp_core::HpError::InvalidArgument(format!(
+                "该条目不是程序: {file_id}"
+            )));
+        }
+        let rel = file.relative_path.clone();
+        let (parent_rel, child_name) = match rel.rsplit_once('/') {
+            Some((p, c)) if !p.is_empty() => (p.to_string(), c.to_string()),
+            _ => {
+                return Err(hp_core::HpError::InvalidArgument(
+                    "已在源根目录第一层，无法继续上移".to_string(),
+                ));
+            }
+        };
+        let source_id = file.source_id.as_str().to_string();
+        let source = db
+            .get_source(&source_id)?
+            .ok_or_else(|| hp_core::HpError::NotFound(format!("媒体源不存在: {source_id}")))?;
+        let parent_abs = PathBuf::from(&source.local_path).join(&parent_rel);
+        if !parent_abs.is_dir() {
+            return Err(hp_core::HpError::InvalidArgument(format!(
+                "上级目录不存在: {parent_rel}"
+            )));
+        }
+        if let Some(existing_parent) = db.get_file_by_path(&source_id, &parent_rel)? {
+            if !existing_parent.media_type.is_program() {
+                return Err(hp_core::HpError::AlreadyExists(format!(
+                    "上级目录已被索引为 {}，无法提升为程序: {parent_rel}",
+                    existing_parent.media_type.as_str()
+                )));
+            }
+            return Ok(ProgramRegisterResult {
+                file_id: existing_parent.id.as_str().to_string(),
+                created: false,
+            });
+        }
+        let old_ext = db.get_program(&file_id)?;
+        let new_exe = old_ext
+            .as_ref()
+            .and_then(|e| e.exe_relative_path.as_deref())
+            .map(|p| format!("{child_name}/{p}"));
+        let new_file_id = write_program_file_row(db, &source_id, &parent_rel, &parent_abs)?;
+        db.register_program(&NewProgram {
+            file_id: new_file_id.clone(),
+            display_name: old_ext.as_ref().and_then(|e| e.display_name.clone()),
+            exe_relative_path: new_exe,
+            alt_launches_json: None,
+            version: old_ext.as_ref().and_then(|e| e.version.clone()),
+            version_source: old_ext.as_ref().and_then(|e| e.version_source.clone()),
+        })?;
+        db.add_file_mark(&new_file_id, hp_core::PROGRAM_MARK)?;
+        db.unignore_program_dir(&source_id, &parent_rel)?;
+        db.delete_files(&[file_id])?;
+        Ok(ProgramRegisterResult {
+            file_id: new_file_id,
+            created: true,
+        })
     });
     api_from_hp(outcome)
 }

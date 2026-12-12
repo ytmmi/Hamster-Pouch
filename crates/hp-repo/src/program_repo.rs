@@ -14,7 +14,10 @@
 //! `Option`/默认值组合，而不假定扩展行一定在：
 //! [`RepoDb::get_program`] 返回 `None` 时调用方必须按"未配置"降级显示。
 
-use hp_core::{HpResult, ProgramScanScope};
+use hp_core::{
+    FileId, FileIndexRow, HpResult, MediaType, PROGRAM_MARK, ProgramScanScope, SourceId,
+    ThumbStatus, VerifyStatus,
+};
 use hp_db::{now_iso, require_nonempty, store_err};
 use rusqlite::{OptionalExtension, params};
 
@@ -716,6 +719,190 @@ impl RepoDb {
             longest_settled_seconds: Some(longest),
         })
     }
+
+    // ============================== 忽略清单（迁移 0019） ==============================
+
+    /// 将某目录加入程序忽略清单（幂等）。全自动扫描不再将其自动登记为程序。
+    pub fn ignore_program_dir(&mut self, source_id: &str, dir_relative_path: &str) -> HpResult<()> {
+        require_nonempty(source_id, "媒体源 ID")?;
+        require_nonempty(dir_relative_path, "程序目录相对路径")?;
+        let now = now_iso();
+        self.conn()
+            .execute(
+                "INSERT OR IGNORE INTO program_ignores (source_id, dir_relative_path, created_at) \
+                 VALUES (?1, ?2, ?3)",
+                params![source_id, dir_relative_path, now],
+            )
+            .map_err(|e| store_err("加入程序忽略清单", e))?;
+        Ok(())
+    }
+
+    /// 将某目录从程序忽略清单移除（返回是否确实移除了一条记录）。
+    pub fn unignore_program_dir(
+        &mut self,
+        source_id: &str,
+        dir_relative_path: &str,
+    ) -> HpResult<bool> {
+        require_nonempty(source_id, "媒体源 ID")?;
+        require_nonempty(dir_relative_path, "程序目录相对路径")?;
+        let n = self
+            .conn()
+            .execute(
+                "DELETE FROM program_ignores WHERE source_id = ?1 AND dir_relative_path = ?2",
+                params![source_id, dir_relative_path],
+            )
+            .map_err(|e| store_err("移除程序忽略清单", e))?;
+        Ok(n > 0)
+    }
+
+    /// 列出某源（或全仓库）已忽略的程序目录清单。
+    pub fn list_ignored_program_dirs(
+        &self,
+        source_id: Option<&str>,
+    ) -> HpResult<Vec<ProgramIgnoreRow>> {
+        let mut out = Vec::new();
+        match source_id.filter(|s| !s.trim().is_empty()) {
+            Some(sid) => {
+                let mut stmt = self
+                    .conn()
+                    .prepare(
+                        "SELECT source_id, dir_relative_path, created_at \
+                         FROM program_ignores WHERE source_id = ?1 \
+                         ORDER BY dir_relative_path ASC",
+                    )
+                    .map_err(|e| store_err("查询程序忽略清单", e))?;
+                let rows = stmt
+                    .query_map(params![sid], |row| {
+                        Ok(ProgramIgnoreRow {
+                            source_id: row.get(0)?,
+                            dir_relative_path: row.get(1)?,
+                            created_at: row.get(2)?,
+                        })
+                    })
+                    .map_err(|e| store_err("读取程序忽略清单", e))?;
+                for r in rows {
+                    out.push(r.map_err(|e| store_err("解析程序忽略清单", e))?);
+                }
+            }
+            None => {
+                let mut stmt = self
+                    .conn()
+                    .prepare(
+                        "SELECT source_id, dir_relative_path, created_at \
+                         FROM program_ignores \
+                         ORDER BY source_id ASC, dir_relative_path ASC",
+                    )
+                    .map_err(|e| store_err("查询程序忽略清单", e))?;
+                let rows = stmt
+                    .query_map([], |row| {
+                        Ok(ProgramIgnoreRow {
+                            source_id: row.get(0)?,
+                            dir_relative_path: row.get(1)?,
+                            created_at: row.get(2)?,
+                        })
+                    })
+                    .map_err(|e| store_err("读取程序忽略清单", e))?;
+                for r in rows {
+                    out.push(r.map_err(|e| store_err("解析程序忽略清单", e))?);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// 仅取某源下已忽略的程序相对路径（供扫描器 [`StrategyResolver`] 过滤用）。
+    pub fn ignored_program_dirs_for_source(&self, source_id: &str) -> HpResult<Vec<String>> {
+        require_nonempty(source_id, "媒体源 ID")?;
+        let mut stmt = self
+            .conn()
+            .prepare(
+                "SELECT dir_relative_path FROM program_ignores WHERE source_id = ?1 \
+                 ORDER BY dir_relative_path ASC",
+            )
+            .map_err(|e| store_err("查询源程序忽略路径", e))?;
+        let rows = stmt
+            .query_map(params![source_id], |row| row.get::<_, String>(0))
+            .map_err(|e| store_err("读取源程序忽略路径", e))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| store_err("解析源程序忽略路径", e))?);
+        }
+        Ok(out)
+    }
+
+    /// 扫描器全自动识别程序目录后调用的幂等落库入口。
+    ///
+    /// - 若该路径已被索引为非程序行，返回 `Ok(None)` 不覆盖；
+    /// - 若尚未登记，则建 `files` 代表行（`media_type = 'program'`、`content_hash = NULL`）、
+    ///   `programs` 扩展行及默认 `program` 标记；
+    /// - 若已登记，只按 `register_program` 的"只补空缺"口径补全。
+    pub fn auto_register_program_root(
+        &mut self,
+        source_id: &str,
+        dir_relative_path: &str,
+        mtime: &str,
+        exe_relative_path: Option<&str>,
+    ) -> HpResult<Option<String>> {
+        require_nonempty(source_id, "媒体源 ID")?;
+        require_nonempty(dir_relative_path, "程序目录相对路径")?;
+        let existing = self.get_file_by_path(source_id, dir_relative_path)?;
+        let file_id = match existing {
+            Some(row) => {
+                if !row.media_type.is_program() {
+                    return Ok(None);
+                }
+                row.id.as_str().to_string()
+            }
+            None => {
+                let now = now_iso();
+                let id = FileId::generate();
+                self.upsert_file(&FileIndexRow {
+                    id: id.clone(),
+                    source_id: SourceId::from_raw(source_id.to_string()),
+                    relative_path: dir_relative_path.to_string(),
+                    media_type: MediaType::Program,
+                    marks: Vec::new(),
+                    content_hash: None,
+                    content_hash_algo: None,
+                    content_hash_algo_version: None,
+                    perceptual_hash: None,
+                    perceptual_hash_algo: None,
+                    perceptual_hash_algo_version: None,
+                    size: 0,
+                    mtime: mtime.to_string(),
+                    width: None,
+                    height: None,
+                    scan_time: now,
+                    verify_status: VerifyStatus::Ok,
+                    thumb_status: ThumbStatus::NotGenerated,
+                    missing_status: 0,
+                    media_info_json: None,
+                })?;
+                id.as_str().to_string()
+            }
+        };
+        self.register_program(&NewProgram {
+            file_id: file_id.clone(),
+            display_name: None,
+            exe_relative_path: exe_relative_path
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+            alt_launches_json: None,
+            version: None,
+            version_source: None,
+        })?;
+        self.add_file_mark(&file_id, PROGRAM_MARK)?;
+        Ok(Some(file_id))
+    }
+}
+
+/// 一条程序忽略记录（`program_ignores` 表）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramIgnoreRow {
+    pub source_id: String,
+    pub dir_relative_path: String,
+    pub created_at: String,
 }
 
 #[cfg(test)]

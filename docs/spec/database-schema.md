@@ -343,6 +343,20 @@ ALTER TABLE programs ADD COLUMN scan_scope TEXT NOT NULL DEFAULT 'none';
   **不需要重扫**）。
 - **未知取值回落成 `none`**：这一列是**用户偏好**，不是数据完整性约束——
   旧版本读新库、或用户手改过库时，多索引的代价远大于少索引。
+
+### 4.2.6 程序忽略清单 `program_ignores`（迁移 repo/0019）
+
+```sql
+CREATE TABLE IF NOT EXISTS program_ignores (
+  source_id         TEXT NOT NULL,
+  dir_relative_path TEXT NOT NULL,
+  created_at        TEXT NOT NULL,
+  PRIMARY KEY (source_id, dir_relative_path),
+  FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE
+);
+```
+
+全自动扫描遇到命中程序特征但在此表中的目录时，不再自动登记为程序，按普通目录处理。手动登记（`program.register`）或上移（`program.promoteParent`）会自动从该表移除对应记录。
 - **为什么落在 `programs` 而不是 `files`**：`files` 表**不能加列**
   （`file_repo::FILE_COLUMNS` 的 20 列被相册分页的追加列下标依赖，规划 §10.1 的
   JOIN 偏移契约），而"程序要索引哪些内容"是**程序自己的属性**；
@@ -869,7 +883,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_blueprints_default
 ## 5. 迁移策略
 
 - 三库**共用同一个版本追踪机制**：`PRAGMA user_version`。执行器在 `crates/hp-db/src/migrate.rs`（读版本 → 每版一事务执行 → 同事务写回 `user_version`），对外只经 `hp_db::Db::apply_migrations` 调用：`crates/hp-repo/src/repo_db.rs`、`crates/hp-global/src/global_db.rs`、`crates/hp-dict/src/dict_db.rs`、`crates/hp-dict/src/tag_lib_db.rs` 各调一次（D185 起开库流程下沉到 `hp-db`，迁移清单仍留在各句柄里）。
-  - **当前仓库库版本 = 18**（`0018` 为 `programs.scan_scope` 程序目录的内容范围（D263，2026-12-10）；`0017` 为 `programs` / `program_runs` 程序实体扩展表与运行明细（D262，2026-12-08）；`0016` 为 `files.index_only` 被排除子树的「仅索引」标记（D164）；`0015` 为 `files.width` / `files.height` 图片显示宽高（可空、可回填，缺陷 0043）；`0014` 为 `source_exclusion` 媒体源子目录排除表（软排除，与卸载同形但可还原，D149）；`0013` 为 `albums.sort_order` 同级排序位 + `idx_albums_repo_order`（拖拽排序，D132）；`0012` 为相册同步镜像身份列 + `album_sync_exclusion`（同步相册镜像树、只增不删、位置与源一致，D129）；`0011` 为 `reader_annotations` 阅读批注表（书签 / 笔记 / 高亮，D113）；`0010` 为 `file_marks` 一对多标记表 + 存量搬迁；`0009` 为 `file_covers` 表；`0008` 为 `files.subtype` 列（**已废弃**）；`0007` 为 `album_member(file_id)` 索引；读 `repo_db.rs`）。
+  - **当前仓库库版本 = 19**（`0019` 为 `program_ignores` 程序忽略清单；`0018` 为 `programs.scan_scope` 程序目录的内容范围（D263，2026-12-10）；`0017` 为 `programs` / `program_runs` 程序实体扩展表与运行明细（D262，2026-12-08）；`0016` 为 `files.index_only` 被排除子树的「仅索引」标记（D164）；`0015` 为 `files.width` / `files.height` 图片显示宽高（可空、可回填，缺陷 0043）；`0014` 为 `source_exclusion` 媒体源子目录排除表（软排除，与卸载同形但可还原，D149）；`0013` 为 `albums.sort_order` 同级排序位 + `idx_albums_repo_order`（拖拽排序，D132）；`0012` 为相册同步镜像身份列 + `album_sync_exclusion`（同步相册镜像树、只增不删、位置与源一致，D129）；`0011` 为 `reader_annotations` 阅读批注表（书签 / 笔记 / 高亮，D113）；`0010` 为 `file_marks` 一对多标记表 + 存量搬迁；`0009` 为 `file_covers` 表；`0008` 为 `files.subtype` 列（**已废弃**）；`0007` 为 `album_member(file_id)` 索引；读 `repo_db.rs`）。
   - **当前全局配置库版本 = 5**（`global/0001_init` … `global/0005_layout_presets`，见 `crates/hp-global/src/global_db.rs:16`-`21` 的五个 `include_str!`；0005 建 `layout_presets` / `layout_bindings` 并折算 `panel_layouts`）；全局库内**没有**镜像表（没有 `global_meta`）。
   - **当前词库版本 = 1**（`dict_db.rs:19`）；`dict_meta`（`dict/0001:6-9`）是数据元信息 K/V，**不是** schema 版本。
 - **`repo_meta.schema_version` 是**镜像键**，每次打开仓库库都按权威值回写**（2026-09 修复缺陷 0006）：`repo_db.rs` 的 `sync_schema_version_meta` 在 `open_inner` 的汇总点（`apply_migrations` 与蓝图文档迁移之后）执行，**新建与打开两条路径共用这一处**，因此升级过的库不再与 `user_version` 分叉。回写**不能**下沉到迁移执行器（`crates/hp-db/src/migrate.rs`）：那个执行器由四个库共用，且只有仓库库**有** `repo_meta`。**版本判断一律以 `PRAGMA user_version` 为准**，不要读镜像键（该键仍无读取方）。

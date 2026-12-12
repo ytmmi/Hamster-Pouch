@@ -132,7 +132,7 @@ pub use plugin_contribution::{
 pub use program_probe::{
     DirIndex, DirListing, EXE_BLACKLIST, ExeCandidate, FileEntry, ProgramRoot, ProgramRootKind,
     is_blacklisted_exe, is_relevant_file, is_within_scope, join_relative,
-    listing_is_program_candidate, looks_like_launcher, parent_of, path_tail,
+    listing_is_program_candidate, listing_suggested_exe, looks_like_launcher, parent_of, path_tail,
 };
 pub use rating::{RATING_MAX, RATING_MIN, Rating, validate_rating};
 pub use repo::RepoId;

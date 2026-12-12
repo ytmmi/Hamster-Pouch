@@ -40,9 +40,10 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use hp_core::{
-    DirListing, ProgramScanScope, ScanStrategy, listing_is_program_candidate,
-    program_probe::path_hits_vendored_dir,
+    DirListing, HpResult, ProgramScanScope, ScanStrategy, listing_is_program_candidate,
+    listing_suggested_exe, program_probe::path_hits_vendored_dir,
 };
+use hp_repo::RepoDb;
 
 /// 一个源下的**策略解析器**：把"目录相对路径 → 策略"这件事集中到一处。
 ///
@@ -65,6 +66,8 @@ pub struct StrategyResolver {
     /// **只记"被判为候选"的那些**，不记"判过但不是候选"的——后者是绝大多数目录，
     /// 记下来只会让内存随目录数线性增长（而它们的答案是"full"，可以由缺省推出）。
     candidates: std::collections::HashSet<String>,
+    /// 用户显式「取消登记并忽略」的目录集合（相对路径）：命中即不自动识别为程序。
+    ignored: std::collections::HashSet<String>,
     /// 候选判定的**深度预算**（相对源根往下多少层）。
     ///
     /// 为什么要有预算：候选的**目的**是"让用户能登记它"，
@@ -99,8 +102,15 @@ impl StrategyResolver {
             registered,
             registered_roots,
             candidates: std::collections::HashSet::new(),
+            ignored: std::collections::HashSet::new(),
             candidate_depth_budget: CANDIDATE_MAX_DEPTH,
         }
+    }
+
+    /// 注入「已忽略的程序目录」清单（来自 `program_ignores` 表）。
+    pub fn with_ignored(mut self, ignored: Vec<String>) -> Self {
+        self.ignored = ignored.into_iter().collect();
+        self
     }
 
     /// 该解析器覆盖的**已登记程序根**（相对路径）。
@@ -167,6 +177,9 @@ impl StrategyResolver {
         if path_hits_vendored_dir(dir_rel) {
             return false;
         }
+        if self.ignored.contains(dir_rel) {
+            return false;
+        }
         listing_is_program_candidate(listing)
     }
 
@@ -214,6 +227,67 @@ impl StrategyResolver {
     pub fn candidates(&self) -> impl Iterator<Item = &str> {
         self.candidates.iter().map(String::as_str)
     }
+}
+
+/// 扫描遍历期发现的未忽略程序目录：`(相对路径, 建议主 exe, 目录 mtime)`。
+pub type DiscoveredProgram = (String, Option<String>, String);
+
+/// 从目录项与 `DirListing` 构造一条 [`DiscoveredProgram`] 记录。
+pub fn make_discovered_program(
+    dir_rel: String,
+    listing: Option<&DirListing>,
+    entry: &walkdir::DirEntry,
+) -> DiscoveredProgram {
+    let exe = listing.and_then(listing_suggested_exe);
+    let mtime = entry
+        .metadata()
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos().to_string())
+        .unwrap_or_else(|| "0".to_string());
+    (dir_rel, exe, mtime)
+}
+
+/// 将本轮全自动识别的程序目录批量落库，并刷新 `program_prefixes` 与 `StrategyResolver`。
+pub fn apply_discovered_programs(
+    db: &mut RepoDb,
+    source_id: &str,
+    discovered: &[DiscoveredProgram],
+    program_prefixes: &mut Vec<String>,
+) -> HpResult<(u64, StrategyResolver)> {
+    let mut added = 0u64;
+    for (dir_rel, exe, mtime) in discovered {
+        if let Ok(Some(_)) =
+            db.auto_register_program_root(source_id, dir_rel, mtime, exe.as_deref())
+        {
+            if !program_prefixes.contains(dir_rel) {
+                program_prefixes.push(dir_rel.clone());
+            }
+            added += 1;
+        }
+    }
+    let strategy = StrategyResolver::new(db.program_scan_scopes(source_id)?);
+    Ok((added, strategy))
+}
+
+/// 读取文件 size 与 mtime（mtime 存 epoch 纳秒十进制字符串，便于精确比较）。
+///
+/// **对外可见**（`hp_scanner::file_stat`）：实时监听（`watcher::decide`）要用**同一套**
+/// 口径比较"磁盘现状 vs 索引里记的值"，两处各算一份必然漂移。
+pub fn file_stat(path: &Path) -> Option<(i64, String)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len() as i64, mtime_nanos(&meta)?))
+}
+
+/// 把 `SystemTime` 的 mtime 折成 epoch 纳秒十进制字符串（口径只有这一处）。
+fn mtime_nanos(meta: &std::fs::Metadata) -> Option<String> {
+    let mtime = meta.modified().ok()?;
+    let nanos = mtime
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    Some(nanos.to_string())
 }
 
 /// 采一个目录的**一次枚举**结果（只读目录项，**不读文件内容**）。

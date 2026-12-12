@@ -221,6 +221,16 @@ pub fn listing_is_program_candidate(listing: &DirListing) -> bool {
     index.is_program_candidate("")
 }
 
+/// 从单个目录的枚举结果中推荐一个主 exe 相对路径（无候选则返回 `None`）。
+///
+/// 全自动识别入库时与 [`listing_is_program_candidate`] 共用同一份 `DirListing`，
+/// 避免对同一个目录再做第二次 `read_dir`。
+pub fn listing_suggested_exe(listing: &DirListing) -> Option<String> {
+    let mut index = DirIndex::new();
+    index.insert("", listing.clone());
+    index.exe_candidates("").into_iter().next().map(|c| c.name)
+}
+
 /// 目录里的一个文件条目（**只记必要的事实**：名字 + 字节数）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileEntry {

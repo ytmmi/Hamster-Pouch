@@ -311,15 +311,18 @@ fn unregistered_program_like_directory_is_not_indexed_internally() {
             "{banned} 不得进索引（未登记的程序候选整支跳过），实际索引：{paths:?}"
         );
     }
-    // ② 候选目录**自己也没有行**（身份归 `program.register`，扫描器不替用户登记）。
-    assert!(
-        !paths.contains(&"多娜多娜"),
-        "候选目录不得有代表行（那是 program.register 的活），实际索引：{paths:?}"
-    );
-    assert!(
-        !paths.contains(&"多娜多娜/多娜多娜ver1.1"),
-        "候选的子目录同样不得有行，实际索引：{paths:?}"
-    );
+    // ② 命中的程序目录被**全自动登记**为 `MediaType::Program` 代表行（含推荐主 exe），
+    //    而其上层普通容器目录与内部文件不额外建程序行。
+    let prog_row = rows
+        .iter()
+        .find(|r| r.relative_path == "多娜多娜/多娜多娜ver1.1")
+        .expect("全自动识别应为命中的程序目录建代表行");
+    assert_eq!(prog_row.media_type, MediaType::Program);
+    let ext = db
+        .get_program(prog_row.id.as_str())
+        .expect("查程序扩展行失败")
+        .expect("应自动创建 programs 扩展行");
+    assert_eq!(ext.exe_relative_path.as_deref(), Some("Game.exe"));
 
     // ③ **普通目录照常索引**（第三档不得误伤）：同级存档包与根上的图片。
     assert!(
@@ -327,6 +330,30 @@ fn unregistered_program_like_directory_is_not_indexed_internally() {
         "普通目录必须照常索引，实际索引：{paths:?}"
     );
     assert!(paths.contains(&"top.png"), "根上的普通文件必须照常索引");
+}
+
+/// 加入 `program_ignores` 的目录在全自动扫描时不再被登记为程序，内部资源照常索引。
+#[test]
+fn ignored_program_directory_is_not_auto_registered_and_scans_normally() {
+    let tmp = tempfile::tempdir().expect("创建临时目录失败");
+    let (mut db, source) = setup(&tmp);
+    let root = Path::new(&source.local_path).to_path_buf();
+    build_game_tree(&root);
+    db.ignore_program_dir(source.id.as_str(), "多娜多娜/多娜多娜ver1.1")
+        .expect("加入忽略清单失败");
+
+    let cache = ThumbnailCache::new(tmp.path().join("thumbs"));
+    scan(&mut db, &source, &cache);
+    let rows = db.list_files_by_source(source.id.as_str()).unwrap();
+    assert!(
+        !rows.iter().any(|r| r.media_type == MediaType::Program),
+        "被忽略的目录不得再自动登记为程序"
+    );
+    assert!(
+        rows.iter()
+            .any(|r| r.relative_path == "多娜多娜/多娜多娜ver1.1/Game_Data/asset0.png"),
+        "被忽略的目录应按普通目录照常索引内部媒体"
+    );
 }
 
 /// **第三档不得误伤普通目录**：一堆 jpg 的目录必须**完整**索引。

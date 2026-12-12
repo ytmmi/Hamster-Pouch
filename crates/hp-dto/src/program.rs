@@ -385,3 +385,26 @@ pub struct ProgramScanErrorPayload {
     pub dir_relative_path: String,
     pub error: String,
 }
+
+/// 一条被忽略的程序目录（`program.ignoredList` 返回元素）。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramIgnoreItem {
+    pub source_id: String,
+    pub dir_relative_path: String,
+    pub created_at: String,
+}
+
+/// `program.ignoredList` 返回。
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramIgnoredListResult {
+    pub items: Vec<ProgramIgnoreItem>,
+}
+
+/// `program.ignore` / `program.unignore` 返回。
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramIgnoreResult {
+    pub ignored: bool,
+}

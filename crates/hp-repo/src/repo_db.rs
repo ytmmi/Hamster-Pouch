@@ -35,6 +35,8 @@ const REPO_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/repo/0017_programs.sql"),
     // 程序目录的内容范围（`programs.scan_scope`）：D263，2026-12-10。
     include_str!("../migrations/repo/0018_program_scan_scope.sql"),
+    // 程序忽略清单（`program_ignores`）：全自动扫描的防复发忽略表。
+    include_str!("../migrations/repo/0019_program_ignores.sql"),
 ];
 
 /// `repo_meta` 里「某源派生参数版本」的键名前缀。
