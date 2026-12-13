@@ -194,6 +194,7 @@ export function ProgramHero({
         )}
 
         <div className="pf-sub-row">
+          <span className="pf-field-label">{t("program.profile.version")}</span>
           {editingField === "version" ? (
             <input
               className="pf-edit pf-version-edit"
@@ -216,7 +217,7 @@ export function ProgramHero({
                 setDraft(version ?? "");
               }}
             >
-              {orPlaceholder(version)}
+              {orPlaceholder(version, t("program.profile.versionUnknown"))}
             </span>
           )}
           <span className="pf-path-badge" title={dirRelativePath}>

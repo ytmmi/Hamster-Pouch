@@ -176,9 +176,12 @@ export const PROGRAM_PLACEHOLDER = "—";
  * 用户口径（R7 + 元数据面板同款）：七块内容各有一条缺值路径，缺值渲染 `—` 而不是
  * 把整块藏起来——藏起来会让"没填"与"面板坏了"外观一致。
  */
-export function orPlaceholder(value: string | null | undefined): string {
+export function orPlaceholder(
+  value: string | null | undefined,
+  fallback: string = PROGRAM_PLACEHOLDER,
+): string {
   const trimmed = (value ?? "").trim();
-  return trimmed.length > 0 ? trimmed : PROGRAM_PLACEHOLDER;
+  return trimmed.length > 0 ? trimmed : fallback;
 }
 
 /**

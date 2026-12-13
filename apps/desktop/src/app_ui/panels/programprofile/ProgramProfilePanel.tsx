@@ -80,12 +80,8 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
   const menuRef = useRef<HTMLDivElement>(null);
 
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [menuKind, setMenuKind] = useState<"tags" | "marks" | "cover" | "alts">("marks");
+  const [menuKind, setMenuKind] = useState<"marks" | "cover" | "alts">("marks");
 
-  const openTagMenu = useCallback((x: number, y: number) => {
-    setMenuKind("tags");
-    setMenu({ x, y });
-  }, []);
   const openMarkMenu = useCallback((x: number, y: number) => {
     setMenuKind("marks");
     setMenu({ x, y });
@@ -100,7 +96,7 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
   }, []);
   const closeMenu = useCallback(() => setMenu(null), []);
   useDismissableLayer({
-    active: menu !== null && menuKind !== "tags",
+    active: menu !== null,
     ownRef: menuRef,
     onDismiss: closeMenu,
   });
@@ -138,7 +134,7 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
 
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, app.refreshKey]);
 
   // 进程退出时刷新当前程序统计快照
   useEffect(() => {
@@ -534,10 +530,8 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
           fileId={fileId}
           tags={detail.tags}
           onChanged={reload}
+          onSynced={app.refresh}
           onError={setError}
-          menu={menuKind === "tags" ? menu : null}
-          onOpenMenu={openTagMenu}
-          onCloseMenu={closeMenu}
         />
 
         <section className="pf-block" data-block="marks">

@@ -16,6 +16,8 @@ export const zhTWProgram: Record<keyof DictZhCNProgram, string> = {
   "program.menu.renamed": "已重新命名：{name}",
   "program.profile.tagInputPlaceholder": "輸入新 tag，Enter 新增",
   "program.profile.addTagConfirm": "新增",
+  "program.profile.versionUnknown": "未知",
+  "program.profile.descriptionEmpty": "無",
   "program.profile.pickCoverFile": "選擇圖片檔案…",
   "program.profile.coverImageFilter": "圖片檔案",
   "program.profile.dropCoverHint": "放開設定封面",

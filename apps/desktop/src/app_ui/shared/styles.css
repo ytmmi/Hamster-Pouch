@@ -6532,29 +6532,123 @@ button.danger {
   padding: 16px;
 }
 
-.pf-tag-input-row {
-  display: flex;
+.pf-tag-add-btn {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex: 1 1 180px;
-  min-width: 0;
-}
-
-.pf-tag-input {
-  flex: 1 1 auto;
-  min-width: 90px;
-  height: 26px;
-  padding: 0 8px;
-  font-size: 12px;
-  color: var(--fg);
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--border));
   background: var(--bg-2);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  outline: none;
+  color: var(--fg-dim);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
 }
 
-.pf-tag-input:focus {
+.pf-tag-add-btn:hover:not(:disabled) {
   border-color: var(--accent);
+  color: var(--fg);
+  background: var(--bg-3);
+}
+
+.pf-tag-add-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pf-tag-draft-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.pf-tag-draft {
+  display: inline-grid;
+  align-items: center;
+  min-width: 52px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--accent);
+  background: var(--bg-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.pf-tag-draft-mirror,
+.pf-tag-draft-input {
+  grid-area: 1 / 1;
+  font: inherit;
+  line-height: inherit;
+  margin: 0;
+  padding: 0;
+  white-space: pre;
+}
+
+.pf-tag-draft-mirror {
+  pointer-events: none;
+  user-select: none;
+}
+
+.pf-tag-draft-typed {
+  color: transparent;
+}
+
+.pf-tag-draft-ghost {
+  color: var(--fg-dim);
+  opacity: 0.6;
+}
+
+.pf-tag-draft-input {
+  width: 100%;
+  min-width: 40px;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--fg);
+}
+
+.pf-tag-suggest {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  min-width: 150px;
+  max-width: 260px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pf-tag-suggest-item {
+  width: 100%;
+  text-align: left;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pf-tag-suggest-item:hover,
+.pf-tag-suggest-item.active {
+  background: color-mix(in srgb, var(--focus-ring) 25%, var(--bg-3));
+  outline: 1px solid var(--focus-ring);
+  color: var(--fg);
 }
 
 .pf-info {
@@ -6597,6 +6691,9 @@ button.danger {
   color: var(--fg-dim);
   padding: 4px 6px;
   margin-left: -6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   /* 简介是长文本：折 4 行后省略，点击进编辑态看全部（用户口径"多行，可折叠"）。 */
   display: -webkit-box;
   -webkit-line-clamp: 4;
@@ -6619,6 +6716,33 @@ button.danger {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+}
+
+.pf-field-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pf-desc-inline {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pf-desc-inline .pf-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 0;
+}
+
+.pf-desc-edit-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .pf-desc-actions {
@@ -6864,6 +6988,7 @@ button.danger {
 .pf-chips {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 5px;
 }
 
@@ -6877,9 +7002,13 @@ button.danger {
 
 /* 两类 chip 的**配色不同**：它们不是同一样东西（tag 自由命名 / 标记固定清单）。 */
 
-/* tag chip 里的 ✕（摘掉这一个 tag）：与 chip 同一行、同一字号，不撑高 chip。
+/* tag chip（圆角矩形，与标签/评分面板同款）+ ✕（摘掉这一个 tag）。
    配色刻意用 accent（tag 自己的色系），与标记 chip 的 warning 色**不混**。 */
 .pf-chip-tag {
+  border-radius: 4px;
+  padding: 2px 6px;
+  background: var(--bg-3);
+  font-size: 12px;
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   display: inline-flex;
   align-items: center;

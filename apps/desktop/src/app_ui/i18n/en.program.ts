@@ -16,6 +16,8 @@ export const enProgram: Record<keyof DictZhCNProgram, string> = {
   "program.menu.renamed": "Renamed: {name}",
   "program.profile.tagInputPlaceholder": "Type a tag and press Enter",
   "program.profile.addTagConfirm": "Add",
+  "program.profile.versionUnknown": "Unknown",
+  "program.profile.descriptionEmpty": "None",
   "program.profile.pickCoverFile": "Choose image file…",
   "program.profile.coverImageFilter": "Image files",
   "program.profile.dropCoverHint": "Drop to set cover",

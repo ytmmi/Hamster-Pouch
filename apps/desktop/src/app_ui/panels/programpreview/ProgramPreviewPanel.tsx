@@ -32,7 +32,12 @@ import { useContainerRef, useVariableRowVirtualizer } from "../mediaPreviewVirtu
 import { ProgramCell } from "./ProgramCell";
 import { ProgramToolbar } from "./programToolbar";
 import { ProgramIgnoredDrawer } from "./programIgnoredModal";
-import { buildProgramDragPayload, PROGRAM_DRAG_MIME } from "./programDrag";
+import {
+  buildProgramDragIds,
+  buildProgramDragPayload,
+  PROGRAM_DRAG_MIME,
+} from "./programDrag";
+import { setActiveDraggedFiles } from "../../shared/dragFiles";
 import { isExternalFileDrag, resolveDroppedFilePaths } from "./programExternalDrop";
 import {
   programColumnCount,
@@ -237,7 +242,9 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
       if (!app.selectedIds.has(fileId)) {
         app.setSelectedIds(new Set([fileId]));
       }
+      const ids = buildProgramDragIds(fileId, app.selectedIds);
       const payload = buildProgramDragPayload(fileId, app.selectedIds);
+      setActiveDraggedFiles(ids);
       e.dataTransfer.setData(PROGRAM_DRAG_MIME, payload);
       e.dataTransfer.effectAllowed = "copy";
     },
@@ -525,6 +532,7 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
       onDragEnter={handleExternalDragEnter}
       onDragOver={handleExternalDragOver}
       onDragLeave={handleExternalDragLeave}
+      onDragEnd={() => setActiveDraggedFiles(null)}
       onDrop={(e) => void handleExternalDrop(e)}
     >
       <ProgramToolbar

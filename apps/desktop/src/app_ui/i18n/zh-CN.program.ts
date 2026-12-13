@@ -14,6 +14,8 @@ export const zhCNProgram = {
   "program.menu.renamed": "已重命名：{name}",
   "program.profile.tagInputPlaceholder": "输入新 tag，回车添加",
   "program.profile.addTagConfirm": "添加",
+  "program.profile.versionUnknown": "未知",
+  "program.profile.descriptionEmpty": "无",
   "program.profile.pickCoverFile": "选择图片文件…",
   "program.profile.coverImageFilter": "图片文件",
   "program.profile.dropCoverHint": "松开设置封面",

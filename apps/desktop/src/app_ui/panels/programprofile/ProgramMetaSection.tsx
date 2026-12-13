@@ -31,6 +31,7 @@ export function ProgramMetaSection({
   if (editing) {
     return (
       <div className="pf-desc-edit-wrap">
+        <span className="pf-field-label">{t("program.profile.description")}</span>
         <textarea
           className="pf-edit pf-desc-edit"
           autoFocus
@@ -49,16 +50,19 @@ export function ProgramMetaSection({
 
   return (
     <div className="pf-desc-row">
-      <p
-        className={`pf-desc pf-editable${expanded ? " expanded" : ""}`}
-        title={t("program.profile.editDescription")}
-        onClick={() => {
-          setEditing(true);
-          setDraft(description ?? "");
-        }}
-      >
-        {orPlaceholder(description)}
-      </p>
+      <div className="pf-desc-inline">
+        <span className="pf-field-label">{t("program.profile.description")}</span>
+        <p
+          className={`pf-desc pf-editable${expanded ? " expanded" : ""}`}
+          title={t("program.profile.editDescription")}
+          onClick={() => {
+            setEditing(true);
+            setDraft(description ?? "");
+          }}
+        >
+          {orPlaceholder(description, t("program.profile.descriptionEmpty"))}
+        </p>
+      </div>
       {(description ?? "").trim().length > 60 && (
         <div className="pf-desc-actions">
           <button
