@@ -219,6 +219,19 @@ export function programSetCover(
   return invokeApi<ProgramDetail>("program_set_cover", { repoId, fileId, fileName });
 }
 
+/** 从本机图片文件设置自定义封面（拷贝到用户封面目录，被替换的旧自定义封面标记为可清理缓存）。 */
+export function programSetCustomCover(
+  repoId: string,
+  fileId: string,
+  sourcePath: string,
+): Promise<ProgramDetail> {
+  return invokeApi<ProgramDetail>("program_set_custom_cover", {
+    repoId,
+    fileId,
+    sourcePath,
+  });
+}
+
 /**
  * 主 exe 的候选（**读文件系统、不落库**；D268 修 D-1）。
  *

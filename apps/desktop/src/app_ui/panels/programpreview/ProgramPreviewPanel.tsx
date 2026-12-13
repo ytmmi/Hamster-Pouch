@@ -24,6 +24,7 @@ import {
   programPromoteParent,
   programReveal,
   programUnregister,
+  programUpdate,
 } from "../../shared/api";
 import { ContextMenu } from "../../menu/ContextMenu";
 import { useDismissableLayer } from "../../menu/useDismissableLayer";
@@ -94,6 +95,8 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   const [externalDragOver, setExternalDragOver] = useState(false);
   const dragDepthRef = useRef(0);
   const [menu, setMenu] = useState<{ fileId: string; x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
   const container = useContainerRef();
   const containerRef = container.elementRef;
   const [containerWidth, setContainerWidth] = useState(0);
@@ -225,6 +228,7 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   );
 
   const onContextMenu = useCallback((fileId: string, x: number, y: number) => {
+    setRenaming(false);
     setMenu({ fileId, x, y });
   }, []);
 
@@ -388,13 +392,36 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
     [repoId, busy, t, app],
   );
 
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    setRenaming(false);
+  }, []);
+
   const menuRef = useRef<HTMLDivElement>(null);
   useDismissableLayer({
     active: menu !== null,
     ownRef: menuRef,
-    onDismiss: () => setMenu(null),
+    onDismiss: closeMenu,
   });
   const menuRow = menu ? store.items.find((r) => r.file_id === menu.fileId) ?? null : null;
+
+  const submitRename = useCallback(async () => {
+    if (!repoId || !menuRow || busy) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const next = await programUpdate(repoId, menuRow.file_id, {
+        displayName: renameValue.trim(),
+      });
+      patchProgramItem(menuRow.file_id, { name: next.item.name });
+      closeMenu();
+      app.status(t("program.menu.renamed", { name: next.item.name }), "ok");
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }, [repoId, menuRow, busy, renameValue, closeMenu, app, t]);
 
   // ── 外部资源管理器拖入 .exe 导入 ─────────────────────────────────────────────
   const handleExternalDragEnter = useCallback((e: DragEvent<HTMLDivElement>) => {
@@ -613,54 +640,95 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
       {menu && menuRow && (
         <div ref={menuRef}>
           <ContextMenu x={menu.x} y={menu.y}>
-          <button type="button" className="menu-item" onClick={() => void launchProgramItem(menuRow.file_id)}>
-            {t("program.menu.launch")}
-          </button>
-          <button
-            type="button"
-            className="menu-item"
-            onClick={() => {
-              setMenu(null);
-              onOpen(menuRow.file_id);
-            }}
-          >
-            {t("program.menu.openDetail")}
-          </button>
-          <div className="menu-sep" />
-          <button type="button" className="menu-item" onClick={() => void toggleMark(menuRow, "game")}>
-            {menuRow.marks.includes("game") ? "✓ " : ""}{t("program.filter.game")}
-          </button>
-          <button type="button" className="menu-item" onClick={() => void toggleMark(menuRow, "tool")}>
-            {menuRow.marks.includes("tool") ? "✓ " : ""}{t("program.filter.tool")}
-          </button>
-          <div className="menu-sep" />
-          <button type="button" className="menu-item" onClick={() => refreshOneIcon(menuRow.file_id)}>
-            {t("program.menu.refreshIcon")}
-          </button>
-          <button type="button" className="menu-item" onClick={() => void revealProgram(menuRow.file_id)}>
-            {t("program.menu.revealInExplorer")}
-          </button>
-          {menuRow.dir_relative_path.includes("/") && (
-            <button type="button" className="menu-item" onClick={() => void promoteParent(menuRow.file_id)}>
-              {t("program.menu.promoteParent")}
-            </button>
-          )}
-          <div className="menu-sep" />
-          <button
-            type="button"
-            className="menu-item danger"
-            onClick={() => void unregister(menuRow.file_id, false)}
-          >
-            {t("program.menu.unregister")}
-          </button>
-          <button
-            type="button"
-            className="menu-item danger"
-            onClick={() => void unregister(menuRow.file_id, true)}
-          >
-            {t("program.menu.unregisterIgnore")}
-          </button>
-        </ContextMenu>
+            {renaming ? (
+              <div className="menu-item-row">
+                <input
+                  className="menu-input"
+                  value={renameValue}
+                  autoFocus
+                  disabled={busy}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void submitRename();
+                    } else if (e.key === "Escape") {
+                      closeMenu();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="menu-item small"
+                  disabled={busy}
+                  onClick={() => void submitRename()}
+                >
+                  ✓
+                </button>
+              </div>
+            ) : (
+              <>
+                <button type="button" className="menu-item" onClick={() => void launchProgramItem(menuRow.file_id)}>
+                  {t("program.menu.launch")}
+                </button>
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    closeMenu();
+                    onOpen(menuRow.file_id);
+                  }}
+                >
+                  {t("program.menu.openDetail")}
+                </button>
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    setRenaming(true);
+                    setRenameValue(menuRow.name);
+                  }}
+                >
+                  {t("common.rename")}
+                </button>
+                <div className="menu-sep" />
+                <button type="button" className="menu-item" onClick={() => void toggleMark(menuRow, "game")}>
+                  {menuRow.marks.includes("game") ? "✓ " : ""}{t("program.filter.game")}
+                </button>
+                <button type="button" className="menu-item" onClick={() => void toggleMark(menuRow, "tool")}>
+                  {menuRow.marks.includes("tool") ? "✓ " : ""}{t("program.filter.tool")}
+                </button>
+                <div className="menu-sep" />
+                <button type="button" className="menu-item" onClick={() => refreshOneIcon(menuRow.file_id)}>
+                  {t("program.menu.refreshIcon")}
+                </button>
+                <button type="button" className="menu-item" onClick={() => void revealProgram(menuRow.file_id)}>
+                  {t("program.menu.revealInExplorer")}
+                </button>
+                {menuRow.dir_relative_path.includes("/") && (
+                  <button type="button" className="menu-item" onClick={() => void promoteParent(menuRow.file_id)}>
+                    {t("program.menu.promoteParent")}
+                  </button>
+                )}
+                <div className="menu-sep" />
+                <button
+                  type="button"
+                  className="menu-item danger"
+                  onClick={() => void unregister(menuRow.file_id, false)}
+                >
+                  {t("program.menu.unregister")}
+                </button>
+                <button
+                  type="button"
+                  className="menu-item danger"
+                  onClick={() => void unregister(menuRow.file_id, true)}
+                >
+                  {t("program.menu.unregisterIgnore")}
+                </button>
+              </>
+            )}
+          </ContextMenu>
         </div>
       )}
     </div>

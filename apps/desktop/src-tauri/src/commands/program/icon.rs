@@ -58,12 +58,20 @@ const ICON_MAX_DIM: u32 = 128;
 const DIR_ICON_NAMES: &[&str] = &[
     "icon.ico",
     "icon.png",
+    "icon.webp",
     "icon.jpg",
     "cover.png",
+    "cover.webp",
     "cover.jpg",
+    "cover.jpeg",
     "folder.png",
     "folder.jpg",
     "banner.png",
+    "banner.jpg",
+    "banner.webp",
+    "header.jpg",
+    "header.png",
+    "title.png",
 ];
 
 /// `program.icon`：取（或生成）程序图标，返回缓存文件绝对路径。
@@ -193,6 +201,19 @@ fn find_dir_icon(dir: &Path) -> Option<PathBuf> {
     for want in DIR_ICON_NAMES {
         if let Some(hit) = names.iter().find(|n| n.eq_ignore_ascii_case(want)) {
             return Some(dir.join(hit));
+        }
+    }
+    // Ren'Py 独立游戏常见图标：`renpy/` 存在时回退查找 `game/gui/window_icon.png` 等。
+    if dir.join("renpy").is_dir() {
+        for rel in [
+            "game/gui/window_icon.png",
+            "game/icon.png",
+            "game/cover.png",
+        ] {
+            let candidate = dir.join(rel);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
         }
     }
     None
@@ -529,6 +550,17 @@ mod tests {
         // 空目录 → 没有任何目录图；前端据此画文字封面（第 ③ 档）。
         let dir = tempfile::tempdir().expect("临时目录");
         assert!(find_dir_icon(dir.path()).is_none());
+    }
+
+    #[test]
+    fn renpy_dir_icon_falls_back_to_window_icon() {
+        let dir = tempfile::tempdir().expect("临时目录");
+        std::fs::create_dir_all(dir.path().join("renpy")).unwrap();
+        std::fs::create_dir_all(dir.path().join("game").join("gui")).unwrap();
+        let icon = dir.path().join("game").join("gui").join("window_icon.png");
+        std::fs::write(&icon, b"x").unwrap();
+        let got = find_dir_icon(dir.path()).expect("Ren'Py 应命中 window_icon.png");
+        assert_eq!(got, icon);
     }
 
     #[cfg(windows)]

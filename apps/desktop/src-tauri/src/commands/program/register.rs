@@ -270,9 +270,17 @@ pub(crate) fn program_unregister(
         }
         let source_id = file.source_id.as_str().to_string();
         let rel = file.relative_path.clone();
-        let removed = db.delete_files(&[file_id])? > 0;
-        if removed && ignore == Some(true) {
-            db.ignore_program_dir(&source_id, &rel)?;
+        let prev_cover = db.get_program(&file_id)?.and_then(|p| p.cover_file_name);
+        let removed = db.delete_files(std::slice::from_ref(&file_id))? > 0;
+        if removed {
+            super::cover::mark_replaced_custom_cover(
+                &state.thumb_cache,
+                &file_id,
+                prev_cover.as_deref(),
+            );
+            if ignore == Some(true) {
+                db.ignore_program_dir(&source_id, &rel)?;
+            }
         }
         Ok(ProgramUnregisterResult { removed })
     });
@@ -292,7 +300,14 @@ pub(crate) fn program_ignore(
         if let Some(existing) = db.get_file_by_path(&source_id, &rel)?
             && existing.media_type.is_program()
         {
-            db.delete_files(&[existing.id.as_str().to_string()])?;
+            let eid = existing.id.as_str().to_string();
+            let prev_cover = db.get_program(&eid)?.and_then(|p| p.cover_file_name);
+            db.delete_files(std::slice::from_ref(&eid))?;
+            super::cover::mark_replaced_custom_cover(
+                &state.thumb_cache,
+                &eid,
+                prev_cover.as_deref(),
+            );
         }
         db.ignore_program_dir(&source_id, &rel)?;
         Ok(ProgramIgnoreResult { ignored: true })
@@ -400,6 +415,19 @@ pub(crate) fn program_promote_parent(
             version: old_ext.as_ref().and_then(|e| e.version.clone()),
             version_source: old_ext.as_ref().and_then(|e| e.version_source.clone()),
         })?;
+        if let Some(cover) = old_ext
+            .as_ref()
+            .and_then(|e| e.cover_file_name.clone())
+            .filter(|c| super::cover::parse_user_cover_name(c).is_some())
+        {
+            db.update_program(
+                &new_file_id,
+                &ProgramPatch {
+                    cover_file_name: Some(Some(cover)),
+                    ..Default::default()
+                },
+            )?;
+        }
         db.add_file_mark(&new_file_id, hp_core::PROGRAM_MARK)?;
         db.unignore_program_dir(&source_id, &parent_rel)?;
         db.delete_files(&[file_id])?;
@@ -517,20 +545,35 @@ fn program_display_name(row: &hp_core::FileIndexRow, ext: Option<&ProgramRow>) -
 /// （`version_source` 的用途正是让用户手填之后钉住，见规划 §8.3）。
 fn derive_version_from_name(relative_path: &str) -> Option<String> {
     let tail = relative_path.rsplit('/').next().unwrap_or(relative_path);
-    // 从右往左找第一段像版本号的子串（`夏ノ音 GalHome_1.04` 里 `1.04` 才是版本）。
     let bytes: Vec<char> = tail.chars().collect();
     let mut best: Option<String> = None;
     let mut i = 0;
     while i < bytes.len() {
         let c = bytes[i];
-        let starts = c.is_ascii_digit()
-            || (c == 'v' && bytes.get(i + 1).is_some_and(|n| n.is_ascii_digit()));
+        let lower_c = c.to_ascii_lowercase();
+        let is_ver_word = lower_c == 'v'
+            && bytes
+                .get(i + 1)
+                .is_some_and(|n| n.eq_ignore_ascii_case(&'e'))
+            && bytes
+                .get(i + 2)
+                .is_some_and(|n| n.eq_ignore_ascii_case(&'r'));
+        let is_v_prefix = lower_c == 'v' && bytes.get(i + 1).is_some_and(|n| n.is_ascii_digit());
+        let starts = c.is_ascii_digit() || is_ver_word || is_v_prefix;
         if starts && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric()) {
-            let start = i;
             let mut j = i;
-            if bytes[j] == 'v' {
+            let has_v_prefix = if is_ver_word {
+                j += 3;
+                if bytes.get(j) == Some(&'.') {
+                    j += 1;
+                }
+                true
+            } else if is_v_prefix {
                 j += 1;
-            }
+                true
+            } else {
+                false
+            };
             let digit_start = j;
             while j < bytes.len() && (bytes[j].is_ascii_digit() || bytes[j] == '.') {
                 j += 1;
@@ -538,10 +581,17 @@ fn derive_version_from_name(relative_path: &str) -> Option<String> {
             let body: String = bytes[digit_start..j].iter().collect();
             let body = body.trim_end_matches('.');
             let dotted = body.contains('.');
-            // 至少要"1.0"这种带点的，或者带 `v` 前缀的单段（`v2`）——避免把 `Train45` 的
-            // `45` 当成版本（那是名字的一部分，不是版本号）。
-            let accept = (dotted && !body.is_empty()) || (bytes[start] == 'v' && !body.is_empty());
-            if accept && (j >= bytes.len() || !bytes[j].is_ascii_alphanumeric()) {
+            // 至少要"1.0"这种带点的，或者带 `v`/`ver` 前缀（`v2` / `ver1.1`），避免把 `Train45` 当版本。
+            let accept = (dotted && !body.is_empty()) || (has_v_prefix && !body.is_empty());
+            if accept
+                && (j >= bytes.len()
+                    || !bytes[j].is_ascii_alphanumeric()
+                    || bytes[j..]
+                        .iter()
+                        .take(3)
+                        .collect::<String>()
+                        .eq_ignore_ascii_case("-pc"))
+            {
                 best = Some(body.to_string());
                 i = j;
                 continue;
@@ -550,6 +600,21 @@ fn derive_version_from_name(relative_path: &str) -> Option<String> {
         i += 1;
     }
     best
+}
+
+fn detect_program_engine(program_root: &Path) -> Option<String> {
+    let entries = std::fs::read_dir(program_root).ok()?;
+    let listing = hp_core::DirListing::from_entries(entries.flatten().map(|e| {
+        let name = e.file_name().to_string_lossy().to_string();
+        let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        let size = if is_dir {
+            0
+        } else {
+            e.metadata().map(|m| m.len()).unwrap_or(0)
+        };
+        Ok((name, is_dir, size))
+    }));
+    hp_core::detect_engine(&listing).map(|e| e.as_str().to_string())
 }
 
 /// `program.get`：程序档案（样式 1 的七块内容全在这里）。
@@ -587,10 +652,9 @@ pub(crate) fn build_program_detail(db: &hp_repo::RepoDb, file_id: &str) -> HpRes
     let source = db
         .get_source(row.source_id.as_str())?
         .ok_or_else(|| hp_core::HpError::NotFound("媒体源不存在".into()))?;
-    let abs_path = PathBuf::from(&source.local_path)
-        .join(&row.relative_path)
-        .to_string_lossy()
-        .to_string();
+    let abs_path_buf = PathBuf::from(&source.local_path).join(&row.relative_path);
+    let engine = detect_program_engine(&abs_path_buf);
+    let abs_path = abs_path_buf.to_string_lossy().to_string();
     let stats = program_stats(db, file_id)?;
     // **tag 与标记分两个字段**（裁决 2）：两套独立的读，互不替代。
     let tags = program_tag_names(db, file_id)?;
@@ -604,6 +668,7 @@ pub(crate) fn build_program_detail(db: &hp_repo::RepoDb, file_id: &str) -> HpRes
         marks: row.marks.iter().map(|m| m.as_str().to_string()).collect(),
         tags,
         abs_path,
+        engine,
     })
 }
 
@@ -850,6 +915,13 @@ pub(crate) fn program_update(
             None
         };
         let exe_changed = exe.is_some();
+        let cover_patch = text(patch.cover_file_name.as_deref(), "coverFileName");
+        let prev_cover = if cover_patch.is_some() {
+            db.get_program(&file_id)?.and_then(|p| p.cover_file_name)
+        } else {
+            None
+        };
+        let next_cover = cover_patch.as_ref().and_then(|v| v.clone());
         db.update_program(
             &file_id,
             &ProgramPatch {
@@ -859,9 +931,16 @@ pub(crate) fn program_update(
                 version_source,
                 display_name: text(patch.display_name.as_deref(), "displayName"),
                 description: text(patch.description.as_deref(), "description"),
-                cover_file_name: text(patch.cover_file_name.as_deref(), "coverFileName"),
+                cover_file_name: cover_patch,
             },
         )?;
+        if prev_cover.is_some() && prev_cover.as_deref() != next_cover.as_deref() {
+            super::cover::mark_replaced_custom_cover(
+                &state.thumb_cache,
+                &file_id,
+                prev_cover.as_deref(),
+            );
+        }
         if exe_changed {
             state.thumb_cache.purge_program_icon(&file_id);
         }
@@ -1059,5 +1138,22 @@ mod tests {
         // 缺扩展行时（"只登记、未配置"的合法状态）size 照常给出——
         // 它来自 `files`，与有没有 `programs` 行无关。
         assert!(item.exe_relative_path.is_none());
+    }
+
+    #[test]
+    fn derive_version_supports_ver_upper_v_and_renpy_pc_suffix() {
+        assert_eq!(
+            derive_version_from_name("SLG/多娜多娜ver1.1").as_deref(),
+            Some("1.1")
+        );
+        assert_eq!(
+            derive_version_from_name("Games/Game V2").as_deref(),
+            Some("2")
+        );
+        assert_eq!(
+            derive_version_from_name("Games/MyGame-1.0-pc").as_deref(),
+            Some("1.0")
+        );
+        assert_eq!(derive_version_from_name("Games/Train45"), None);
     }
 }

@@ -11,6 +11,22 @@ export const zhCNProgram = {
   "program.drop.failed": "导入程序失败：{err}",
   "program.drop.unavailable": "当前环境不支持读取拖入文件的本地路径",
   "program.preview.refreshIcons": "刷新图标",
+  "program.menu.renamed": "已重命名：{name}",
+  "program.profile.tagInputPlaceholder": "输入新 tag，回车添加",
+  "program.profile.addTagConfirm": "添加",
+  "program.profile.pickCoverFile": "选择图片文件…",
+  "program.profile.coverImageFilter": "图片文件",
+  "program.profile.dropCoverHint": "松开设置封面",
+  "program.profile.dropCoverOnlyImage": "请拖入图片文件作为封面",
+  "program.engine.renpy": "Ren'Py",
+  "program.engine.krkr2": "KRKR2",
+  "program.engine.godot": "Godot",
+  "program.engine.rpgmaker": "RPG Maker",
+  "program.engine.unity": "Unity",
+  "program.engine.unreal": "Unreal",
+  "program.engine.electron": "Electron",
+  "program.engine.tyrano": "Tyrano",
+  "program.engine.wolfrpg": "Wolf RPG",
 } as const;
 
 export type DictZhCNProgram = typeof zhCNProgram;

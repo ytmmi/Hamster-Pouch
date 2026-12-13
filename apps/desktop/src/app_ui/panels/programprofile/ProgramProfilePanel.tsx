@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 import { BLUEPRINT_MARK_TREE } from "@hamster-pouch/config";
 
@@ -28,6 +29,7 @@ import {
   programPromoteParent,
   programReveal,
   programSetCover,
+  programSetCustomCover,
   programUnregister,
   programUpdate,
 } from "../../shared/api";
@@ -145,6 +147,18 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
     }
     prevRunningRef.current = running;
   }, [running, fileId, reload]);
+
+  // 与程序预览的重命名保持同步
+  const storeName = fileId
+    ? store.items.find((item) => item.file_id === fileId)?.name ?? null
+    : null;
+  useEffect(() => {
+    if (storeName === null) return;
+    setDetail((prev) => {
+      if (!prev || prev.item.name === storeName) return prev;
+      return { ...prev, item: { ...prev.item, name: storeName } };
+    });
+  }, [storeName]);
 
   const launch = useCallback(
     async (index = 0) => {
@@ -298,6 +312,45 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
     [repoId, fileId],
   );
 
+  const applyCustomCover = useCallback(
+    async (sourcePath: string) => {
+      if (!repoId || !fileId) return;
+      setBusy(true);
+      setError(null);
+      try {
+        const next = await programSetCustomCover(repoId, fileId, sourcePath);
+        setDetail(next);
+        const cover = await programCover(repoId, fileId);
+        setCoverPath(cover.path);
+        setCoverCandidates(cover.candidates);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [repoId, fileId],
+  );
+
+  const pickCoverFile = useCallback(async () => {
+    if (busy) return;
+    const picked = await openDialog({
+      multiple: false,
+      directory: false,
+      title: t("program.profile.pickCoverFile"),
+      filters: [
+        {
+          name: t("program.profile.coverImageFilter"),
+          extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif", "svg", "ico"],
+        },
+      ],
+    });
+    if (typeof picked === "string" && picked) {
+      setMenu(null);
+      await applyCustomCover(picked);
+    }
+  }, [busy, t, applyCustomCover]);
+
   const markChoices = useMemo(() => programMarkChoices(), []);
   const toggleMark = useCallback(
     async (mark: string) => {
@@ -441,6 +494,7 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
           name={detail.item.name}
           dirRelativePath={detail.item.dir_relative_path}
           version={detail.item.version}
+          engine={detail.engine}
           coverPath={coverPath}
           iconPath={iconPath}
           iconRev={iconRev}
@@ -448,6 +502,8 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
           onSaveName={(v) => saveField("displayName", v)}
           onSaveVersion={(v) => saveField("version", v)}
           onOpenCoverMenu={openCoverMenu}
+          onDropCustomCover={applyCustomCover}
+          onError={setError}
         />
 
         <div className="pf-info">
@@ -535,6 +591,14 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
       {menu !== null && menuKind === "cover" && (
         <div ref={menuRef}>
           <ContextMenu x={menu.x} y={menu.y}>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => void pickCoverFile()}
+            >
+              {t("program.profile.pickCoverFile")}
+            </button>
+            <div className="menu-sep" />
             {coverCandidates.length === 0 && (
               <div className="menu-item muted">{t("program.profile.noCoverCandidates")}</div>
             )}

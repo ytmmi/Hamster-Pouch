@@ -72,6 +72,16 @@ pub struct ThumbnailCache {
     root: PathBuf,
 }
 
+/// 被替换的程序自定义封面在缓存区中的可清理记录（`cleanable-covers/*.cleanable.json`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanableCacheFile {
+    pub path: PathBuf,
+    pub file_name: String,
+    pub program_id: String,
+    pub marked_at: String,
+    pub size: u64,
+}
+
 impl ThumbnailCache {
     /// 以 `root` 为缓存根目录创建缓存管理器。
     pub fn new(root: impl Into<PathBuf>) -> Self {
@@ -289,6 +299,153 @@ impl ThumbnailCache {
         removed
     }
 
+    /// 被替换的自定义程序封面缓存目录（`<thumb_root>/cleanable-covers/`）。
+    pub fn cleanable_covers_dir(&self) -> PathBuf {
+        self.root.join("cleanable-covers")
+    }
+
+    /// 将被替换/废弃的程序自定义封面移入缓存目录并写入 `.cleanable.json` 标记文件，
+    /// 使其作为可被清理的缓存文件被追踪与回收。
+    pub fn mark_cleanable_program_cover(
+        &self,
+        src_path: &Path,
+        program_key: &str,
+        file_name: &str,
+    ) -> HpResult<Option<PathBuf>> {
+        let trimmed = file_name.trim();
+        if trimmed.is_empty() || !src_path.is_file() {
+            return Ok(None);
+        }
+        let dir = self.cleanable_covers_dir();
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| HpError::Io(format!("创建可清理封面缓存目录失败: {e}")))?;
+
+        let mut target_name = trimmed.to_string();
+        let mut target = dir.join(&target_name);
+        if target.exists() {
+            let suffix = hp_core::time::now_iso().replace([':', '-', '.'], "");
+            let (stem, ext) = match trimmed.rsplit_once('.') {
+                Some((s, e)) => (s, Some(e)),
+                None => (trimmed, None),
+            };
+            let mut idx = 0u32;
+            loop {
+                target_name = match ext {
+                    Some(e) if idx == 0 => format!("{stem}.{suffix}.{e}"),
+                    Some(e) => format!("{stem}.{suffix}.{idx}.{e}"),
+                    None if idx == 0 => format!("{stem}.{suffix}"),
+                    None => format!("{stem}.{suffix}.{idx}"),
+                };
+                target = dir.join(&target_name);
+                if !target.exists() {
+                    break;
+                }
+                idx += 1;
+            }
+        }
+
+        // 注意：hp-media 结构门禁要求 `std::fs::rename` 只出现在 `thumbnail/atomic.rs`，
+        // 这里用 copy + remove_file 迁移文件并保证跨卷也安全。
+        std::fs::copy(src_path, &target)
+            .map_err(|e| HpError::Io(format!("归档可清理封面缓存失败: {e}")))?;
+        let _ = std::fs::remove_file(src_path);
+
+        let marker_path = dir.join(format!("{target_name}.cleanable.json"));
+        let marker = serde_json::json!({
+            "kind": "program_custom_cover",
+            "programId": program_key,
+            "fileName": target_name,
+            "originalName": trimmed,
+            "markedAt": hp_core::time::now_iso(),
+            "cleanable": true,
+        });
+        let bytes = serde_json::to_vec_pretty(&marker)
+            .map_err(|e| HpError::Io(format!("序列化可清理封面标记失败: {e}")))?;
+        std::fs::write(&marker_path, bytes)
+            .map_err(|e| HpError::Io(format!("写入可清理封面标记失败: {e}")))?;
+
+        Ok(Some(target))
+    }
+
+    /// 列出所有已标记为可清理的程序自定义封面缓存文件。
+    pub fn list_cleanable_program_covers(&self) -> Vec<CleanableCacheFile> {
+        let dir = self.cleanable_covers_dir();
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for entry in entries.flatten() {
+            let marker_name = entry.file_name();
+            let Some(marker_str) = marker_name.to_str() else {
+                continue;
+            };
+            if !marker_str.ends_with(".cleanable.json") {
+                continue;
+            }
+            let Ok(raw) = std::fs::read(entry.path()) else {
+                continue;
+            };
+            let Ok(val) = serde_json::from_slice::<serde_json::Value>(&raw) else {
+                continue;
+            };
+            if val.get("cleanable").and_then(|v| v.as_bool()) != Some(true) {
+                continue;
+            }
+            let Some(file_name) = val
+                .get("fileName")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+            else {
+                continue;
+            };
+            let file_path = dir.join(&file_name);
+            if !file_path.is_file() {
+                continue;
+            }
+            let size = std::fs::metadata(&file_path).map(|m| m.len()).unwrap_or(0);
+            let program_id = val
+                .get("programId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let marked_at = val
+                .get("markedAt")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            out.push(CleanableCacheFile {
+                path: file_path,
+                file_name,
+                program_id,
+                marked_at,
+                size,
+            });
+        }
+        out.sort_by(|a, b| a.file_name.cmp(&b.file_name));
+        out
+    }
+
+    /// 清理所有已标记的可清理程序自定义封面及其 `.cleanable.json` 标记文件，返回清理的封面数。
+    pub fn purge_cleanable_program_covers(&self) -> u64 {
+        let dir = self.cleanable_covers_dir();
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return 0;
+        };
+        let mut removed = 0u64;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let is_marker = name
+                .to_str()
+                .is_some_and(|s| s.ends_with(".cleanable.json"));
+            if std::fs::remove_file(&path).is_ok() && !is_marker {
+                removed += 1;
+            }
+        }
+        let _ = std::fs::remove_dir(&dir);
+        removed
+    }
+
     /// 确保缓存根目录存在。
     pub fn ensure_dir(&self) -> HpResult<()> {
         std::fs::create_dir_all(&self.root)
@@ -438,5 +595,40 @@ mod tests {
         let cache = ThumbnailCache::new("C:/tmp/thumbs");
         let p = cache.path_for_image("a");
         assert_eq!(p, PathBuf::from("C:/tmp/thumbs/xx/a.webp"));
+    }
+
+    #[test]
+    fn cleanable_program_cover_marks_lists_and_purges() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let cache = ThumbnailCache::new(tmp.path().join("thumbs"));
+        let user_dir = tmp.path().join("user_covers");
+        std::fs::create_dir_all(&user_dir).unwrap();
+        let old_cover = user_dir.join("program-p1-abcd1234.png");
+        std::fs::write(&old_cover, b"fake-png-bytes").unwrap();
+
+        let moved = cache
+            .mark_cleanable_program_cover(&old_cover, "p1", "program-p1-abcd1234.png")
+            .expect("mark cleanable")
+            .expect("should return path");
+        assert!(!old_cover.exists(), "原自定义封面应从 user_covers 移出");
+        assert!(moved.is_file(), "归档后的缓存文件应存在");
+        assert!(
+            cache
+                .cleanable_covers_dir()
+                .join("program-p1-abcd1234.png.cleanable.json")
+                .is_file(),
+            "应写入 .cleanable.json 标记文件"
+        );
+
+        let listed = cache.list_cleanable_program_covers();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].program_id, "p1");
+        assert_eq!(listed[0].file_name, "program-p1-abcd1234.png");
+        assert_eq!(listed[0].size, 14);
+
+        let purged = cache.purge_cleanable_program_covers();
+        assert_eq!(purged, 1);
+        assert!(cache.list_cleanable_program_covers().is_empty());
+        assert!(!moved.exists());
     }
 }

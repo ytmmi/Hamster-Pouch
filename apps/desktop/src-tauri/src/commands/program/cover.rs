@@ -24,13 +24,53 @@
 use std::path::{Path, PathBuf};
 
 use crate::commands::shared::{
-    ApiAsync, ApiResponse, HpError, HpResult, api_async, api_from_hp, with_repo, with_repo_mut,
+    ApiAsync, ApiResponse, HpError, HpResult, api_async, api_from_hp, ensure_repo_binding,
+    with_repo, with_repo_mut,
 };
 use serde::Serialize;
 use tauri::State;
 
 use super::register::build_program_detail;
 use crate::AppState;
+
+/// 用户通过文件选择或拖入设置的自定义封面在 `programs.cover_file_name` 中的前缀。
+pub(crate) const USER_COVER_PREFIX: &str = "user:";
+
+/// 解析 `user:<裸文件名>` 自定义封面；非自定义或文件名不安全则返回 `None`。
+pub(crate) fn parse_user_cover_name(raw: &str) -> Option<&str> {
+    let rest = raw.trim().strip_prefix(USER_COVER_PREFIX)?;
+    hp_core::is_safe_cover_file_name(rest).then_some(rest)
+}
+
+/// 解析 `programs.cover_file_name` 对应的磁盘路径（自定义封面走 `data/user/covers/`，
+/// 否则走程序根目录）。
+fn resolve_cover_path(root: &Path, cover_name: &str) -> Option<PathBuf> {
+    if let Some(user_name) = parse_user_cover_name(cover_name) {
+        let dir = crate::commands::shared::user_covers_dir().ok()?;
+        let p = dir.join(user_name);
+        return p.is_file().then_some(p);
+    }
+    let p = root.join(cover_name);
+    p.is_file().then_some(p)
+}
+
+/// 当旧封面是用户自定义封面时，将其移入可清理缓存目录并打上 `.cleanable.json` 标记。
+pub(crate) fn mark_replaced_custom_cover(
+    cache: &hp_media::ThumbnailCache,
+    file_id: &str,
+    old_cover: Option<&str>,
+) {
+    let Some(old) = old_cover else {
+        return;
+    };
+    let Some(name) = parse_user_cover_name(old) else {
+        return;
+    };
+    let Ok(dir) = crate::commands::shared::user_covers_dir() else {
+        return;
+    };
+    let _ = cache.mark_cleanable_program_cover(&dir.join(name), file_id, name);
+}
 
 /// `program.cover` 的应答。
 #[derive(Serialize)]
@@ -59,7 +99,47 @@ pub(crate) struct ProgramExeCandidatesOutcome {
 }
 
 /// 可用作封面的图片后缀（小写，不带点）。
-const COVER_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
+const COVER_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif", "ico", "svg"];
+
+/// 识别自定义封面图片的格式（沿用 `hp_book::detect_image_ext` 并补充 `.ico`）。
+fn detect_cover_image_ext(bytes: &[u8]) -> Option<&'static str> {
+    if let Some(ext) = hp_book::detect_image_ext(bytes) {
+        return Some(ext);
+    }
+    if bytes.len() >= 4 && bytes[0..4] == [0x00, 0x00, 0x01, 0x00] {
+        return Some("ico");
+    }
+    None
+}
+
+/// 将用户选择或拖入的图片原子写入指定封面目录，返回裸文件名。
+fn write_custom_cover_to_dir(dir: &Path, file_id: &str, src_path: &Path) -> HpResult<String> {
+    let bytes = std::fs::read(src_path)
+        .map_err(|e| HpError::Io(format!("读取封面图片失败 {}: {e}", src_path.display())))?;
+    let ext = detect_cover_image_ext(&bytes).ok_or_else(|| {
+        HpError::InvalidArgument(format!(
+            "不支持的封面图片格式（支持 {}）：{}",
+            COVER_EXTS.join(" / "),
+            src_path.display()
+        ))
+    })?;
+    let token = &uuid::Uuid::new_v4().simple().to_string()[..8];
+    let name = format!("program-{file_id}-{token}.{ext}");
+    if !hp_core::is_safe_cover_file_name(&name) {
+        return Err(HpError::InvalidArgument(format!(
+            "文件 ID 不能用作封面文件名: {file_id}"
+        )));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| HpError::Io(format!("创建封面目录失败: {e}")))?;
+    let target = dir.join(&name);
+    let tmp = dir.join(format!("{name}.tmp"));
+    std::fs::write(&tmp, &bytes).map_err(|e| HpError::Io(format!("写入封面失败: {e}")))?;
+    std::fs::rename(&tmp, &target).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        HpError::Io(format!("提交封面失败: {e}"))
+    })?;
+    Ok(name)
+}
 
 /// 取一个已登记程序行的**程序根绝对路径**（三条命令共用的第一步）。
 ///
@@ -105,10 +185,7 @@ pub(crate) async fn program_cover(
             Ok((root, cover_name))
         })?;
         let path = cover_name
-            .map(|name| root.join(name))
-            // 封面文件必须**还在**：库里的裸文件名是事实，但用户可能已把图删了。
-            // 不在就当作"没设封面"（回落图标），而不是给前端一个 404 的 URL。
-            .filter(|p| p.is_file())
+            .and_then(|name| resolve_cover_path(&root, &name))
             .map(|p| p.to_string_lossy().to_string());
         Ok(ProgramCoverOutcome {
             path,
@@ -137,31 +214,98 @@ pub(crate) fn program_set_cover(
     file_name: String,
     state: State<AppState>,
 ) -> ApiResponse<hp_dto::ProgramDetail> {
-    let outcome = with_repo_mut(&state, &repo_id, |db| {
-        let (_row, root) = program_root_of(db, &file_id)?;
-        let name = file_name.trim();
-        // 其余字段一律 `None` = 不动（`ProgramPatch` 的三态：None 不改 / Some(None) 清空 / Some(Some) 改）。
-        let cover_file_name = if name.is_empty() {
-            Some(None)
-        } else {
-            validate_cover_name(name, &root)?;
-            Some(Some(name.to_string()))
-        };
-        db.update_program(
-            &file_id,
-            &hp_repo::ProgramPatch {
-                exe_relative_path: None,
-                alt_launches_json: None,
-                version: None,
-                version_source: None,
-                display_name: None,
-                description: None,
-                cover_file_name,
-            },
-        )?;
-        build_program_detail(db, &file_id)
-    });
+    let outcome = (|| -> HpResult<hp_dto::ProgramDetail> {
+        let (prev_cover, new_cover, detail) = with_repo_mut(&state, &repo_id, |db| {
+            let (_row, root) = program_root_of(db, &file_id)?;
+            let prev_cover = db.get_program(&file_id)?.and_then(|p| p.cover_file_name);
+            let name = file_name.trim();
+            // 其余字段一律 `None` = 不动（`ProgramPatch` 的三态：None 不改 / Some(None) 清空 / Some(Some) 改）。
+            let cover_file_name = if name.is_empty() {
+                Some(None)
+            } else {
+                validate_cover_name(name, &root)?;
+                Some(Some(name.to_string()))
+            };
+            let next_val = cover_file_name.as_ref().and_then(|v| v.clone());
+            db.update_program(
+                &file_id,
+                &hp_repo::ProgramPatch {
+                    exe_relative_path: None,
+                    alt_launches_json: None,
+                    version: None,
+                    version_source: None,
+                    display_name: None,
+                    description: None,
+                    cover_file_name,
+                },
+            )?;
+            let detail = build_program_detail(db, &file_id)?;
+            Ok((prev_cover, next_val, detail))
+        })?;
+        if prev_cover.as_deref() != new_cover.as_deref() {
+            mark_replaced_custom_cover(&state.thumb_cache, &file_id, prev_cover.as_deref());
+        }
+        Ok(detail)
+    })();
     api_from_hp(outcome)
+}
+
+/// `program.setCustomCover`：从本机任意图片路径拷贝自定义封面到 `data/user/covers/`，
+/// 并把旧自定义封面标记为可清理的缓存文件。
+#[tauri::command]
+pub(crate) async fn program_set_custom_cover(
+    repo_id: String,
+    file_id: String,
+    source_path: String,
+    state: State<'_, AppState>,
+) -> ApiAsync<hp_dto::ProgramDetail> {
+    if let Err(e) = ensure_repo_binding(&state, &repo_id) {
+        return api_async(api_from_hp(Err(e)));
+    }
+    let st = state.inner().clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let trimmed = source_path.trim();
+        if trimmed.is_empty() {
+            return Err(HpError::InvalidArgument("封面图片路径不能为空".into()));
+        }
+        // 先校验目标确实是已登记的程序行。
+        with_repo(&st, &repo_id, |db| {
+            let _ = program_root_of(db, &file_id)?;
+            Ok(())
+        })?;
+
+        let covers_dir = crate::commands::shared::user_covers_dir().map_err(HpError::Io)?;
+        let stored_name = write_custom_cover_to_dir(&covers_dir, &file_id, Path::new(trimmed))?;
+        let stored_db_val = format!("{USER_COVER_PREFIX}{stored_name}");
+
+        let db_res = with_repo_mut(&st, &repo_id, |db| {
+            let prev_cover = db.get_program(&file_id)?.and_then(|p| p.cover_file_name);
+            db.update_program(
+                &file_id,
+                &hp_repo::ProgramPatch {
+                    cover_file_name: Some(Some(stored_db_val.clone())),
+                    ..Default::default()
+                },
+            )?;
+            let detail = build_program_detail(db, &file_id)?;
+            Ok((prev_cover, detail))
+        });
+
+        match db_res {
+            Ok((prev_cover, detail)) => {
+                mark_replaced_custom_cover(&st.thumb_cache, &file_id, prev_cover.as_deref());
+                Ok(detail)
+            }
+            Err(err) => {
+                let _ = std::fs::remove_file(covers_dir.join(&stored_name));
+                Err(err)
+            }
+        }
+    })
+    .await
+    .map_err(|e| HpError::Io(format!("设置自定义封面线程异常: {e}")))
+    .and_then(|res| res);
+    api_async(api_from_hp(outcome))
 }
 
 /// `program.exeCandidates`：主 exe 的候选（**读文件系统、不落库**）。
@@ -266,22 +410,61 @@ fn exe_candidates(root: &Path, current: Option<&str>) -> Vec<hp_dto::ProgramLaun
     let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
     };
-    let mut scored: Vec<(u8, u64, String)> = entries
-        .flatten()
-        .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
-        .filter_map(|e| {
-            let name = e.file_name().to_str()?.to_string();
-            if !name.to_lowercase().ends_with(".exe") {
-                return None;
+    let mut scored: Vec<(u8, u64, String)> = Vec::new();
+    let mut subdirs: Vec<String> = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if ft.is_dir() {
+            subdirs.push(name);
+            continue;
+        }
+        if !ft.is_file() || !name.to_lowercase().ends_with(".exe") {
+            continue;
+        }
+        if hp_core::program_probe::is_blacklisted_exe(&name) {
+            continue;
+        }
+        let rank = u8::from(!hp_core::program_probe::looks_like_launcher(&name));
+        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        scored.push((rank, size, name));
+    }
+
+    // 根目录没有可用 exe 时，回退枚举一层非引擎内部子目录（如 `win64/`、`bin/`、`游戏本体/`）。
+    if scored.is_empty() {
+        subdirs.sort();
+        for sub in subdirs {
+            if is_internal_engine_subdir(&sub) || hp_core::program_probe::is_vendored_dir_name(&sub)
+            {
+                continue;
             }
-            if hp_core::program_probe::is_blacklisted_exe(&name) {
-                return None;
+            let Ok(sub_entries) = std::fs::read_dir(root.join(&sub)) else {
+                continue;
+            };
+            for entry in sub_entries.flatten() {
+                if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+                    continue;
+                }
+                let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                    continue;
+                };
+                if !name.to_lowercase().ends_with(".exe")
+                    || hp_core::program_probe::is_blacklisted_exe(&name)
+                {
+                    continue;
+                }
+                let rel = format!("{sub}/{name}");
+                let rank = u8::from(!hp_core::program_probe::looks_like_launcher(&name));
+                let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                scored.push((rank, size, rel));
             }
-            let rank = u8::from(!hp_core::program_probe::looks_like_launcher(&name));
-            let size = e.metadata().map(|m| m.len()).unwrap_or(0);
-            Some((rank, size, name))
-        })
-        .collect();
+        }
+    }
+
     scored.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
 
     let mut items: Vec<hp_dto::ProgramLaunchItem> = scored
@@ -311,14 +494,24 @@ fn exe_candidates(root: &Path, current: Option<&str>) -> Vec<hp_dto::ProgramLaun
     items
 }
 
+/// 引擎内部资源/运行时子目录：回退枚举一层子目录 exe 时跳过。
+fn is_internal_engine_subdir(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "renpy" | "lib" | "plugin" | "plugins" | "savedata" | "www" | "engine"
+    ) || lower.ends_with("_data")
+}
+
 /// exe 文件名 → 显示标签（去 `.exe` 后缀，保留其余）。
 fn exe_label(name: &str) -> String {
-    let stem = name
+    let file_name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let stem = file_name
         .strip_suffix(".exe")
-        .or_else(|| name.strip_suffix(".EXE"))
-        .unwrap_or(name);
+        .or_else(|| file_name.strip_suffix(".EXE"))
+        .unwrap_or(file_name);
     if stem.trim().is_empty() {
-        name.to_string()
+        file_name.to_string()
     } else {
         stem.to_string()
     }
@@ -412,5 +605,69 @@ mod tests {
         assert_eq!(exe_label("开始游戏.EXE"), "开始游戏");
         // 不是 exe 的名字原样返回（不硬抠点号）。
         assert_eq!(exe_label("weird"), "weird");
+    }
+
+    #[test]
+    fn detect_cover_image_ext_handles_images_and_ico() {
+        assert_eq!(
+            detect_cover_image_ext(&[0x89, 0x50, 0x4E, 0x47, 0x0D]),
+            Some("png")
+        );
+        assert_eq!(
+            detect_cover_image_ext(&[0xFF, 0xD8, 0xFF, 0xE0]),
+            Some("jpg")
+        );
+        assert_eq!(detect_cover_image_ext(b"RIFF\0\0\0\0WEBP"), Some("webp"));
+        assert_eq!(
+            detect_cover_image_ext(&[0x00, 0x00, 0x01, 0x00, 0x01, 0x00]),
+            Some("ico")
+        );
+        assert_eq!(detect_cover_image_ext(b"not an image"), None);
+    }
+
+    #[test]
+    fn custom_cover_replacement_marks_old_cover_as_cleanable_cache() {
+        let tmp = temp_root();
+        let covers_dir = tmp.path().join("user_covers");
+        let cache = hp_media::ThumbnailCache::new(tmp.path().join("thumbs"));
+        let src1 = tmp.path().join("cover1.png");
+        let src2 = tmp.path().join("cover2.png");
+        std::fs::write(&src1, [0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4]).unwrap();
+        std::fs::write(&src2, [0x89, 0x50, 0x4E, 0x47, 5, 6, 7, 8]).unwrap();
+
+        let first = write_custom_cover_to_dir(&covers_dir, "p1", &src1).unwrap();
+        let second = write_custom_cover_to_dir(&covers_dir, "p1", &src2).unwrap();
+        assert_ne!(first, second);
+
+        cache
+            .mark_cleanable_program_cover(&covers_dir.join(&first), "p1", &first)
+            .unwrap();
+        assert!(
+            !covers_dir.join(&first).exists(),
+            "旧封面应移出 user_covers"
+        );
+        assert!(covers_dir.join(&second).is_file(), "新封面应保留");
+
+        let cleanable = cache.list_cleanable_program_covers();
+        assert_eq!(cleanable.len(), 1);
+        assert_eq!(cleanable[0].file_name, first);
+        assert_eq!(cleanable[0].program_id, "p1");
+    }
+
+    #[test]
+    fn exe_candidates_fallback_to_one_level_subdir_and_skip_engine_internals() {
+        let dir = temp_root();
+        let p = dir.path();
+        std::fs::create_dir_all(p.join("win64")).unwrap();
+        std::fs::write(p.join("win64").join("MyGame.exe"), vec![0u8; 64]).unwrap();
+        std::fs::create_dir_all(p.join("lib")).unwrap();
+        std::fs::write(p.join("lib").join("helper.exe"), vec![0u8; 64]).unwrap();
+        std::fs::create_dir_all(p.join("renpy")).unwrap();
+        std::fs::write(p.join("renpy").join("inner.exe"), vec![0u8; 64]).unwrap();
+
+        let items = exe_candidates(p, None);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].path, "win64/MyGame.exe");
+        assert_eq!(items[0].label, "MyGame");
     }
 }

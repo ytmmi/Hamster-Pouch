@@ -469,11 +469,17 @@ export default async function run() {
   // ============================== 3. 三条不许越的边界 ==============================
 
   check(
-    "**禁止删除与重命名**（裁决 8）：面板与 API 里都不出现 trash / rename 的调用",
+    "**禁止删除与磁盘重命名**（裁决 8）：面板与 API 里都不出现 fileTrash / fileRename 的调用",
     !/fileTrash/.test(panelSrc) &&
       !/fileRename/.test(panelSrc) &&
       !/programTrash|programRename/.test(apiSrc) &&
       !/trash|rename/i.test(stripComments(apiSrc).replace(/\/\*[\s\S]*?\*\//g, "")),
+  );
+  check(
+    "右键菜单「重命名」只改索引显示名（`programUpdate` + `displayName`），不碰磁盘",
+    /common\.rename/.test(panelSrc) &&
+      /programUpdate\(repoId,\s*menuRow\.file_id/.test(panelSrc) &&
+      /displayName:/.test(panelSrc),
   );
   check(
     "**用「在资源管理器中打开」代替**（裁决 8）：菜单调 `programReveal`，入参只有 repoId + fileId",

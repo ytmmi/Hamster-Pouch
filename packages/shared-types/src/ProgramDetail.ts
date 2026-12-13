@@ -43,4 +43,8 @@ tags: Array<string>,
 /**
  * 程序根目录的绝对路径（"在资源管理器中打开"用；**只读索引，不改磁盘**）。
  */
-abs_path: string, };
+abs_path: string, 
+/**
+ * 检测到的游戏引擎标识（如 `"renpy"` / `"krkr2"` / `"godot"` / `"unity"` / `"rpgmaker"`）。
+ */
+engine: string | null, };

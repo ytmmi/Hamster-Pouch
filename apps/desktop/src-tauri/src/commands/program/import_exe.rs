@@ -24,7 +24,7 @@ use tauri::State;
 use super::register::write_program_file_row;
 
 const RUNTIME_SUBDIRS: &[&str] = &[
-    "bin", "binaries", "win", "win32", "win64", "x64", "x86", "x86_64", "amd64", "release",
+    "bin", "binaries", "lib", "win", "win32", "win64", "x64", "x86", "x86_64", "amd64", "release",
     "runtime",
 ];
 
@@ -276,6 +276,10 @@ pub(crate) fn strip_verbatim_prefix(p: &Path) -> PathBuf {
 pub(crate) fn is_generic_runtime_subdir(name: &str) -> bool {
     let lower = name.trim().to_ascii_lowercase();
     RUNTIME_SUBDIRS.contains(&lower.as_str())
+        || lower.starts_with("py3-windows-")
+        || lower.starts_with("py2-windows-")
+        || lower.starts_with("windows-x86")
+        || lower.starts_with("windows-i686")
 }
 
 pub(crate) fn is_system_collection_dir(dir: &Path) -> bool {
@@ -565,5 +569,24 @@ mod tests {
         std::fs::write(&exe, b"MZ").unwrap();
 
         assert!(infer_program_root(&exe, Some(&source_root)).is_none());
+    }
+
+    #[test]
+    fn renpy_lib_exe_steps_up_to_game_root() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        let source_root = tmp.path().join("Games");
+        let game = source_root.join("MyRenpyGame");
+        let py_dir = game.join("lib").join("py3-windows-x86_64");
+        std::fs::create_dir_all(&py_dir).unwrap();
+        let exe = py_dir.join("MyRenpyGame.exe");
+        std::fs::write(&exe, b"MZ").unwrap();
+        let other = source_root.join("OtherGame");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("Other.exe"), b"MZ").unwrap();
+
+        let (prog_root, exe_rel) =
+            infer_program_root(&exe, Some(&source_root)).expect("应推断到游戏根目录");
+        assert_eq!(prog_root, game);
+        assert_eq!(exe_rel, "lib/py3-windows-x86_64/MyRenpyGame.exe");
     }
 }

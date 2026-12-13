@@ -314,6 +314,7 @@ fn main() {
             // 设为封面（只改索引，不碰磁盘）/ 已登记程序根的主 exe 候选（修 D-1）。
             commands::program::cover::program_cover,
             commands::program::cover::program_set_cover,
+            commands::program::cover::program_set_custom_cover,
             commands::program::cover::program_exe_candidates,
             commands::program::import_exe::program_import_exe,
             // D272（规划 §15.12 裁决 1 的连带项）：全仓库已登记的程序根。

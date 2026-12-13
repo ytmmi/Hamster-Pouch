@@ -188,6 +188,8 @@ pub struct ProgramDetail {
     pub tags: Vec<String>,
     /// 程序根目录的绝对路径（"在资源管理器中打开"用；**只读索引，不改磁盘**）。
     pub abs_path: String,
+    /// 检测到的游戏引擎标识（如 `"renpy"` / `"krkr2"` / `"godot"` / `"unity"` / `"rpgmaker"`）。
+    pub engine: Option<String>,
 }
 
 /// `program.update` 返回（与 `program.get` 同形，前端可直接替换状态）。

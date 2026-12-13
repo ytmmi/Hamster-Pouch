@@ -209,12 +209,12 @@ export default async function run() {
       !/\btagRemove\(/.test(panelSrc),
   );
   check(
-    "tag 候选来自**仓库 tag 词库**（`tagTree`），且**不提供自由输入**（造词是「tag表」的职责）",
+    "tag 块同时支持**仓库词库候选**（`tagTree`）与**输入框直添**（不碰 `tagCreate*`/`tagRename`/`tagDelete`）",
     /tagTree\(repoId\)/.test(tagBlockSrc) &&
       // 词库由 `api.tagTree` 读；不引 `tagCreate*` / `tagRename` / `tagDelete`。
       !/tagCreateRoot|tagCreateChild|tagCreateSibling|tagRename|tagDelete/.test(tagBlockSrc) &&
-      // 没有自由文本输入框（`<input` 只可能出现在菜单里——这里干脆一个都没有）。
-      !/<input/.test(tagBlockSrc),
+      /<input/.test(tagBlockSrc) &&
+      /submitInput/.test(tagBlockSrc),
   );
   check(
     "tag 增删成功后**刷新详情**（`reload()`），不做本地乐观更新（失败时不半更新）",
@@ -532,6 +532,20 @@ export default async function run() {
   check(
     "F6 清除封面传**空串**（后端据此走 `Some(None)` 清空那一列，而不是写一个空名字）",
     /applyCover\(""\)/.test(panelSrc),
+  );
+  check(
+    "封面为图标时显示为**正方形**（`.pf-cover-square`），支持选择文件与拖入图像设置自定义封面",
+    /pf-cover-square/.test(panelSrc) &&
+      /\.pf-cover\.pf-cover-square\s*\{[^}]*aspect-ratio:\s*1\s*\/\s*1/.test(stylesCss) &&
+      /programSetCustomCover/.test(panelSrc) &&
+      /pickCoverFile/.test(panelSrc) &&
+      /isExternalFileDrag/.test(panelSrc) &&
+      /resolveDroppedFilePaths/.test(panelSrc) &&
+      /onDropCustomCover/.test(panelSrc),
+  );
+  check(
+    "程序档案展示识别出的游戏引擎徽标（`.pf-engine-badge`）",
+    /pf-engine-badge/.test(panelSrc) && /\.pf-engine-badge\s*\{/.test(stylesCss),
   );
 
   // ---- F7 取消登记入口 ----

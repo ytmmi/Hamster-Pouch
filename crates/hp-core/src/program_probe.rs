@@ -50,6 +50,21 @@ pub const EXE_BLACKLIST: &[&str] = &[
     "vcredist_x86.exe",
     "dxsetup.exe",
     "dotnetfx.exe",
+    // Ren'Py
+    "python.exe",
+    "pythonw.exe",
+    "zsync.exe",
+    "zsyncmake.exe",
+    // Kirikiri / KRKR2
+    "krkrconf.exe",
+    "cfgedit.exe",
+    "envinit.exe",
+    "krmovie.exe",
+    "option.exe",
+    // Installers / Prerequisites
+    "unins000.exe",
+    "dxwebsetup.exe",
+    "ue4prereqsetup_x64.exe",
 ];
 
 /// 引擎指纹（规划 §3.2 ③）：命中任意一条即认为"这个目录里像是个程序"。
@@ -74,6 +89,18 @@ const ENGINE_FINGERPRINTS: &[(&str, &str)] = &[
     // Electron / Chromium 内核
     ("icudtl.dat", "icudtl.dat"),
     ("resources.pak", "resources.pak"),
+    // Ren'Py
+    ("renpy", "renpy/"),
+    // Kirikiri / KRKR2（无 .xp3 封包的散包形式）
+    ("krmovie.dll", "krmovie.dll"),
+    ("krdevui.dll", "krdevui.dll"),
+    ("krflash.dll", "krflash.dll"),
+    ("startup.tjs", "startup.tjs"),
+    // Godot
+    ("project.godot", "project.godot"),
+    // Tyrano / Wolf RPG
+    ("tyrano", "tyrano/"),
+    ("data.wolf", "data.wolf"),
 ];
 
 /// "看起来像启动器"的**名字关键词**。
@@ -170,7 +197,18 @@ pub fn path_hits_vendored_dir(relative_path: &str) -> bool {
 /// 白名单必错，而黑名单只要覆盖住"几乎从不代表启动"的那批就够了。
 pub fn is_blacklisted_exe(file_name: &str) -> bool {
     let lower = file_name.to_lowercase();
-    EXE_BLACKLIST.iter().any(|b| *b == lower)
+    if EXE_BLACKLIST.iter().any(|b| *b == lower) {
+        return true;
+    }
+    // Godot 4 附带的控制台包装启动器
+    if lower.ends_with(".console.exe") {
+        return true;
+    }
+    // Inno Setup 卸载程序（unins000.exe / unins001.exe ...）
+    if lower.starts_with("unins") && lower.ends_with(".exe") {
+        return true;
+    }
+    false
 }
 
 /// 判断一个 exe 的名字**看起来像启动器**（含 `Game` / `Launcher` / `开始游戏` …）。
@@ -188,7 +226,16 @@ pub fn looks_like_launcher(file_name: &str) -> bool {
 /// 引擎指纹文件本身。大游戏库里的目录动辄几千个文件，全留会让索引本身变成内存问题。
 pub fn is_relevant_file(file_name: &str) -> bool {
     let lower = file_name.to_lowercase();
-    if lower.ends_with(".exe") || lower.ends_with(".xp3") {
+    if lower.ends_with(".exe")
+        || lower.ends_with(".xp3")
+        || lower.ends_with(".pck")
+        || lower.ends_with(".rpa")
+        || lower.ends_with(".rgss3a")
+        || lower.ends_with(".rgss2a")
+        || lower.ends_with(".rgssad")
+        || (lower.starts_with("rgss") && lower.ends_with(".dll"))
+        || (lower.starts_with("godot") && lower.ends_with(".dll"))
+    {
         return true;
     }
     ENGINE_FINGERPRINTS.iter().any(|(key, _)| *key == lower)
@@ -387,6 +434,52 @@ impl DirIndex {
             if hit {
                 evidence.push((*label).to_string());
             }
+        }
+        // Ren'Py 封包（`*.rpa`）
+        let mut rpa: Vec<&str> = listing
+            .files
+            .iter()
+            .filter(|f| f.name.to_lowercase().ends_with(".rpa"))
+            .map(|f| f.name.as_str())
+            .collect();
+        rpa.sort_unstable();
+        if let Some(first) = rpa.first() {
+            evidence.push(format!("{first}（Ren'Py）"));
+        }
+        // Godot 封包（`*.pck`）：仅在同目录有 `.exe` 或 `project.godot` 时作为引擎证据。
+        let has_exe = listing
+            .files
+            .iter()
+            .any(|f| f.name.to_lowercase().ends_with(".exe"));
+        let has_project_godot = listing
+            .files
+            .iter()
+            .any(|f| f.name.eq_ignore_ascii_case("project.godot"));
+        if has_exe || has_project_godot {
+            let mut pck: Vec<&str> = listing
+                .files
+                .iter()
+                .filter(|f| f.name.to_lowercase().ends_with(".pck"))
+                .map(|f| f.name.as_str())
+                .collect();
+            pck.sort_unstable();
+            if let Some(first) = pck.first() {
+                evidence.push(format!("{first}（Godot）"));
+            }
+        }
+        // RPG Maker 封包（`*.rgss3a` / `*.rgss2a` / `*.rgssad`）
+        let mut rgss: Vec<&str> = listing
+            .files
+            .iter()
+            .filter(|f| {
+                let l = f.name.to_lowercase();
+                l.ends_with(".rgss3a") || l.ends_with(".rgss2a") || l.ends_with(".rgssad")
+            })
+            .map(|f| f.name.as_str())
+            .collect();
+        rgss.sort_unstable();
+        if let Some(first) = rgss.first() {
+            evidence.push(format!("{first}（RPG Maker）"));
         }
         // Kirikiri（KAG）：`*.xp3` 是**目录项后缀**，只需列出目录项，不读文件内容。
         // 旧实现取的是 `read_dir` 顺序里的"第一个"——那是不稳定的，这里取**字典序最小**。

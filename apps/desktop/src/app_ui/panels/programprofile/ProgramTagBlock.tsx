@@ -25,7 +25,7 @@
  * 「添加 tag」按钮永远在（否则空状态下就再也加不上了，与标记块同款）。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type JSX } from "react";
 
 import { useApp } from "../../core/AppContext";
 import { ContextMenu } from "../../menu/ContextMenu";
@@ -79,6 +79,8 @@ export function ProgramTagBlock({
   const [tree, setTree] = useState<ProgramTagTreeNode[]>([]);
   /** 写操作进行中（按钮禁用，避免重复提交）。 */
   const [busy, setBusy] = useState(false);
+  const [inputValue, setInputValue] = useState("");
+  const listId = useId();
   const btnRef = useRef<HTMLButtonElement>(null);
 
   /** 拉仓库的 tag 词库。 */
@@ -145,6 +147,19 @@ export function ProgramTagBlock({
     onOpenMenu(x, y);
   };
 
+  /** 通过输入框直接添加 tag（若词库中不存在则由后端 `tag.add` 自动创建并挂上）。 */
+  const submitInput = useCallback(async () => {
+    const trimmed = inputValue.trim();
+    if (!trimmed || busy) return;
+    if (tags.includes(trimmed)) {
+      setInputValue("");
+      return;
+    }
+    await applyTag("add", trimmed);
+    setInputValue("");
+    void loadTree();
+  }, [inputValue, busy, tags, applyTag, loadTree]);
+
   return (
     <section className="pf-block" data-block="tags">
       <h2 className="pf-block-title">{t("program.profile.tags")}</h2>
@@ -170,6 +185,36 @@ export function ProgramTagBlock({
         </div>
       )}
       <div className="pf-block-actions">
+        <div className="pf-tag-input-row">
+          <input
+            type="text"
+            className="pf-tag-input"
+            list={listId}
+            disabled={busy}
+            value={inputValue}
+            placeholder={t("program.profile.tagInputPlaceholder")}
+            onChange={(e) => setInputValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void submitInput();
+              }
+            }}
+          />
+          <datalist id={listId}>
+            {candidates.map((option) => (
+              <option key={option.name} value={option.name} />
+            ))}
+          </datalist>
+          <button
+            type="button"
+            className="pf-btn"
+            disabled={busy || inputValue.trim().length === 0}
+            onClick={() => void submitInput()}
+          >
+            {t("program.profile.addTagConfirm")}
+          </button>
+        </div>
         <button className="pf-btn" ref={btnRef} onClick={openMenu} disabled={busy}>
           {t("program.profile.addTag")}
         </button>
