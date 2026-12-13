@@ -186,14 +186,14 @@ export function useMediaPreviewData(
             if (firstPageRendered) return;
             firstPageRendered = true;
             if (isCancelled()) return;
-            setFiles([...accumulated]);
+            setFiles(accumulated.filter((f) => f.media_type !== "program"));
           },
           isCancelled,
         });
 
         const srcs = await srcsPromise;
         if (isCancelled()) return;
-        setFiles(all);
+        setFiles(all.filter((f) => f.media_type !== "program"));
         setSources(srcs);
       } catch (e) {
         if (isCancelled()) return;

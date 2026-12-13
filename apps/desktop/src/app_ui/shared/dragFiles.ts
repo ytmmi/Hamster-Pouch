@@ -10,13 +10,19 @@
 export const FILES_DRAG_MIME = "application/x-hp-files";
 
 let activeDraggedFileIds: string[] | null = null;
+let activeDraggedMediaType: string | null = null;
 
-export function setActiveDraggedFiles(ids: string[] | null): void {
+export function setActiveDraggedFiles(ids: string[] | null, mediaType?: string | null): void {
   activeDraggedFileIds = ids && ids.length > 0 ? [...ids] : null;
+  activeDraggedMediaType = activeDraggedFileIds ? (mediaType ?? null) : null;
 }
 
 export function getActiveDraggedFiles(): string[] | null {
   return activeDraggedFileIds;
+}
+
+export function getActiveDraggedMediaType(): string | null {
+  return activeDraggedMediaType;
 }
 
 export function hasDraggedFiles(e: { dataTransfer: DataTransfer | null }): boolean {

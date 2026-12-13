@@ -13,7 +13,7 @@ import {
 } from "react";
 
 import * as api from "../shared/api";
-import { getActiveDraggedFiles } from "../shared/dragFiles";
+import { getActiveDraggedFiles, getActiveDraggedMediaType } from "../shared/dragFiles";
 import { errorTextOf } from "../shared/api/response";
 import { useApp } from "../core/AppContext";
 import { ContextMenu } from "../menu/ContextMenu";
@@ -79,6 +79,7 @@ export function AlbumPanel(): JSX.Element {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
   const albumTree = useMemo(() => buildAlbumTree(albums), [albums]);
+  const albumById = useMemo(() => new Map(albums.map((a) => [a.id, a])), [albums]);
   // **路径可疑时才自动扫描**（D258）：点相册时只扫该相册成员里**路径已失效**的源
   // （跨源相册不惊动健康大源）；健康相册点了什么也不发生。
   const scanOnClick = useClickScan();
@@ -256,6 +257,7 @@ export function AlbumPanel(): JSX.Element {
   const dropFiles = async (albumId: string, e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDropAlbumId(null);
+    setDropKind(null);
     if (!app.repoId) return;
     const raw = e.dataTransfer.getData("application/x-hp-files");
     let fileIds: string[] = [];
@@ -510,7 +512,8 @@ export function AlbumPanel(): JSX.Element {
     // 蓝框画在**被拖的相册自己**身上（不是列表容器）：它表示"这个相册会被拿出来"，
     // 与三色的"这个相册会接收它"是不同的主语（D131）。
     const extractSelf = extractHover && dragAlbumId === node.id;
-    const fileHover = dragAlbumId === null && dropAlbumId === node.id;
+    const fileConflict = dragAlbumId === null && dropAlbumId === node.id && dropKind === "conflict";
+    const fileHover = dragAlbumId === null && dropAlbumId === node.id && dropKind !== "conflict";
     // 蓝色插入线：拖的是相册，且悬停在这一行的上/下边缘（D132）
     const insertEdge =
       dragAlbumId !== null && dropEdge?.albumId === node.id ? dropEdge.edge : null;
@@ -521,16 +524,18 @@ export function AlbumPanel(): JSX.Element {
           ? " drop-insert-after"
           : "";
     const dragClass = `${albumHover && dropKind ? ` drop-target-${dropKind}` : ""}${
-      extractSelf ? " drop-target-extract" : ""
-    }${insertClass}`;
+      fileConflict ? " drop-target-conflict" : ""
+    }${extractSelf ? " drop-target-extract" : ""}${insertClass}`;
     // 颜色只说"能不能放"，文字说"为什么"——色觉差异不该成为唯一判据。
     const dragHint = extractSelf
       ? t(EXTRACT_DROP_HINT)
       : insertEdge !== null
         ? t("album.drop.insert")
-        : albumHover && dropKind
-          ? t(`album.drop.${dropKind}`)
-          : undefined;
+        : fileConflict
+          ? t("album.drop.conflict")
+          : albumHover && dropKind
+            ? t(`album.drop.${dropKind}`)
+            : undefined;
     return (
       <Fragment key={node.id}>
         <div
@@ -620,9 +625,13 @@ export function AlbumPanel(): JSX.Element {
                 setDropEdge(null);
               }
             } else {
-              e.dataTransfer.dropEffect = "copy";
+              const draggedMt = getActiveDraggedMediaType();
+              const incompatible =
+                draggedMt === "program" &&
+                !containsMedia(effectiveMediaType(node.id, albumById), "program");
+              e.dataTransfer.dropEffect = incompatible ? "none" : "copy";
               setDropAlbumId(node.id);
-              setDropKind(null);
+              setDropKind(incompatible ? "conflict" : null);
               setDropEdge(null);
             }
           }}

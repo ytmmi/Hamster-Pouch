@@ -18,6 +18,9 @@ import type { PanelRenderCtx } from "../../core/panelRegistry";
 import { markProgramRunning, patchProgramItem, removeProgramItem, useProgramStore } from "../../core/programStore";
 
 import {
+  albumAddMember,
+  albumList,
+  albumMembers,
   fileSetMarks,
   programImportExe,
   programLaunch,
@@ -26,6 +29,8 @@ import {
   programUnregister,
   programUpdate,
 } from "../../shared/api";
+import { drainPages } from "../mediaPreviewPaging";
+import { buildAlbumTree, containsMedia, effectiveMediaType, type AlbumNode } from "../album/tree";
 import { ContextMenu } from "../../menu/ContextMenu";
 import { useDismissableLayer } from "../../menu/useDismissableLayer";
 import { useContainerRef, useVariableRowVirtualizer } from "../mediaPreviewVirtualRows";
@@ -54,7 +59,7 @@ import {
   type ProgramFocusKey,
   type ProgramSelectModifiers,
 } from "./programSelection";
-import type { ProgramItem } from "../../shared/types";
+import type { AlbumItem, FileItem, ProgramItem } from "../../shared/types";
 
 const GRID_GAP = 10;
 const CELL_VERTICAL_PADDING = 18; // .pp-cell padding (8*2) + border (1*2)
@@ -102,6 +107,11 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   const [menu, setMenu] = useState<{ fileId: string; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
+  const [openAlbumSub, setOpenAlbumSub] = useState(false);
+  const [albums, setAlbums] = useState<AlbumItem[]>([]);
+  const [albumProgramIds, setAlbumProgramIds] = useState<ReadonlySet<string> | null>(null);
+  const albumTree = useMemo(() => buildAlbumTree(albums), [albums]);
+  const albumById = useMemo(() => new Map(albums.map((a) => [a.id, a])), [albums]);
   const container = useContainerRef();
   const containerRef = container.elementRef;
   const [containerWidth, setContainerWidth] = useState(0);
@@ -129,11 +139,43 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
     return () => observer.disconnect();
   }, [containerRef, container.version]);
 
+  useEffect(() => {
+    if (!repoId || !app.albumId) {
+      setAlbumProgramIds(null);
+      return;
+    }
+    let cancelled = false;
+    const targetAlbumId = app.albumId;
+    void (async () => {
+      try {
+        const items = await drainPages<FileItem>(
+          async (cursor) => {
+            const page = await albumMembers({ repoId, albumId: targetAlbumId, cursor, limit: 500 });
+            return { items: page.items, nextCursor: page.nextCursor ?? null };
+          },
+          { isCancelled: () => cancelled },
+        );
+        if (cancelled) return;
+        const ids = new Set(
+          items.filter((f) => f.media_type === "program").map((f) => f.id),
+        );
+        setAlbumProgramIds(ids);
+      } catch {
+        if (!cancelled) setAlbumProgramIds(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [repoId, app.albumId, app.refreshKey]);
+
   // ── 派生管线：严格作用域过滤 → 标记/状态筛选 → 搜索 → 排序 ─────────────────────────
-  const scoped = useMemo(
-    () => filterByLink(store.items, view.linkMode, context),
-    [store.items, view.linkMode, context],
-  );
+  const scoped = useMemo(() => {
+    if (app.albumId && albumProgramIds && albumProgramIds.size > 0) {
+      return store.items.filter((row) => albumProgramIds.has(row.file_id));
+    }
+    return filterByLink(store.items, view.linkMode, context);
+  }, [store.items, view.linkMode, context, app.albumId, albumProgramIds]);
   const filtered = useMemo(() => filterPrograms(scoped, view.filter), [scoped, view.filter]);
   const searched = useMemo(() => searchPrograms(filtered, searchQuery), [filtered, searchQuery]);
   const sorted = useMemo(
@@ -234,8 +276,12 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
 
   const onContextMenu = useCallback((fileId: string, x: number, y: number) => {
     setRenaming(false);
+    setOpenAlbumSub(false);
     setMenu({ fileId, x, y });
-  }, []);
+    if (repoId) {
+      void albumList({ repoId }).then(setAlbums).catch(() => setAlbums([]));
+    }
+  }, [repoId]);
 
   const onDragStart = useCallback(
     (fileId: string, e: DragEvent<HTMLDivElement>) => {
@@ -244,7 +290,7 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
       }
       const ids = buildProgramDragIds(fileId, app.selectedIds);
       const payload = buildProgramDragPayload(fileId, app.selectedIds);
-      setActiveDraggedFiles(ids);
+      setActiveDraggedFiles(ids, "program");
       e.dataTransfer.setData(PROGRAM_DRAG_MIME, payload);
       e.dataTransfer.effectAllowed = "copy";
     },
@@ -402,7 +448,47 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   const closeMenu = useCallback(() => {
     setMenu(null);
     setRenaming(false);
+    setOpenAlbumSub(false);
   }, []);
+
+  const addProgramsToAlbum = useCallback(
+    async (album: AlbumItem, fileId: string) => {
+      if (!repoId || busy) return;
+      const fileIds = buildProgramDragIds(fileId, app.selectedIds);
+      closeMenu();
+      setBusy(true);
+      setActionError(null);
+      try {
+        const res = await albumAddMember({ repoId, albumId: album.id, fileIds });
+        app.status(t("program.menu.addedToAlbum", { name: album.name, count: res.added }), "ok");
+        app.refresh();
+      } catch (e) {
+        setActionError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [repoId, busy, app, closeMenu, t],
+  );
+
+  const renderAlbumMenuNodes = (nodes: AlbumNode[], depth: number, fileId: string): JSX.Element[] =>
+    nodes.flatMap((node) => {
+      const compatible = containsMedia(effectiveMediaType(node.id, albumById), "program");
+      const item = (
+        <button
+          key={node.id}
+          type="button"
+          className="menu-item"
+          style={depth > 0 ? { paddingLeft: 12 + depth * 12 } : undefined}
+          disabled={busy || !compatible}
+          title={compatible ? node.name : t("program.menu.albumIncompatible")}
+          onClick={() => void addProgramsToAlbum(node, fileId)}
+        >
+          {node.name}
+        </button>
+      );
+      return [item, ...renderAlbumMenuNodes(node.children, depth + 1, fileId)];
+    });
 
   const menuRef = useRef<HTMLDivElement>(null);
   useDismissableLayer({
@@ -700,6 +786,25 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
                 >
                   {t("common.rename")}
                 </button>
+                <div className="menu-sep" />
+                <button
+                  type="button"
+                  className="menu-item has-sub"
+                  onClick={() => setOpenAlbumSub((v) => !v)}
+                >
+                  {t("program.menu.addToAlbum")} <span className="sub-arrow">{openAlbumSub ? "▾" : "▸"}</span>
+                </button>
+                {openAlbumSub && (
+                  <div className="menu-sub">
+                    {albumTree.length === 0 ? (
+                      <div className="menu-item" style={{ opacity: 0.6, cursor: "default" }}>
+                        {t("program.menu.noAlbum")}
+                      </div>
+                    ) : (
+                      renderAlbumMenuNodes(albumTree, 0, menuRow.file_id)
+                    )}
+                  </div>
+                )}
                 <div className="menu-sep" />
                 <button type="button" className="menu-item" onClick={() => void toggleMark(menuRow, "game")}>
                   {menuRow.marks.includes("game") ? "✓ " : ""}{t("program.filter.game")}
