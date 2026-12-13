@@ -258,6 +258,7 @@ fn main() {
             commands::color::color_get,
             commands::color::color_set,
             commands::color::color_extract,
+            commands::color::color_ensure_batch,
             commands::file::file_metadata,
             commands::file::file_query,
             commands::file::file_path,
@@ -270,6 +271,7 @@ fn main() {
             commands::file::file_reverify,
             // 文件标记（D102）：可多值、与类目正交的用户标记；蓝图按它分派行为。
             commands::file::file_set_marks,
+            commands::file::drag::file_start_drag,
             // 播放器面板的旁挂取料：内嵌封面（缓存在 `<hash>.audio-cover.jpg`）与
             // 同名 `.lrc` 歌词（编码自动判定）。无封面 / 无歌词返回 null，不是错误。
             commands::player::player_media,

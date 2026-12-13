@@ -38,9 +38,10 @@
  * 点文字也能切换，观感与「类型」筛选弹层一致（同属本面板的筛选面）。
  */
 
-import type { JSX } from "react";
+import { useState, type JSX } from "react";
 
 import type { Translate } from "../i18n";
+import { hasDraggedFiles, readDraggedFileIds } from "../shared/dragFiles";
 import { FolderIcon, ProgramBadgeIcon } from "./shared/icons";
 import type { ProgramBadgeTier } from "./programpreview/programLink";
 import type { FolderFacet } from "./mediaPreviewView";
@@ -78,6 +79,8 @@ export interface MediaPreviewFoldersProps {
    * 省略 = 不画任何角标（既有行为零回归）。
    */
   badgeTierOf?: (folder: string) => ProgramBadgeTier;
+  /** 拖放文件到文件夹卡片（`folder = null` 表示上一级；`copy = true` 表示复制，否则移动）。 */
+  onDropFiles?: (folder: string | null, fileIds: string[], copy: boolean) => void;
   t: Translate;
 }
 
@@ -96,9 +99,40 @@ export function MediaPreviewFolders({
   onOpen,
   onOpenParent,
   badgeTierOf,
+  onDropFiles,
   t,
 }: MediaPreviewFoldersProps): JSX.Element | null {
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
   if (!hasParent && folders.length === 0) return null;
+
+  const dropHandlers = (targetKey: string, folderArg: string | null) =>
+    onDropFiles
+      ? {
+          onDragOver: (e: React.DragEvent<HTMLButtonElement>) => {
+            if (!hasDraggedFiles(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = e.ctrlKey ? "copy" : "move";
+            setDropTarget(targetKey);
+          },
+          onDragLeave: (e: React.DragEvent<HTMLButtonElement>) => {
+            const related = e.relatedTarget;
+            if (related instanceof Node && e.currentTarget.contains(related)) return;
+            setDropTarget((cur) => (cur === targetKey ? null : cur));
+          },
+          onDrop: (e: React.DragEvent<HTMLButtonElement>) => {
+            if (!hasDraggedFiles(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setDropTarget(null);
+            const ids = readDraggedFileIds(e);
+            if (ids.length > 0) {
+              onDropFiles(folderArg, ids, e.ctrlKey);
+            }
+          },
+        }
+      : {};
+
   return (
     <div className="mp-folders">
       <div className="mp-folder-row">
@@ -107,9 +141,10 @@ export function MediaPreviewFolders({
         {hasParent && (
           <button
             type="button"
-            className="mp-folder mp-folder-up"
+            className={`mp-folder mp-folder-up${dropTarget === "__parent__" ? " drop-target" : ""}`}
             title={t("media.openParentFolder")}
             onClick={onOpenParent}
+            {...dropHandlers("__parent__", null)}
           >
             <FolderIcon />
             <span className="mp-folder-name">{t("media.parentFolder")}</span>
@@ -121,12 +156,13 @@ export function MediaPreviewFolders({
             <button
               key={folder}
               type="button"
-              className="mp-folder"
+              className={`mp-folder${dropTarget === folder ? " drop-target" : ""}`}
               title={`${t("media.openSubtree", { name: label ?? folder })} · ${t(
                 "media.folderCount",
                 { count },
               )}`}
               onClick={() => onOpen(folder)}
+              {...dropHandlers(folder, folder)}
             >
               {/*
                 图标单独包一层 `.tree-folder`：角标是**绝对定位到右下角**的，

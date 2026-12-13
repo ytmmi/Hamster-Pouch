@@ -275,7 +275,7 @@ impl Scanner {
                         .as_ref()
                         .is_some_and(|row| row.content_hash.is_none());
                 let unchanged = unchanged && !needs_audio_upgrade;
-                let want_palette = media_type == MediaType::Image
+                let want_palette = matches!(media_type, MediaType::Image | MediaType::Video)
                     && !unchanged
                     && !palette_locked(existing.as_ref().and_then(|row| row.color_json.as_deref()));
                 let image_probe = (media_type == MediaType::Image && !unchanged)

@@ -12,8 +12,8 @@ use tauri::State;
 use crate::AppState;
 use crate::commands::shared::EmitHp;
 use crate::commands::shared::{
-    AlbumFileItem, ApiAsync, ApiResponse, api_async, api_from_hp, file_to_item, with_repo,
-    with_repo_mut,
+    AlbumFileItem, ApiAsync, ApiResponse, api_async, api_from_hp, attach_colors, file_to_item,
+    with_repo, with_repo_mut,
 };
 
 #[derive(Serialize)]
@@ -451,15 +451,17 @@ pub(crate) fn album_members(
             limit.unwrap_or(500),
             true,
         )?;
+        let mut items: Vec<AlbumFileItem> = rows
+            .into_iter()
+            .map(|(file, owner)| {
+                let mut item = file_to_item(file);
+                item.album_id = Some(owner);
+                item
+            })
+            .collect();
+        attach_colors(db, &mut items)?;
         Ok(AlbumMembersPage {
-            items: rows
-                .into_iter()
-                .map(|(file, owner)| {
-                    let mut item = file_to_item(file);
-                    item.album_id = Some(owner);
-                    item
-                })
-                .collect(),
+            items,
             next_cursor: next.map(|c| c.encode()),
         })
     });

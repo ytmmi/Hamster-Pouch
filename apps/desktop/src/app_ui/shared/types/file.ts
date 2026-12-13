@@ -36,6 +36,8 @@ export interface FileItem {
    * "相册自己的文件"与"来自子相册的文件"分开——用户口径：两者**平行**，不是嵌套。
    */
   album_id?: string | null;
+  /** 调色板主色列表（`#rrggbb`），未提取时为空或省略。 */
+  colors?: string[];
 }
 
 export interface FileMetadataArgs {

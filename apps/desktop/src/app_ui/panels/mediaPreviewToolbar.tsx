@@ -35,12 +35,14 @@ import { useDismissableLayer } from "../menu/useDismissableLayer";
 import type { Translate, TranslationKey } from "../i18n";
 import { ToolbarDropdown, type DropdownOption } from "./mediaPreviewDropdown";
 import {
+  COLOR_FILTER_PRESETS,
   MEDIA_IMAGE_SIZE_MAX,
   MEDIA_IMAGE_SIZE_MIN,
   MEDIA_IMAGE_SIZE_STEP,
   MEDIA_SORT_KEYS,
   MEDIA_VIEW_MODES,
   SORT_DIRECTIONS,
+  normalizeHexColor,
   type ExtensionFacet,
   type MediaSortKey,
   type MediaPreviewMode,
@@ -178,6 +180,153 @@ export function ExtensionFilterDropdown({
   );
 }
 
+/**
+ * 本会话内添加的自定义色彩列表（模块级，不落库）：
+ * 取消选择或点击「清除」后保留色块，仅在退出/重启程序时销毁。
+ */
+let sessionCustomColors: string[] = [];
+
+/** 色彩筛选下拉：按钮 + portal 弹层（预设色块多选 + 自定义取色器 + 清除）。 */
+export function ColorFilterDropdown({
+  selected,
+  onToggle,
+  onClear,
+  t,
+}: {
+  selected: readonly string[];
+  onToggle: (hex: string) => void;
+  onClear: () => void;
+  t: Translate;
+}): JSX.Element {
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [customHex, setCustomHex] = useState("#6b9bd2");
+  const [customColors, setCustomColors] = useState<string[]>(() => sessionCustomColors);
+
+  useDismissableLayer({
+    active: anchor !== null,
+    triggerRef: btnRef,
+    onDismiss: () => setAnchor(null),
+  });
+
+  const selectedSet = new Set(selected.map(normalizeHexColor));
+  const presetSet = new Set(COLOR_FILTER_PRESETS.map((p) => normalizeHexColor(p.hex)));
+
+  const handleAddCustom = () => {
+    const norm = normalizeHexColor(customHex);
+    if (!presetSet.has(norm) && !customColors.includes(norm)) {
+      const next = [...customColors, norm];
+      sessionCustomColors = next;
+      setCustomColors(next);
+    }
+    if (!selectedSet.has(norm)) {
+      onToggle(norm);
+    }
+  };
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        className={`mp-dd mp-filter${selected.length > 0 ? " is-active" : ""}`}
+        aria-haspopup="menu"
+        aria-expanded={anchor ? "true" : "false"}
+        title={t("media.filter.colorHint")}
+        onClick={() => {
+          const rect = btnRef.current?.getBoundingClientRect();
+          if (!rect) return;
+          setAnchor((prev) => (prev ? null : { x: rect.left, y: rect.bottom + 2 }));
+        }}
+      >
+        {selected.length > 0 && (
+          <span
+            className="mp-color-dot"
+            style={{ backgroundColor: selected[0] }}
+            aria-hidden="true"
+          />
+        )}
+        <span className="mp-dd-label">{t("media.filter.color")}</span>
+        <span className="mp-dd-caret">▾</span>
+      </button>
+      {anchor && (
+        <ContextMenu x={anchor.x} y={anchor.y}>
+          <div className="mp-color-pop">
+            <div className="mp-color-grid">
+              {COLOR_FILTER_PRESETS.map((preset) => {
+                const norm = normalizeHexColor(preset.hex);
+                const on = selectedSet.has(norm);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`mp-color-swatch${on ? " is-selected" : ""}`}
+                    style={{ backgroundColor: preset.hex }}
+                    title={t(preset.labelKey)}
+                    aria-label={t(preset.labelKey)}
+                    aria-pressed={on}
+                    onClick={() => onToggle(preset.hex)}
+                  >
+                    {on && <span className="mp-color-check">✓</span>}
+                  </button>
+                );
+              })}
+            </div>
+            {customColors.length > 0 && (
+              <div className="mp-color-custom-list">
+                {customColors.map((hex) => {
+                  const on = selectedSet.has(normalizeHexColor(hex));
+                  return (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`mp-color-swatch${on ? " is-selected" : ""}`}
+                      style={{ backgroundColor: hex }}
+                      title={hex}
+                      aria-label={hex}
+                      aria-pressed={on}
+                      onClick={() => onToggle(hex)}
+                    >
+                      {on && <span className="mp-color-check">✓</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="mp-color-footer">
+              <label className="mp-color-picker-label" title={t("media.filter.colorCustom")}>
+                <input
+                  type="color"
+                  className="mp-color-picker"
+                  value={customHex}
+                  onChange={(e) => setCustomHex(e.target.value)}
+                />
+                <span>{t("media.filter.colorCustom")}</span>
+              </label>
+              <button
+                type="button"
+                className="mp-color-btn"
+                onClick={handleAddCustom}
+              >
+                {t("media.filter.colorAdd")}
+              </button>
+              {selected.length > 0 && (
+                <button
+                  type="button"
+                  className="mp-color-btn mp-color-clear"
+                  onClick={onClear}
+                >
+                  {t("media.filter.colorClear")}
+                </button>
+              )}
+            </div>
+          </div>
+        </ContextMenu>
+      )}
+    </>
+  );
+}
+
 export interface MediaPreviewToolbarProps {
   /**
    * 条目容器的形态（由**视图**派生：`name` 视图 = 列表，其余 = 缩略图网格）。
@@ -191,6 +340,12 @@ export interface MediaPreviewToolbarProps {
   selectedExtensions: readonly string[];
   /** 勾选 / 取消一个后缀。 */
   onToggleExtension: (ext: string) => void;
+  /** 已选中的色彩（空数组 = 不筛，显示全部）。 */
+  selectedColors: readonly string[];
+  /** 切换一个色彩。 */
+  onToggleColor: (hex: string) => void;
+  /** 清空色彩筛选。 */
+  onClearColors: () => void;
   /** 已选中条目数与当前页条目总数（工具条中部的计数文案）。 */
   selectedCount: number;
   totalCount: number;
@@ -217,6 +372,9 @@ export function MediaPreviewToolbar({
   extensions,
   selectedExtensions,
   onToggleExtension,
+  selectedColors,
+  onToggleColor,
+  onClearColors,
   selectedCount,
   totalCount,
   loading,
@@ -264,6 +422,12 @@ export function MediaPreviewToolbar({
         facets={extensions}
         selected={selectedExtensions}
         onToggle={onToggleExtension}
+        t={t}
+      />
+      <ColorFilterDropdown
+        selected={selectedColors}
+        onToggle={onToggleColor}
+        onClear={onClearColors}
         t={t}
       />
       <span className="mp-count" title={loading ? t("media.loadingAllHint") : undefined}>

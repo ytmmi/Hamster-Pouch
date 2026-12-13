@@ -29,6 +29,9 @@ pub(crate) struct AlbumFileItem {
     /// "相册自己的文件"与"来自子相册的文件"分开（用户口径：两者**平行**，不是嵌套）。
     /// `file.query` 的结果没有"所属相册"这一层，一律为 `None`。
     pub(crate) album_id: Option<String>,
+    /// 调色板主色列表（`#rrggbb`），来自 `color_refs` 缓存；未提取或版本过期时为空数组。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) colors: Vec<String>,
 }
 
 /// 文件索引行 → 返回项。
@@ -44,5 +47,41 @@ pub(crate) fn file_to_item(f: FileIndexRow) -> AlbumFileItem {
         width: f.width,
         height: f.height,
         album_id: None,
+        colors: Vec::new(),
     }
+}
+
+/// 从 `color_refs.color_json` 解析调色板颜色列表（与前端 `parsePaletteJson` 同口径）。
+pub(crate) fn parse_palette_colors(color_json: &str) -> Vec<String> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(color_json) else {
+        return Vec::new();
+    };
+    let locked = val.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
+    let version = val.get("version").and_then(|v| v.as_u64());
+    if !locked && version != Some(hp_media::PALETTE_FORMAT_VERSION as u64) {
+        return Vec::new();
+    }
+    val.get("colors")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 批量回填 `items` 的 `colors` 字段（单次 SQL 查询，避免 N+1）。
+pub(crate) fn attach_colors(db: &RepoDb, items: &mut [AlbumFileItem]) -> HpResult<()> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<&str> = items.iter().map(|it| it.id.as_str()).collect();
+    let map = db.list_color_refs_for_files(&ids)?;
+    for item in items.iter_mut() {
+        if let Some(json) = map.get(&item.id) {
+            item.colors = parse_palette_colors(json);
+        }
+    }
+    Ok(())
 }

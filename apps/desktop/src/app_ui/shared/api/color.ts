@@ -32,3 +32,14 @@ export function colorExtract(args: ColorExtractArgs): Promise<string> {
     fileId: args.fileId,
   });
 }
+
+/** 批量补齐图片与视频的调色板缓存（供「色彩」筛选使用） */
+export function colorEnsureBatch(args: {
+  repoId: string;
+  fileIds: string[];
+}): Promise<Record<string, string[]>> {
+  return invokeApi<Record<string, string[]>>("color_ensure_batch", {
+    repoId: args.repoId,
+    fileIds: args.fileIds,
+  });
+}

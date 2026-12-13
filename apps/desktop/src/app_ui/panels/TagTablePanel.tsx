@@ -29,28 +29,25 @@ import { errorTextOf } from "../shared/api/response";
 import { useApp } from "../core/AppContext";
 import { ContextMenu } from "../menu/ContextMenu";
 import { useDismissableLayer } from "../menu/useDismissableLayer";
+import { getActiveDraggedFiles, hasDraggedFiles } from "../shared/dragFiles";
 import type { TagTreeNode } from "../shared/types";
 
-/**
- * 媒体预览拖拽载荷的 MIME（`panels/mediaPreviewSelection.ts` 写入，相册面板同款）。
- *
- * 拖拽过程中**只有 `types` 可读**：`getData` 在 `dragover` 阶段受 HTML5 保护模式限制，
- * 因此"这是媒体拖拽还是 tag 移动"的判据必须用 `types.includes(...)` 写在 `onDragOver`。
- */
 const FILES_MIME = "application/x-hp-files";
 
 /** 从拖拽载荷解析文件 id 列表（非法载荷返回空数组，绝不抛错打断拖放）。 */
 function readFileIds(dt: DataTransfer): string[] {
   const raw = dt.getData(FILES_MIME);
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((x): x is string => typeof x === "string")
-      : [];
-  } catch {
-    return [];
+  if (raw) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((x): x is string => typeof x === "string")
+        : [];
+    } catch {
+      return [];
+    }
   }
+  return getActiveDraggedFiles() ?? [];
 }
 
 /** 树过滤：保留自身或后代满足条件的节点。 */
@@ -345,7 +342,7 @@ export function TagTablePanel(): JSX.Element {
             }}
             onDragOver={(e) => {
               // 媒体载荷优先：拖拽中只能读 `types`（见文件头说明）。
-              if (e.dataTransfer.types.includes(FILES_MIME)) {
+              if (e.dataTransfer.types.includes(FILES_MIME) || hasDraggedFiles(e)) {
                 e.preventDefault();
                 e.stopPropagation();
                 e.dataTransfer.dropEffect = "copy";
@@ -366,7 +363,7 @@ export function TagTablePanel(): JSX.Element {
               setFileDropId((cur) => (cur === node.id ? null : cur));
             }}
             onDrop={(e) => {
-              if (e.dataTransfer.types.includes(FILES_MIME)) {
+              if (e.dataTransfer.types.includes(FILES_MIME) || hasDraggedFiles(e)) {
                 void dropFilesOnNode(node, e);
                 return;
               }
@@ -459,6 +456,7 @@ export function TagTablePanel(): JSX.Element {
               e.preventDefault();
               setFileDropId(null);
               // 媒体落在空白处 = 不指定 tag，什么都不做（不能当成"移到根"）。
+              if (hasDraggedFiles(e)) return;
               if (e.dataTransfer.types.includes(FILES_MIME)) return;
               void dropOnRoot();
             }}

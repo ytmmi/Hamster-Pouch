@@ -286,12 +286,12 @@ pub fn compute(prepared: &Prepared, options: &ScanOptions) -> Computed {
                     ..Computed::default()
                 };
             };
-            let (thumb_status, perceptual, media_info) =
-                process_video(&prepared.path, &content, options);
+            let (thumb_status, perceptual, palette, media_info) =
+                process_video(&prepared.path, &content, options, prepared.want_palette);
             Computed {
                 content: Some(content),
                 perceptual,
-                palette: None,
+                palette,
                 thumb_status: Some(thumb_status),
                 media_info,
                 width: None,
@@ -454,14 +454,21 @@ fn probe_audio(path: &Path, options: &ScanOptions) -> Option<String> {
         .map(|info| info.raw_json)
 }
 
-/// 视频处理：ffprobe 元数据 + ffmpeg 首帧抽帧 + 首帧感知哈希（D12/D15/D16）。
+/// 视频处理：ffprobe 元数据 + ffmpeg 首帧抽帧 + 首帧感知哈希 + 首帧调色板（D12/D15/D16）。
 fn process_video(
     path: &Path,
     content: &ContentHash,
     options: &ScanOptions,
-) -> (ThumbStatus, Option<PerceptualHash>, Option<String>) {
+    want_palette: bool,
+) -> (
+    ThumbStatus,
+    Option<PerceptualHash>,
+    Option<Vec<String>>,
+    Option<String>,
+) {
     let mut thumb_status = ThumbStatus::NotGenerated;
     let mut perceptual: Option<PerceptualHash> = None;
+    let mut palette: Option<Vec<String>> = None;
     let mut media_info: Option<String> = None;
 
     if let Some(ffprobe) = &options.ffprobe_bin
@@ -481,13 +488,19 @@ fn process_video(
                 Ok(()) => {
                     thumb_status = ThumbStatus::Generated;
                     perceptual = hp_hash::dhash_file(&thumb_path).ok();
+                    if want_palette {
+                        palette =
+                            hp_media::extract_palette(&thumb_path, 0, None, options.video_timeout)
+                                .ok()
+                                .map(|p| p.colors);
+                    }
                 }
                 Err(_) => thumb_status = ThumbStatus::Failed,
             }
         }
     }
 
-    (thumb_status, perceptual, media_info)
+    (thumb_status, perceptual, palette, media_info)
 }
 
 #[cfg(test)]

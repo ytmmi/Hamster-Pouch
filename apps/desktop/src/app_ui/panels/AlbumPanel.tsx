@@ -13,6 +13,7 @@ import {
 } from "react";
 
 import * as api from "../shared/api";
+import { getActiveDraggedFiles } from "../shared/dragFiles";
 import { errorTextOf } from "../shared/api/response";
 import { useApp } from "../core/AppContext";
 import { ContextMenu } from "../menu/ContextMenu";
@@ -251,21 +252,24 @@ export function AlbumPanel(): JSX.Element {
     }
   };
 
-  // 拖放加入成员：解析 application/x-hp-files 载荷（JSON.stringify(string[])）
+  // 拖放加入成员：解析 application/x-hp-files 载荷（或回退到原生拖拽共享状态）
   const dropFiles = async (albumId: string, e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDropAlbumId(null);
     if (!app.repoId) return;
     const raw = e.dataTransfer.getData("application/x-hp-files");
-    if (!raw) return;
     let fileIds: string[] = [];
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        fileIds = parsed.filter((x): x is string => typeof x === "string");
+    if (raw) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          fileIds = parsed.filter((x): x is string => typeof x === "string");
+        }
+      } catch {
+        return; // 忽略无效载荷
       }
-    } catch {
-      return; // 忽略无效载荷
+    } else {
+      fileIds = getActiveDraggedFiles() ?? [];
     }
     if (fileIds.length === 0) return;
     try {

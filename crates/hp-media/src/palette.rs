@@ -20,8 +20,9 @@ pub const DEFAULT_PALETTE_SIZE: usize = 8;
 ///
 /// 前端 `apps/desktop/src/app_ui/shared/paletteJson.ts` 的 `PALETTE_FORMAT_VERSION`
 /// 必须与此相等（`pnpm check:panels` 断言）；版本不匹配的缓存按「未提取」处理并自动重算。
-/// 版本历史：1（隐式，无 `version` 字段，色板 6 色）→ 2（色板 8 色 + 显式 `version`）。
-pub const PALETTE_FORMAT_VERSION: u32 = 2;
+/// 版本历史：1（隐式，无 `version` 字段，色板 6 色）→ 2（色板 8 色 + 显式 `version`）
+/// → 3（OKLab 感知 + 彩度/中心加权主色调算法）。
+pub const PALETTE_FORMAT_VERSION: u32 = 3;
 
 /// 调色板提取结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,7 +82,40 @@ pub fn extract_palette(
     Ok(extract_palette_from_image(&img, max_colors))
 }
 
-/// 从**已解码**图像提取主色调；`max_colors` 为 0 时使用 [`DEFAULT_PALETTE_SIZE`]。
+/// 将 sRGB (0..255) 转换为线性 RGB 后再映射到感知均匀的 OKLab 空间 `(L, a, b)`。
+fn srgb_to_oklab(r: u8, g: u8, b: u8) -> [f32; 3] {
+    let to_linear = |u: u8| -> f64 {
+        let v = f64::from(u) / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let lr = to_linear(r);
+    let lg = to_linear(g);
+    let lb = to_linear(b);
+
+    let l = (0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb).cbrt();
+    let m = (0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb).cbrt();
+    let s = (0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb).cbrt();
+
+    [
+        (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s) as f32,
+        (1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s) as f32,
+        (0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s) as f32,
+    ]
+}
+
+fn oklab_distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let dl = a[0] - b[0];
+    let da = a[1] - b[1];
+    let db = a[2] - b[2];
+    (dl * dl + da * da + db * db).sqrt()
+}
+
+/// 从**已解码**图像提取主色调与调色板（OKLab 感知加权 + 中心/彩度显著性 + 感知去重）；
+/// `max_colors` 为 0 时使用 [`DEFAULT_PALETTE_SIZE`]。
 ///
 /// 与 [`extract_palette`] 是**同一份算法**（后者只是先 `image::open` 再委托到这里），
 /// 因此两条路径的结果**逐位相同**——这不是"近似等价"，是同一段代码。
@@ -93,30 +127,116 @@ pub fn extract_palette_from_image(img: &image::DynamicImage, max_colors: usize) 
         max_colors
     };
 
-    let small = img.resize_exact(64, 64, image::imageops::FilterType::Triangle);
+    const SAMPLE_DIM: u32 = 96;
+    const BUCKET_SHIFT: u8 = 3; // 5 位/通道（32^3 桶），保留真实均值而非粗暴对齐到 17 的倍数
+    const OKLAB_MIN_DIST: f32 = 0.055; // 感知去重阈值：避免调色板被近义色占满
+
+    let small = img.resize_exact(
+        SAMPLE_DIM,
+        SAMPLE_DIM,
+        image::imageops::FilterType::Triangle,
+    );
     let rgb = small.to_rgb8();
 
-    let mut counts: HashMap<u32, u32> = HashMap::new();
-    for px in rgb.pixels() {
-        let r = (px[0] >> 4) as u32;
-        let g = (px[1] >> 4) as u32;
-        let b = (px[2] >> 4) as u32;
-        let key = (r << 8) | (g << 4) | b;
-        *counts.entry(key).or_insert(0) += 1;
+    struct BucketAcc {
+        weight: f32,
+        rgb_sum: [f32; 3],
+        lab_sum: [f32; 3],
     }
 
-    let mut buckets: Vec<(u32, u32)> = counts.into_iter().collect();
-    buckets.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut buckets: HashMap<u32, BucketAcc> = HashMap::new();
+    let inv_dim = 1.0 / (SAMPLE_DIM as f32);
+    let two_sigma_sq = 2.0 * 0.38_f32 * 0.38_f32;
 
-    let colors = buckets
+    for (y, row) in rgb.rows().enumerate() {
+        let dy = (y as f32 + 0.5) * inv_dim - 0.5;
+        for (x, px) in row.enumerate() {
+            let dx = (x as f32 + 0.5) * inv_dim - 0.5;
+            let dist_sq = dx * dx + dy * dy;
+            // 空间中心权重：抑制视频黑边/图片白边，突出构图主体
+            let spatial_w = (-dist_sq / two_sigma_sq).exp();
+
+            let r = px[0];
+            let g = px[1];
+            let b = px[2];
+            let lab = srgb_to_oklab(r, g, b);
+            let chroma = (lab[1] * lab[1] + lab[2] * lab[2]).sqrt();
+            // 彩度显著性权重：人眼对有彩色的主体更敏感，同时纯黑白灰图仍能正常归为无彩色
+            let chroma_w = 1.0 + 3.2 * (chroma.min(0.35) / 0.35);
+            let border_neutral_penalty =
+                if chroma < 0.025 && (lab[0] < 0.12 || lab[0] > 0.96) && spatial_w < 0.4 {
+                    0.5
+                } else {
+                    1.0
+                };
+            let w = spatial_w * chroma_w * border_neutral_penalty;
+
+            let key = ((r >> BUCKET_SHIFT) as u32) << 16
+                | ((g >> BUCKET_SHIFT) as u32) << 8
+                | (b >> BUCKET_SHIFT) as u32;
+            let entry = buckets.entry(key).or_insert(BucketAcc {
+                weight: 0.0,
+                rgb_sum: [0.0; 3],
+                lab_sum: [0.0; 3],
+            });
+            entry.weight += w;
+            entry.rgb_sum[0] += f32::from(r) * w;
+            entry.rgb_sum[1] += f32::from(g) * w;
+            entry.rgb_sum[2] += f32::from(b) * w;
+            entry.lab_sum[0] += lab[0] * w;
+            entry.lab_sum[1] += lab[1] * w;
+            entry.lab_sum[2] += lab[2] * w;
+        }
+    }
+
+    struct WeightedColor {
+        key: u32,
+        weight: f32,
+        rgb: [u8; 3],
+        lab: [f32; 3],
+    }
+
+    let mut candidates: Vec<WeightedColor> = buckets
         .into_iter()
-        .take(max_colors)
-        .map(|(key, _)| {
-            let r = ((key >> 8) & 0xF) * 17;
-            let g = ((key >> 4) & 0xF) * 17;
-            let b = (key & 0xF) * 17;
-            format!("#{r:02x}{g:02x}{b:02x}")
+        .filter(|(_, acc)| acc.weight > 0.0)
+        .map(|(key, acc)| {
+            let inv = 1.0 / acc.weight;
+            WeightedColor {
+                key,
+                weight: acc.weight,
+                rgb: [
+                    (acc.rgb_sum[0] * inv).round().clamp(0.0, 255.0) as u8,
+                    (acc.rgb_sum[1] * inv).round().clamp(0.0, 255.0) as u8,
+                    (acc.rgb_sum[2] * inv).round().clamp(0.0, 255.0) as u8,
+                ],
+                lab: [
+                    acc.lab_sum[0] * inv,
+                    acc.lab_sum[1] * inv,
+                    acc.lab_sum[2] * inv,
+                ],
+            }
         })
+        .collect();
+
+    candidates.sort_by(|a, b| b.weight.total_cmp(&a.weight).then(a.key.cmp(&b.key)));
+
+    let mut picked: Vec<WeightedColor> = Vec::with_capacity(max_colors);
+    for candidate in candidates {
+        if picked.len() >= max_colors {
+            break;
+        }
+        if picked
+            .iter()
+            .any(|existing| oklab_distance(existing.lab, candidate.lab) < OKLAB_MIN_DIST)
+        {
+            continue;
+        }
+        picked.push(candidate);
+    }
+
+    let colors = picked
+        .into_iter()
+        .map(|c| format!("#{:02x}{:02x}{:02x}", c.rgb[0], c.rgb[1], c.rgb[2]))
         .collect();
 
     Palette { colors }

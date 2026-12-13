@@ -2,11 +2,11 @@
 
 import { zhCNSource } from "./zh-CN.source";
 import { zhCNProgram } from "./zh-CN.program";
+import { zhCNMediaColor } from "./zh-CN.mediaColor";
 import { statsZhCN } from "./stats";
 
 export const zhCN = {
-  ...zhCNSource,
-  ...zhCNProgram,
+  ...zhCNSource, ...zhCNProgram, ...zhCNMediaColor,
 
   "app.name": "仓鼠颊",
 

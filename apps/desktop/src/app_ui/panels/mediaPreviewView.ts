@@ -681,3 +681,124 @@ export function distributeColumns<T>(items: readonly T[], columns: number): T[][
   });
   return out;
 }
+
+/** 色彩筛选预设色板（覆盖常见色相与无彩色）。 */
+export interface ColorFilterPreset {
+  id: string;
+  hex: string;
+  labelKey:
+    | "media.filter.colorRed"
+    | "media.filter.colorOrange"
+    | "media.filter.colorYellow"
+    | "media.filter.colorGreen"
+    | "media.filter.colorCyan"
+    | "media.filter.colorBlue"
+    | "media.filter.colorPurple"
+    | "media.filter.colorPink"
+    | "media.filter.colorBrown"
+    | "media.filter.colorBlack"
+    | "media.filter.colorGray"
+    | "media.filter.colorWhite";
+}
+
+export const COLOR_FILTER_PRESETS: readonly ColorFilterPreset[] = [
+  { id: "red", hex: "#d96b6b", labelKey: "media.filter.colorRed" },
+  { id: "orange", hex: "#e59866", labelKey: "media.filter.colorOrange" },
+  { id: "yellow", hex: "#e8cf72", labelKey: "media.filter.colorYellow" },
+  { id: "green", hex: "#6fb57f", labelKey: "media.filter.colorGreen" },
+  { id: "cyan", hex: "#5eb8c4", labelKey: "media.filter.colorCyan" },
+  { id: "blue", hex: "#6b9bd2", labelKey: "media.filter.colorBlue" },
+  { id: "purple", hex: "#9e7bc2", labelKey: "media.filter.colorPurple" },
+  { id: "pink", hex: "#dc84a6", labelKey: "media.filter.colorPink" },
+  { id: "brown", hex: "#9c7a65", labelKey: "media.filter.colorBrown" },
+  { id: "black", hex: "#36383c", labelKey: "media.filter.colorBlack" },
+  { id: "gray", hex: "#9aa0a6", labelKey: "media.filter.colorGray" },
+  { id: "white", hex: "#eceef0", labelKey: "media.filter.colorWhite" },
+] as const;
+
+export function normalizeHexColor(hex: string): string {
+  const s = hex.trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(s)) return s;
+  if (/^#[0-9a-f]{3}$/.test(s)) {
+    return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+  }
+  return s;
+}
+
+function parseHexRgb(hex: string): [number, number, number] | null {
+  const norm = normalizeHexColor(hex);
+  if (!/^#[0-9a-f]{6}$/.test(norm)) return null;
+  return [
+    parseInt(norm.slice(1, 3), 16),
+    parseInt(norm.slice(3, 5), 16),
+    parseInt(norm.slice(5, 7), 16),
+  ];
+}
+
+function rgbToOklab(r: number, g: number, b: number): [number, number, number] {
+  const lin = (c: number) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  };
+  const lr = lin(r);
+  const lg = lin(g);
+  const lb = lin(b);
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+/** 感知色彩匹配（OKLab 色相与明度范围 + 无彩色/有彩色隔离）。 */
+export function colorMatchesTarget(paletteHex: string, targetHex: string): boolean {
+  const rgbA = parseHexRgb(paletteHex);
+  const rgbB = parseHexRgb(targetHex);
+  if (!rgbA || !rgbB) return false;
+  const [l1, a1, b1] = rgbToOklab(...rgbA);
+  const [l2, a2, b2] = rgbToOklab(...rgbB);
+  const chroma1 = Math.hypot(a1, b1);
+  const chroma2 = Math.hypot(a2, b2);
+  // 无彩色目标（黑/灰/白）：只匹配低彩度色值，避免灰阶把彩色图拉进来。
+  if (chroma2 < 0.035) {
+    return chroma1 < 0.045 && Math.abs(l1 - l2) <= 0.20;
+  }
+  // 有彩色目标：排除几乎无彩色的纯黑/纯灰/纯白。
+  if (chroma1 < 0.032) return false;
+  const h1 = Math.atan2(b1, a1);
+  const h2 = Math.atan2(b2, a2);
+  let dh = Math.abs(h1 - h2) * (180 / Math.PI);
+  if (dh > 180) dh = 360 - dh;
+  return dh <= 28 && Math.abs(l1 - l2) <= 0.36;
+}
+
+/** 仅支持图像与视频按主色调（`colors[0]`）筛选；未选颜色时不过滤。 */
+export function fileMatchesColors(
+  file: { media_type: string; colors?: readonly string[] },
+  selectedColors: readonly string[],
+): boolean {
+  if (selectedColors.length === 0) return true;
+  if (file.media_type !== "image" && file.media_type !== "video") return false;
+  const dominant = file.colors?.[0];
+  if (!dominant) return false;
+  return selectedColors.some((target) => colorMatchesTarget(dominant, target));
+}
+
+export function filterFilesByColors<T extends { media_type: string; colors?: readonly string[] }>(
+  files: readonly T[],
+  selectedColors: readonly string[],
+): T[] {
+  if (selectedColors.length === 0) return [...files];
+  return files.filter((file) => fileMatchesColors(file, selectedColors));
+}
+
+export function toggleColorFilter(selected: readonly string[], hex: string): string[] {
+  const norm = normalizeHexColor(hex);
+  const exists = selected.some((c) => normalizeHexColor(c) === norm);
+  return exists
+    ? selected.filter((c) => normalizeHexColor(c) !== norm)
+    : [...selected, norm];
+}

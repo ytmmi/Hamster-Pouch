@@ -1,7 +1,9 @@
 //! 色彩参考仓储（D18 / database-schema.md 第 4.5 节）。
 
+use std::collections::HashMap;
+
 use hp_core::{ColorRef, FileId, HpResult};
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::{OptionalExtension, Row, params, types::ToSql};
 
 use crate::repo_db::RepoDb;
 use hp_db::{now_iso, require_nonempty, store_err};
@@ -49,6 +51,41 @@ impl RepoDb {
             )
             .map_err(|e| store_err("删除色彩参考", e))?;
         Ok(())
+    }
+
+    /// 批量读取一组文件的色彩参考 JSON（`file_id -> color_json`）。
+    pub fn list_color_refs_for_files(
+        &self,
+        file_ids: &[&str],
+    ) -> HpResult<HashMap<String, String>> {
+        let mut out = HashMap::new();
+        if file_ids.is_empty() {
+            return Ok(out);
+        }
+        // SQLite 绑定参数上限（默认 999/32766），按 500 一批稳妥分块。
+        for chunk in file_ids.chunks(500) {
+            let placeholders = std::iter::repeat_n("?", chunk.len())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let sql = format!(
+                "SELECT file_id, color_json FROM color_refs WHERE file_id IN ({placeholders})"
+            );
+            let mut stmt = self
+                .conn()
+                .prepare(&sql)
+                .map_err(|e| store_err("批量查询色彩参考", e))?;
+            let params: Vec<&dyn ToSql> = chunk.iter().map(|id| id as &dyn ToSql).collect();
+            let rows = stmt
+                .query_map(params.as_slice(), |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|e| store_err("批量查询色彩参考", e))?;
+            for row in rows {
+                let (file_id, color_json) = row.map_err(|e| store_err("读取色彩参考行", e))?;
+                out.insert(file_id, color_json);
+            }
+        }
+        Ok(out)
     }
 }
 

@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { DragEvent } from "react";
 
 import * as api from "../shared/api";
+import { setActiveDraggedFiles } from "../shared/dragFiles";
 import { useApp } from "../core/AppContext";
 import type { FileItem } from "../shared/types";
 import type { MediaPreviewItem } from "./mediaPreviewData";
@@ -181,8 +182,27 @@ export function useMediaSelection(
       }
       // 载荷 = 拖拽后的选中集（单选时为 [file.id]，否则为现有选中集）
       const payload = app.selectedIds.has(file.id) ? [...app.selectedIds] : [file.id];
+      setActiveDraggedFiles(payload);
       e.dataTransfer.setData("application/x-hp-files", JSON.stringify(payload));
-      e.dataTransfer.effectAllowed = "copy";
+      e.dataTransfer.effectAllowed = "copyMove";
+
+      if (app.repoId && typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+        e.preventDefault();
+        const repoId = app.repoId;
+        void api
+          .fileStartDrag({ repoId, fileIds: payload })
+          .then((res) => {
+            if (res.effect === "move" && res.movedFileIds.length > 0) {
+              app.refresh();
+            }
+          })
+          .catch(() => {
+            // 原生拖拽启动失败时静默忽略
+          })
+          .finally(() => {
+            setActiveDraggedFiles(null);
+          });
+      }
     },
     [app],
   );

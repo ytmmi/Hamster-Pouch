@@ -2206,6 +2206,122 @@ button.danger {
   color: var(--fg-dim);
 }
 
+/* 色彩筛选按钮与弹层 */
+.mp-filter.is-active {
+  border-color: var(--accent);
+}
+
+.mp-color-dot {
+  width: 12px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  flex: none;
+}
+
+.mp-color-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 224px;
+  padding: 8px;
+}
+
+.mp-color-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.mp-color-custom-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.mp-color-swatch {
+  position: relative;
+  width: 28px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.mp-color-swatch:hover {
+  transform: scale(1.1);
+}
+
+.mp-color-swatch.is-selected {
+  box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--accent);
+}
+
+.mp-color-check {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  line-height: 1;
+}
+
+.mp-color-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.mp-color-picker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--fg);
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+}
+
+.mp-color-picker {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.mp-color-btn {
+  padding: 3px 8px;
+  font-size: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, var(--bg-panel));
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.mp-color-btn:hover {
+  border-color: var(--accent);
+}
+
+.mp-color-clear {
+  color: var(--fg-dim);
+}
+
+.mp-folder.drop-target {
+  outline: 2px solid var(--accent);
+  background: var(--accent-soft, rgba(59, 130, 246, 0.15));
+}
+
 /* ===== 图书预览面板 ===== */
 
 /* 封面宽度由面板按设置/滑条下发（`--bp-cover-size`），三种视图共用同一个变量；

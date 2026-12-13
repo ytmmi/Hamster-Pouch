@@ -19,7 +19,7 @@
  */
 
 /** 调色板缓存格式版本；与 Rust `hp_media::PALETTE_FORMAT_VERSION` 必须相等。 */
-export const PALETTE_FORMAT_VERSION = 2;
+export const PALETTE_FORMAT_VERSION = 3;
 
 /** 色彩参考 JSON（`color_refs.color_json` 的形态）。 */
 export interface PaletteJson {

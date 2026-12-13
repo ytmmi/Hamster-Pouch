@@ -138,3 +138,19 @@ export function fileReanalyze(args: FileReanalyzeArgs): Promise<string> {
 export function fileBackfill(): Promise<string> {
   return invokeApi<string>("file_backfill", {});
 }
+
+export interface FileStartDragResult {
+  effect: "copy" | "move" | "cancel" | "none";
+  movedFileIds: string[];
+}
+
+/** 发起系统原生文件拖拽（支持拖出到系统资源管理器移动/复制）。 */
+export function fileStartDrag(args: {
+  repoId: string;
+  fileIds: string[];
+}): Promise<FileStartDragResult> {
+  return invokeApi<FileStartDragResult>("file_start_drag", {
+    repoId: args.repoId,
+    fileIds: args.fileIds,
+  });
+}

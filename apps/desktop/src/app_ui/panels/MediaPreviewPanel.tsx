@@ -52,6 +52,8 @@ import type {
 
 import { resolveSizeUnit, SETTING_KEYS } from "@hamster-pouch/config";
 
+import * as api from "../shared/api";
+import { errorTextOf } from "../shared/api/response";
 import { formatByteSize } from "../shared/format";
 import { usePanelFocusOnActivate } from "../shared/panelFocus";
 import { usePanelForeground } from "../shared/panelForeground";
@@ -83,6 +85,7 @@ import {
   mediaViewClass,
   parentPrefixOf,
   resolveRatio,
+  toggleColorFilter,
   toggleExtension,
 } from "./mediaPreviewView";
 import {
@@ -168,6 +171,8 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
    * 与视图 / 排序的"本会话覆盖"同一口径：只活在面板 state 里，不落库。
    */
   const [selectedExtensions, setSelectedExtensions] = useState<string[]>([]);
+  /** 工具条勾选的**色彩**（空数组 = 不筛，显示全部）。 */
+  const [selectedColors, setSelectedColors] = useState<string[]>([]);
   /**
    * 「显示子树文件」的勾选态（D241，**缺省勾选**；D244 起表述统一为"子树"）。
    *
@@ -262,6 +267,7 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
     scopePath,
     showNestedFiles,
     !folderScope,
+    selectedColors,
   );
 
   /** 分区要显示的卡片（相册视图同样显示，见上面的 `scopePath` / `albumScoped`）。 */
@@ -379,6 +385,16 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
   /** 勾选 / 取消一个后缀（纯函数给出新数组，勾选次序不影响结果）。 */
   const handleToggleExtension = useCallback((ext: string) => {
     setSelectedExtensions((prev) => toggleExtension(prev, ext));
+  }, []);
+
+  /** 切换一个色彩筛选（纯函数给出新数组）。 */
+  const handleToggleColor = useCallback((hex: string) => {
+    setSelectedColors((prev) => toggleColorFilter(prev, hex));
+  }, []);
+
+  /** 清空色彩筛选。 */
+  const handleClearColors = useCallback(() => {
+    setSelectedColors([]);
   }, []);
 
   /**
@@ -837,6 +853,27 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
     ],
   );
 
+  const handleDropOnFolder = useCallback(
+    (folder: string | null, fileIds: string[], copy: boolean) => {
+      if (!folderScope || !app.repoId || !app.sourceId || fileIds.length === 0) return;
+      const targetPath =
+        folder === null
+          ? parentPrefix || undefined
+          : scopePath
+            ? `${scopePath}/${folder}`
+            : folder;
+      const op = copy ? api.fsopsCopy : api.fsopsMove;
+      void op(app.repoId, fileIds, app.sourceId, targetPath)
+        .then(() => {
+          app.refresh();
+        })
+        .catch((err) => {
+          app.status(errorTextOf(app.t, err), "error");
+        });
+    },
+    [folderScope, app, parentPrefix, scopePath],
+  );
+
   return (
     <div
       className="panel mp-panel"
@@ -849,6 +886,9 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
         extensions={extensions}
         selectedExtensions={selectedExtensions}
         onToggleExtension={handleToggleExtension}
+        selectedColors={selectedColors}
+        onToggleColor={handleToggleColor}
+        onClearColors={handleClearColors}
         selectedCount={selectedCount}
         totalCount={items.length}
         loading={loading}
@@ -876,6 +916,7 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
           onOpen={openFolder}
           onOpenParent={openParentFolder}
           badgeTierOf={badgeTierOf}
+          onDropFiles={folderScope && app.sourceId ? handleDropOnFolder : undefined}
           t={app.t}
         />
       )}

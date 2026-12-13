@@ -13,6 +13,7 @@
 //! preview 只管取图，task 只管经 task_shell 起线程并映射三态事件，
 //! 本文件留着其余命令与两个回归用例。
 
+pub(crate) mod drag;
 pub(crate) mod preview;
 pub(crate) mod task;
 
@@ -20,8 +21,8 @@ pub(crate) use task::start_backfill;
 
 use crate::AppState;
 use crate::commands::shared::{
-    AlbumFileItem, ApiResponse, api_from_hp, file_to_item, resolve_file_path, with_repo,
-    with_repo_mut,
+    AlbumFileItem, ApiResponse, api_from_hp, attach_colors, file_to_item, resolve_file_path,
+    with_repo, with_repo_mut,
 };
 use hp_core::{HpError, HpResult, MediaType};
 use hp_media::extract_exif;
@@ -162,8 +163,10 @@ pub(crate) fn file_query(
                 parsed_cursor.as_ref(),
                 limit.unwrap_or(500),
             )?;
+            let mut items: Vec<AlbumFileItem> = rows.into_iter().map(file_to_item).collect();
+            attach_colors(db, &mut items)?;
             Ok(FileQueryPage {
-                items: rows.into_iter().map(file_to_item).collect(),
+                items,
                 next_cursor: next.map(|c| c.encode()),
             })
         })

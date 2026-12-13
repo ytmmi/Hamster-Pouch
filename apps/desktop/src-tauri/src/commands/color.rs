@@ -3,14 +3,19 @@
 //! **D76 迁移状态：已包装**（批次 `color`，2026-09）。三条命令返回
 //! `{ ok, data?, error? }`；`color.extract` 是异步命令，用 [`ApiAsync`]。
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
 use hp_core::{HpError, HpResult, MediaType};
-use hp_media::{encode_palette_json, extract_palette};
+use hp_media::{encode_palette_json, extract_palette, extract_thumbnail};
 use tauri::State;
 
 use crate::AppState;
 use crate::commands::shared::EmitHp;
 use crate::commands::shared::{
-    ApiAsync, ApiResponse, api_async, api_from_hp, resolve_file_path, with_repo, with_repo_mut,
+    ApiAsync, ApiResponse, api_async, api_from_hp, parse_palette_colors, resolve_file_path,
+    with_repo, with_repo_mut,
 };
 
 /// color.get：读取文件色彩参考。
@@ -118,3 +123,137 @@ fn run_color_extract(
 
 // 事件载荷的权威定义在 `hp-dto`（见 `docs/spec/shared-types.md`）。
 use hp_dto::ColorExtractedPayload as ColorExtractedEvent;
+
+/// color.ensureBatch：批量补齐图片与视频的调色板缓存（供媒体预览面板「色彩」筛选使用）。
+///
+/// 优先从已缓存的缩略图（图片/视频首帧）提取调色板，不命中时再回退原文件/ffmpeg 抽帧；
+/// 解码与提取在仓库锁外执行，不阻塞其它界面操作。
+#[tauri::command]
+pub(crate) async fn color_ensure_batch(
+    repo_id: String,
+    file_ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> ApiAsync<HashMap<String, Vec<String>>> {
+    let st = state.inner().clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        run_color_ensure_batch(&st, &repo_id, &file_ids)
+    })
+    .await
+    .unwrap_or_else(|e| Err(HpError::Io(format!("色彩提取线程异常: {e}"))));
+    api_async(api_from_hp(outcome))
+}
+
+struct PendingPaletteItem {
+    file_id: String,
+    media_type: MediaType,
+    content_hash: Option<String>,
+    abs_path: PathBuf,
+}
+
+fn run_color_ensure_batch(
+    state: &AppState,
+    repo_id: &str,
+    file_ids: &[String],
+) -> HpResult<HashMap<String, Vec<String>>> {
+    if file_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut result: HashMap<String, Vec<String>> = HashMap::new();
+    let mut pending: Vec<PendingPaletteItem> = Vec::new();
+
+    with_repo(state, repo_id, |db| {
+        let id_refs: Vec<&str> = file_ids.iter().map(String::as_str).collect();
+        let existing_refs = db.list_color_refs_for_files(&id_refs)?;
+        for id in file_ids {
+            if let Some(json) = existing_refs.get(id) {
+                let colors = parse_palette_colors(json);
+                if !colors.is_empty() {
+                    result.insert(id.clone(), colors);
+                    continue;
+                }
+            }
+            let Some(file) = db.get_file(id)? else {
+                continue;
+            };
+            if !matches!(file.media_type, MediaType::Image | MediaType::Video) {
+                continue;
+            }
+            let Ok(abs_path) = resolve_file_path(db, &file) else {
+                continue;
+            };
+            pending.push(PendingPaletteItem {
+                file_id: id.clone(),
+                media_type: file.media_type,
+                content_hash: file.content_hash.clone(),
+                abs_path,
+            });
+        }
+        Ok(())
+    })?;
+
+    if pending.is_empty() {
+        return Ok(result);
+    }
+
+    let timeout = Duration::from_secs(15);
+    let mut extracted: Vec<(String, Vec<String>)> = Vec::new();
+
+    for item in pending {
+        let colors = match item.media_type {
+            MediaType::Image => {
+                let thumb = item
+                    .content_hash
+                    .as_deref()
+                    .map(|h| state.thumb_cache.path_for_image(h))
+                    .filter(|p| p.exists());
+                let target = thumb.as_deref().unwrap_or(&item.abs_path);
+                extract_palette(target, 0, state.ffmpeg_bin.as_deref(), timeout)
+                    .ok()
+                    .map(|p| p.colors)
+            }
+            MediaType::Video => {
+                let thumb_path = item
+                    .content_hash
+                    .as_deref()
+                    .map(|h| state.thumb_cache.path_for_video(h));
+                let existing_thumb = thumb_path.as_ref().filter(|p| p.exists());
+                if let Some(tp) = existing_thumb {
+                    extract_palette(tp, 0, None, timeout).ok().map(|p| p.colors)
+                } else if let (Some(ffmpeg), Some(tp)) =
+                    (state.ffmpeg_bin.as_deref(), thumb_path.as_ref())
+                {
+                    if let Some(parent) = tp.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    if extract_thumbnail(&item.abs_path, tp, ffmpeg, timeout).is_ok() {
+                        extract_palette(tp, 0, None, timeout).ok().map(|p| p.colors)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        if let Some(c) = colors
+            && !c.is_empty()
+        {
+            extracted.push((item.file_id, c));
+        }
+    }
+
+    if !extracted.is_empty() {
+        with_repo_mut(state, repo_id, |db| {
+            for (file_id, colors) in &extracted {
+                let _ = db.upsert_color_ref(file_id, &encode_palette_json(colors));
+            }
+            Ok(())
+        })?;
+        for (file_id, colors) in extracted {
+            result.insert(file_id, colors);
+        }
+    }
+
+    Ok(result)
+}

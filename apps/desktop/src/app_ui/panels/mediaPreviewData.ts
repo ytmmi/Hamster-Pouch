@@ -23,6 +23,7 @@ import {
   albumCardFacets,
   filesAtTopLevel,
   filesUnderPrefix,
+  filterFilesByColors,
   filterFilesByExtensions,
   folderFacet,
   mediaPreviewRequestTypes,
@@ -102,6 +103,7 @@ export function useMediaPreviewData(
   scopePath: string | null = null,
   includeNested = true,
   albumScoped = false,
+  selectedColors: readonly string[] = [],
 ): MediaPreviewData {
   const app = useApp();
   const [files, setFiles] = useState<FileItem[]>([]);
@@ -281,10 +283,65 @@ export function useMediaPreviewData(
    * 若在渲染处过滤，等于每条渲染路径各写一次筛选，行/列模型的输入也会与实际可见条目错位
    * （虚拟化的行数与网格容器对不上 → 行错位、空白行）。
    */
-  const filteredFiles = useMemo(
+  const extFilteredFiles = useMemo(
     () => filterFilesByExtensions(files, extensions),
     [files, extensions],
   );
+
+  const filteredFiles = useMemo(
+    () => filterFilesByColors(extFilteredFiles, selectedColors),
+    [extFilteredFiles, selectedColors],
+  );
+
+  // 当用户启用色彩筛选时，为尚未缓存调色板的图片/视频按批补齐调色板（一次会话内每个文件只尝试一次）。
+  const attemptedColorIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    attemptedColorIdsRef.current.clear();
+  }, [repoId, refreshKey]);
+
+  useEffect(() => {
+    if (!repoId || selectedColors.length === 0) return;
+    const missingIds = files
+      .filter(
+        (f) =>
+          (f.media_type === "image" || f.media_type === "video") &&
+          (!f.colors || f.colors.length === 0) &&
+          !attemptedColorIdsRef.current.has(f.id),
+      )
+      .map((f) => f.id);
+    if (missingIds.length === 0) return;
+
+    let cancelled = false;
+    for (const id of missingIds) {
+      attemptedColorIdsRef.current.add(id);
+    }
+
+    void (async () => {
+      const BATCH_SIZE = 60;
+      for (let i = 0; i < missingIds.length; i += BATCH_SIZE) {
+        if (cancelled) return;
+        const batch = missingIds.slice(i, i + BATCH_SIZE);
+        try {
+          const map = await api.colorEnsureBatch({ repoId, fileIds: batch });
+          if (cancelled) return;
+          const entries = Object.entries(map);
+          if (entries.length === 0) continue;
+          setFiles((prev) =>
+            prev.map((file) => {
+              const nextColors = map[file.id];
+              return nextColors && nextColors.length > 0 ? { ...file, colors: nextColors } : file;
+            }),
+          );
+        } catch {
+          // 单批提取失败不阻塞其余批次
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [repoId, files, selectedColors]);
 
   const sortedFiles = useMemo(
     () => sortFiles(filteredFiles, sortKey, sortDir),
@@ -302,8 +359,9 @@ export function useMediaPreviewData(
    * 子树卡片由子相册列表给出；"显示子树文件"勾选时才把整棵子树的成员也列进来。
    */
   const ownFiles = useMemo(
-    () => (albumScoped ? files.filter((f) => (f.album_id ?? null) === albumId) : files),
-    [albumScoped, files, albumId],
+    () =>
+      albumScoped ? filteredFiles.filter((f) => (f.album_id ?? null) === albumId) : filteredFiles,
+    [albumScoped, filteredFiles, albumId],
   );
 
   /**

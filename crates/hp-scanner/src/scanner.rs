@@ -594,9 +594,9 @@ impl Scanner {
                 let unchanged = unchanged && !needs_audio_upgrade;
                 // 调色板：仅图片需要；**手动锁定**的色值是用户的判定权，重扫不得覆盖，
                 // 因此这里就把"要不要算"定下来，省掉并行阶段那次无用的重采样。
-                let want_palette = media_type == MediaType::Image
+                let want_palette = matches!(media_type, MediaType::Image | MediaType::Video)
                     && !unchanged
-                    // 被排除的图片不算调色板：那要整张解码，正是"不产衍生产物"要省的工作。
+                    // 被排除的图片/视频不算调色板：那要解码/抽帧，正是"不产衍生产物"要省的工作。
                     && !excluded
                     && !palette_locked(existing.as_ref().and_then(|row| row.color_json.as_deref()));
                 // 图片头**只读一次**（第 43 轮）：这里读到的配额交给并行段限流、读到的
@@ -923,7 +923,8 @@ impl Scanner {
             Some(row) => db.get_color_ref(row.id.as_str())?.map(|c| c.color_json),
             None => None,
         };
-        let want_palette = media_type == MediaType::Image && !palette_locked(color_json.as_deref());
+        let want_palette = matches!(media_type, MediaType::Image | MediaType::Video)
+            && !palette_locked(color_json.as_deref());
         let image_probe =
             (media_type == MediaType::Image).then(|| scan_compute::probe_image(&path));
         let prepared = Prepared {
