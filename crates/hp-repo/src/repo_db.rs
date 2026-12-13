@@ -38,6 +38,8 @@ const REPO_MIGRATIONS: &[&str] = &[
     // 程序忽略清单（`program_ignores`）：全自动扫描的防复发忽略表。
     include_str!("../migrations/repo/0019_program_ignores.sql"),
     include_str!("../migrations/repo/0020_reset_program_icons.sql"),
+    // 数据统计：files.imported_at + media_play_sessions。
+    include_str!("../migrations/repo/0021_stats_and_playback.sql"),
 ];
 
 /// `repo_meta` 里「某源派生参数版本」的键名前缀。

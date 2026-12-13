@@ -11,6 +11,7 @@
 import type { DictZhCN } from "./zh-CN";
 import { zhTWSource } from "./zh-TW.source";
 import { zhTWProgram } from "./zh-TW.program";
+import { statsZhTW } from "./stats";
 
 export const zhTW: Record<keyof DictZhCN, string> = {
   ...zhTWSource,
@@ -1167,4 +1168,5 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "settings.panelCategory.info": "資訊與中繼資料",
   "settings.panelCategory.system": "系統與外掛",
   "settings.panelCategory.other": "其它",
+  ...statsZhTW,
 };

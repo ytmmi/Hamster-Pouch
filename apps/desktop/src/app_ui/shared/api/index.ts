@@ -22,5 +22,6 @@ export * from "./panelMarks";
 export * from "./mcp";
 export * from "./player";
 export * from "./program";
+export * from "./stats";
 export * from "./app";
 export * from "./update";

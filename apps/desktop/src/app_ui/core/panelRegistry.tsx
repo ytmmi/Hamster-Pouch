@@ -36,6 +36,7 @@ import { ProgramPreviewPanel } from "../panels/programpreview/ProgramPreviewPane
 import { ProgramProfilePanel } from "../panels/programprofile/ProgramProfilePanel";
 import { RepoPanel } from "../panels/RepoPanel";
 import { SourcePanel } from "../panels/SourcePanel";
+import { StatsPanel } from "../panels/stats/StatsPanel";
 import { TagRatingPanel } from "../panels/TagRatingPanel";
 import { TagTablePanel } from "../panels/TagTablePanel";
 import { TaskPanel } from "../panels/TaskPanel";
@@ -101,6 +102,7 @@ const RENDERERS: Record<BuiltinPanelId, (ctx: PanelRenderCtx) => JSX.Element> = 
   programpreview: (ctx) => <ProgramPreviewPanel api={ctx.api} />,
   // 程序档案（D262）：持有面板设置（样式 / 统计开关），同样需要激活状态。
   programprofile: (ctx) => <ProgramProfilePanel api={ctx.api} />,
+  stats: (ctx) => <StatsPanel api={ctx.api} />,
   tasks: () => <TaskPanel />,
   plugins: () => <PluginPanel />,
   // 蓝图（D228）：把键盘焦点交给画布——Delete / Backspace 删节点挂在画布上。

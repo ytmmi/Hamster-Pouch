@@ -8,7 +8,7 @@
 
 | 术语 | 指代 | 谁可注册 | 枚举 / 落点 |
 | --- | --- | --- | --- |
-| **面板（Panel）** | dockview 承载单元：仓库、源、相册、媒体预览、图书预览、查看器、**图书阅读器**、图像查看器、元数据、标签/评分、tag表、色彩参考、媒体播放器、**音乐播放器**、**程序预览**、**程序档案**、任务、插件、蓝图 | **宿主内置 19 个面板 + 插件可注册** | 蓝图节点枚举 `control`（**不变**）；`PANEL_IDS` / `panel_layouts` 表 |
+| **面板（Panel）** | dockview 承载单元：仓库、源、相册、媒体预览、图书预览、查看器、**图书阅读器**、图像查看器、元数据、标签/评分、tag表、色彩参考、媒体播放器、**音乐播放器**、**程序预览**、**程序档案**、**数据统计**、任务、插件、蓝图 | **宿主内置 20 个面板 + 插件可注册** | 蓝图节点枚举 `control`（**不变**）；`PANEL_IDS` / `panel_layouts` 表 |
 | **控件（Control）** | 面板**内部**的标准 UI 单元（26 种） | **仅宿主**（D62） | 控件 schema 的 `kind` |
 | **类目（Category）** | 面板内部条目分类（原显示名「类」） | 宿主 | 蓝图节点枚举 `class`（**不变**） |
 
@@ -42,7 +42,7 @@
 
 | 关注点 | 权威实现 | 说明 |
 | --- | --- | --- |
-| 面板注册表（内置 19） | `packages/config/src/panels.ts`（`PanelSpec` / `BUILTIN_PANEL_SPECS`） | **已升级为可注册结构**（2026-09 落地）：`registerPluginPanels` / `unregisterPluginPanels` / `allPanels` 在 `:721` / `:736` / `:746` |
+| 面板注册表（内置 20） | `packages/config/src/panels.ts`（`PanelSpec` / `BUILTIN_PANEL_SPECS`） | **已升级为可注册结构**（2026-09 落地）：`registerPluginPanels` / `unregisterPluginPanels` / `allPanels` 在 `:721` / `:736` / `:746` |
 | 面板 → 组件映射 | `apps/desktop/src/app_ui/core/panelRegistry.tsx`（`allPanelDefs` / `useDockComponents`） | **动态注册路径已落地**（2026-09）：dock 组件按 `allPanels()` 派生，`AppUiApp` 直接消费 |
 | 面板注册的 manifest 侧 | `crates/hp-core/src/plugin_contribution.rs`（`ContributionKind::Panel`） | 声明参数扩展见 `docs/spec/plugin-standard.md` 第 4 节 |
 | 面板校验 | `crates/hp-core/src/plugin_validate.rs`（`PluginManifest::validate`；清单结构在 `plugin.rs`） | 硬错误清单见本文第 7 节 |
@@ -110,7 +110,7 @@
 | `albums`（相册） | **`true`** | **条目分类层 = 相册列表的条目**（每一行就是一个相册条目）；类目的类型分域 = **`album`**（D135）；**标记挂在对象之下**（v3 / D137）；**行点击上报 `mediaType:"album"` + 有效标记**（自动同步标记与用户标记同表落库，D138 / D139；相册没有 `file_marks`，走 `panel_marks` 投影，见下方注记） |
 | `sources`（源） | **`true`** | **条目分类层 = 目录树**（源根及其下的子目录行，`src:<id>` / `dir:<sourceId>/<rel>`）；类目的类型分域 = **`source`**（D135）；**标记挂在对象之下**（v3 / D137，D134 的"与类目树平行"口径已撤销）；**行点击首次上报 `mediaType:"source"` + `sources` 域标记**（D138） |
 | `programpreview`（程序预览） | **`true`** | **D262 裁决 7 开**：`has_class` 只管"能不能挂类目"，而裁决 5 增加了「程序 ⊃ 游戏 / 工具」两个**标记**，标记在结构上挂在**对象**之下（v3 / D137）。若 `false`，那两个新标记在程序预览里根本挂不上去——这是开它的**决定性原则**。**类目类型不新增取值**（仍 9 项）：程序条目的类目用 `unlimited`，细分交给 `program ⊃ {game, tool}` 标记 |
-| 其余 **11** 个（含 `viewer`、**`bookreader`**、`programprofile`） | `false` | 无条目分类；**图书阅读器**只"读一本书"、**程序档案**只"看一个程序"，都不按条目分类（挑书 / 挑程序分别在图书预览与程序预览里做） |
+| 其余 **15** 个（含 `viewer`、**`bookreader`**、`programprofile`、**`stats`**） | `false` | 无条目分类；**图书阅读器**只"读一本书"、**程序档案**只"看一个程序"、**数据统计**看全局聚合，都不按条目分类 |
 
 > **`bookpreview` 的类目（2026-10-10 用户口径 / D102）**：本面板下挂一个**文本**类目
 > （`media_type = text`），其下再分**子类**（`subclass`：epub / txt / md）；**标记**节点
@@ -192,7 +192,7 @@
 
 声明"该面板在蓝图里由哪种节点承载"，让**面板注册表与蓝图节点注册表互相对得上**：
 
-- 内置 19 个面板的 `blueprint_node` 均为 `control`（当前唯一承载面板的节点类型）。
+- 内置 20 个面板的 `blueprint_node` 均为 `control`（当前唯一承载面板的节点类型）。
 - 取值必须命中**已注册的蓝图节点类型**（`docs/spec/blueprint-node-standard.md`）；未命中即硬错误。
 - 该字段是**反向映射**的权威：蓝图侧 `control` 节点的 `panel_id` 是正向引用，两侧一致性由门禁断言（第 8 节）。
 - 若某节点类型声明自己**可承载面板**，它就必须在蓝图中允许 `panel_id` 字段；否则注册表不一致。
@@ -592,7 +592,7 @@
     - **运行统计的三个数**：启动次数 / 累计运行时长 / 最近启动时间。含估值项时以 `≈` 前缀区分（`≈3.5 小时`），悬停说明"含 N 次未结算估算"——裁决 6 的附带要求：估值与实测混在一列里而不加标记，用户看到的"累计 3.5 小时"就分不清哪部分是量出来的。
     - 文件拆分：`panels/programprofile/ProgramProfilePanel.tsx` + `programStyle.ts`（**零依赖**：取值域 / 归一化 / **七块内容的缺值形态表** `PROGRAM_PROFILE_BLOCKS`，门禁据此对账）。
 - **`cargo test -p hp-core`**：面板声明的硬错误清单、命名空间规则、`settings.kind` 白名单、`has_class = false` 的类目拒绝、`mount.overlay_content = false` 的浮层拒绝。
-- **回归**：内置 19 个面板的声明必须能通过校验且与现状一致（**零行为变化**）；插件面板缺失时蓝图可保存且灰显「未接通」。
+- **回归**：内置 20 个面板的声明必须能通过校验且与现状一致（**零行为变化**）；插件面板缺失时蓝图可保存且灰显「未接通」。
 - `pnpm typecheck` / `pnpm build` / `check-line-count` / `check-doc-status` 通过。
 
 ## 9. 落地顺序（强制）

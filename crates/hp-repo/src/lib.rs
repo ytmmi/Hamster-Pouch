@@ -19,6 +19,8 @@ mod repo_db;
 mod source_exclusion_repo;
 mod source_repo;
 mod source_tree;
+mod stats_ranking;
+mod stats_repo;
 mod tag_relation_repo;
 mod tag_repo;
 mod tag_tree;
@@ -37,4 +39,9 @@ pub use purge_repo::{PurgePhase, PurgeResult, SourceDataCounts};
 pub use repo_db::RepoDb;
 pub use source_exclusion_repo::SourceExclusion;
 pub use source_tree::{SourceTree, TreeNode, build_source_tree};
+pub use stats_repo::{
+    BucketBreakdownRow, CalendarDayRow, DayDetailData, DayImportedFileRow, DayPlaySessionRow,
+    DayProgramRunRow, MediaTypeStatRow, RankingItemRow, RecentActivityRow, StatsOverviewData,
+    TimeseriesPointRow, WeekdayHourCellRow,
+};
 pub use tag_tree::{TagTree, TagTreeNode, build_tag_tree};

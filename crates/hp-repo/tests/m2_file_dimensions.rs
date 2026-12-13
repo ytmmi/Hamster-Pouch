@@ -122,11 +122,11 @@ fn rescan_with_dimensions_overwrites() {
 #[test]
 fn schema_version_bumped_to_19() {
     let (dir, db) = temp_db("version");
-    assert_eq!(db.schema_version().expect("读版本失败"), 20);
+    assert_eq!(db.schema_version().expect("读版本失败"), 21);
     let meta = db.meta("schema_version").expect("读镜像失败");
     assert_eq!(
         meta.as_deref(),
-        Some("20"),
+        Some("21"),
         "repo_meta 镜像键必须与权威值同步"
     );
     let _ = std::fs::remove_dir_all(&dir);

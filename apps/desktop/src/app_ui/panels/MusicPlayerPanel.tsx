@@ -48,6 +48,7 @@ import { usePanelActivity } from "../shared/panelActivity";
 import { usePanelFocusOnActivate } from "../shared/panelFocus";
 import { usePanelSettingValue } from "../shared/settingValue";
 import { clampVolume } from "./shared/volume";
+import { usePlaybackStatsTracker } from "./shared/usePlaybackStatsTracker";
 import { publishSettingChanged } from "../core/settingChangeStore";
 import { useApp } from "../core/AppContext";
 import { getMusicPlayRequest, subscribeMusicPlay } from "../core/musicPlayStore";
@@ -190,6 +191,11 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
 
   const selectedFile = app.selectedFile;
   const isAudio = selectedFile?.media_type === "audio";
+  const playbackTracker = usePlaybackStatsTracker({
+    repoId: app.repoId,
+    fileId: isAudio ? (selectedFile?.id ?? null) : null,
+    mediaType: "audio",
+  });
   /** 样式（设置里切换；非法值回落缺省）。 */
   const style = normalizeMusicStyle(usePanelSettingValue("music", "style", panelApi));
   /**
@@ -540,6 +546,7 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
    * - 循环关闭且到头：回到开头并暂停。
    */
   const onEnded = () => {
+    playbackTracker.onEnded();
     const audio = audioRef.current;
     if (!audio) {
       return;
@@ -652,8 +659,14 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
             onTimeUpdate={onTimeUpdate}
             onSeeked={onSeeked}
             onEnded={onEnded}
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
+            onPlay={() => {
+              setPlaying(true);
+              playbackTracker.onPlay();
+            }}
+            onPause={() => {
+              setPlaying(false);
+              playbackTracker.onPause();
+            }}
             aria-label={app.t("music.progress")}
           />
         ) : null}

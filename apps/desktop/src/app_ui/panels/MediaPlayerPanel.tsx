@@ -68,6 +68,7 @@ import { usePanelFocusOnActivate } from "../shared/panelFocus";
 import { usePanelSettingValue } from "../shared/settingValue";
 import { publishSettingChanged } from "../core/settingChangeStore";
 import { useApp } from "../core/AppContext";
+import { usePlaybackStatsTracker } from "./shared/usePlaybackStatsTracker";
 import { canStepPlayable, stepPlayable } from "./music/queueView";
 import { usePlayableQueue } from "./playableQueue";
 import {
@@ -103,6 +104,14 @@ const STAGE_TAP_SLOP_PX = 6;
 
 export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.Element {
   const app = useApp();
+  const trackVideoPlayback = usePanelSettingValue("stats", "trackVideoPlayback", panelApi) !== false;
+  const selectedIsAudio = app.selectedFile?.media_type === "audio";
+  const playbackTracker = usePlaybackStatsTracker({
+    repoId: app.repoId,
+    fileId: app.selectedFile?.id ?? null,
+    mediaType: selectedIsAudio ? "audio" : "video",
+    enabled: selectedIsAudio ? true : trackVideoPlayback,
+  });
   /** 当前加载的视频源（`convertFileSrc` 后的可播 URL）；`null` = 无源。 */
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   /** 当前源的 URL（与 `videoUrl` 同步保存在 ref 里，供异步回调比较"源有没有换"）。 */
@@ -507,6 +516,7 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
 
   /** 播放完成 → 回到首帧并暂停（用户裁决）。 */
   const onEnded = () => {
+    playbackTracker.onEnded();
     const video = videoRef.current;
     if (!video) {
       return;
@@ -598,6 +608,8 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
             onTimeUpdate={onTimeUpdate}
             onSeeked={onSeeked}
             onEnded={onEnded}
+            onPlay={playbackTracker.onPlay}
+            onPause={playbackTracker.onPause}
             aria-label={app.t("player.progress")}
           />
         ) : (

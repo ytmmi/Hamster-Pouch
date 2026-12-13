@@ -2,6 +2,7 @@
 
 import { zhCNSource } from "./zh-CN.source";
 import { zhCNProgram } from "./zh-CN.program";
+import { statsZhCN } from "./stats";
 
 export const zhCN = {
   ...zhCNSource,
@@ -1192,6 +1193,7 @@ export const zhCN = {
   "settings.panelCategory.info": "信息与元数据",
   "settings.panelCategory.system": "系统与插件",
   "settings.panelCategory.other": "其它",
+  ...statsZhCN,
 } as const;
 
 export type DictZhCN = typeof zhCN;

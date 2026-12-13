@@ -203,9 +203,9 @@ impl RepoDb {
                 "INSERT INTO files (id, source_id, relative_path, media_type, subtype,
                      content_hash, content_hash_algo, content_hash_algo_version,
                      perceptual_hash, perceptual_hash_algo, perceptual_hash_algo_version,
-                     size, mtime, scan_time, verify_status, thumb_status, missing_status, media_info_json,
+                     size, mtime, scan_time, imported_at, verify_status, thumb_status, missing_status, media_info_json,
                      width, height)
-                 VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                 VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16, ?17,
                          ?18, ?19)
                  ON CONFLICT(source_id, relative_path) DO UPDATE SET
                      media_type = excluded.media_type,
@@ -218,6 +218,7 @@ impl RepoDb {
                      size = excluded.size,
                      mtime = excluded.mtime,
                      scan_time = excluded.scan_time,
+                     imported_at = COALESCE(files.imported_at, excluded.imported_at),
                      verify_status = excluded.verify_status,
                      thumb_status = excluded.thumb_status,
                      missing_status = excluded.missing_status,

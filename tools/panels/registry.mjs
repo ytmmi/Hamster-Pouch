@@ -44,8 +44,8 @@ check(
   titleMismatch.map((s) => `${s.id}: ${config.PANEL_TITLES[s.id]} != ${s.titleKey}`).join(" | "),
 );
 check(
-  "内置面板恰好 19 个",
-  builtinIds.length === 19,
+  "内置面板恰好 20 个",
+  builtinIds.length === 20,
   `实际 ${builtinIds.length}`,
 );
 

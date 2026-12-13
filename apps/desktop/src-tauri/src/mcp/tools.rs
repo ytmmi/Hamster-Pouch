@@ -223,6 +223,84 @@ pub(crate) fn list() -> Vec<ToolSpec> {
             write: false,
             schema: object(json!({}), &[]),
         },
+        ToolSpec {
+            name: "stats_overview",
+            title: "统计总览",
+            description: "返回当前仓库的综合统计概览：文件总数与占用体积、媒体类型分布、音乐播放总时长、程序运行总时长、相册/标签/批注数，以及今日与近 7 天活动摘要。",
+            write: false,
+            schema: object(json!({}), &[]),
+        },
+        ToolSpec {
+            name: "stats_timeseries",
+            title: "时间序列统计",
+            description: "按分类与时间粒度（day/week/month）查询当前仓库的时间序列统计，包括导入数量、音频/视频播放时长、程序运行时长或阅读批注数。",
+            write: false,
+            schema: object(
+                json!({
+                    "category": {
+                        "type": "string",
+                        "enum": ["import", "audio", "video", "program", "annotation"],
+                        "description": "统计分类。",
+                    },
+                    "granularity": {
+                        "type": "string",
+                        "enum": ["day", "week", "month"],
+                        "description": "聚合粒度，缺省 day。",
+                    },
+                    "startDate": string("起始日期 YYYY-MM-DD（可选）。"),
+                    "endDate": string("结束日期 YYYY-MM-DD（可选）。"),
+                    "mediaTypes": string_array("仅 import 分类有效：筛选媒体类型数组（可选）。"),
+                }),
+                &["category"],
+            ),
+        },
+        ToolSpec {
+            name: "stats_calendar",
+            title: "日历统计",
+            description: "获取当前仓库在指定日期范围内的日历每日汇总（导入数、音频/视频播放时长、程序启动与运行时长、批注数及综合活跃分）。",
+            write: false,
+            schema: object(
+                json!({
+                    "category": {
+                        "type": "string",
+                        "enum": ["all", "import", "audio", "video", "program", "annotation"],
+                        "description": "日历着色分类，缺省 all。",
+                    },
+                    "startDate": string("起始日期 YYYY-MM-DD（可选）。"),
+                    "endDate": string("结束日期 YYYY-MM-DD（可选）。"),
+                }),
+                &[],
+            ),
+        },
+        ToolSpec {
+            name: "stats_day_detail",
+            title: "单日活动明细",
+            description: "查询当前仓库指定日期（YYYY-MM-DD）的完整活动明细：当日导入文件列表与分类统计、音频/视频播放曲目与时长、程序运行记录及批注数。",
+            write: false,
+            schema: object(
+                json!({ "date": string("目标日期 YYYY-MM-DD。") }),
+                &["date"],
+            ),
+        },
+        ToolSpec {
+            name: "stats_ranking",
+            title: "统计排行与分布",
+            description: "查询当前仓库的排行榜与分布数据：常听音频、常用视频、常用程序、媒体类型、媒体源、标签、评分或文件标记分布。",
+            write: false,
+            schema: object(
+                json!({
+                    "kind": {
+                        "type": "string",
+                        "enum": ["audio", "video", "program", "mediaType", "source", "tag", "rating", "mark"],
+                        "description": "排行或分布类别。",
+                    },
+                    "startDate": string("起始日期 YYYY-MM-DD（可选）。"),
+                    "endDate": string("结束日期 YYYY-MM-DD（可选）。"),
+                    "limit": integer("返回条数上限，缺省 20，最大 100。"),
+                }),
+                &["kind"],
+            ),
+        },
     ];
     specs.extend(super::blueprint_tools::read_tools());
     specs.extend(vec![
@@ -660,6 +738,52 @@ pub(crate) fn call(
                 app.state::<AppState>(),
             ),
         )
+        .and_then(to_json),
+        "stats_overview" => {
+            flatten(crate::commands::stats::stats_overview(repo_id, state)).and_then(to_json)
+        }
+        "stats_timeseries" => {
+            let media_types = args
+                .get("mediaTypes")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .collect::<Vec<_>>()
+                });
+            flatten(crate::commands::stats::stats_timeseries(
+                repo_id,
+                req_str(&args, "category")?,
+                opt_str(&args, "granularity").unwrap_or_else(|| "day".to_string()),
+                opt_str(&args, "startDate"),
+                opt_str(&args, "endDate"),
+                media_types,
+                state,
+            ))
+            .and_then(to_json)
+        }
+        "stats_calendar" => flatten(crate::commands::stats::stats_calendar(
+            repo_id,
+            opt_str(&args, "category").unwrap_or_else(|| "all".to_string()),
+            opt_str(&args, "startDate"),
+            opt_str(&args, "endDate"),
+            state,
+        ))
+        .and_then(to_json),
+        "stats_day_detail" => flatten(crate::commands::stats::stats_day_detail(
+            repo_id,
+            req_str(&args, "date")?,
+            state,
+        ))
+        .and_then(to_json),
+        "stats_ranking" => flatten(crate::commands::stats::stats_ranking(
+            repo_id,
+            req_str(&args, "kind")?,
+            opt_str(&args, "startDate"),
+            opt_str(&args, "endDate"),
+            opt_i64(&args, "limit"),
+            state,
+        ))
         .and_then(to_json),
         // 启停复用既有的 plugin.enable / plugin.disable：与「扩展」菜单写同一张
         // plugin_repo_state 表。grants 传空——python-core 只声明 native.code，

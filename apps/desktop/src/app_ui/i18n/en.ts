@@ -12,6 +12,7 @@
 import type { DictZhCN } from "./zh-CN";
 import { enSource } from "./en.source";
 import { enProgram } from "./en.program";
+import { statsEn } from "./stats";
 
 export const en: Record<keyof DictZhCN, string> = {
   ...enSource,
@@ -1180,4 +1181,5 @@ export const en: Record<keyof DictZhCN, string> = {
   "settings.panelCategory.info": "Info and metadata",
   "settings.panelCategory.system": "System and plugins",
   "settings.panelCategory.other": "Other",
+  ...statsEn,
 };
