@@ -20,6 +20,8 @@
 - **AI 打标**：可插拔的提供方、任务队列与结果回写
 - **预览与播放**：ffprobe 元数据、ffmpeg 缩略图与音频波形图、图片查看器、视频 / 音频播放器
 - **图书**：图书预览面板与完整阅读器（目录、阅读选项、书签 / 笔记 / 高亮）
+- **绿色程序**：自动识别与引擎适配（Ren'Py / KRKR2 / Godot）、程序预览与档案、启动与游玩统计
+- **统计与色彩**：统计面板（日历、图表与时长追踪）、调色板提取与 OKLab 色彩筛选
 - **插件与自动化**：插件安装、信任与能力校验；事件蓝图驱动界面自动化
 - **内置 MCP 服务**：可选开启的本机 MCP 端点，供外部 AI 客户端按标准协议读写仓库数据
 - **关于与更新**：「全部设置 → 关于」展示版本、构建时间与许可证；**exe 原地自更新**（下载 → 校验 sha256 → 重启完成替换，失败自动回滚），随包资产变更时改为提示整包替换
@@ -85,14 +87,15 @@ pnpm app:build    # 编译并打出便携发布包
 | --- | --- |
 | `hp-core` | 领域模型（仓库、媒体源、相册、图像、标签、评分），无外部依赖 |
 | `hp-db` / `hp-repo` / `hp-global` / `hp-dict` | SQLite 连接骨架 / 仓库库 / 全局配置库 / tag 词库 |
+| `hp-pathrule` | 媒体源内相对路径前缀排除与可见性纯函数判定 |
 | `hp-scanner` | 媒体源扫描、变更检测、类型判定 |
 | `hp-hash` | BLAKE3 内容哈希与 dHash 感知哈希 |
 | `hp-album` | 相册同步规则与成员维护 |
 | `hp-fsops` | 源间复制 / 剪切 / 移动与操作记录 |
 | `hp-media` | 媒体子进程、ffprobe 元数据、ffmpeg 抽帧与波形图 |
-| `hp-book` | EPUB / Markdown / TXT / PDF 解析、正文与目录 |
+| `hp-book` / `hp-pdf` | EPUB / Markdown / TXT 解析与 PDF 封面 / 逐页栅格化 |
 | `hp-ai` | AI 打标提供方抽象、任务队列与结果回写 |
-| `hp-plugin-host` | 插件发现、安装、信任与能力校验 |
+| `hp-plugin-host` / `hp-plugin-signing` | 插件发现、安装、信任校验与 SHA256SUMS + Ed25519 验签 |
 | `hp-dto` | 跨层 DTO 单一事实来源（生成 `packages/shared-types`） |
 
 ## 配置
@@ -143,10 +146,12 @@ EPUB 排印规则参考了 [Readium CSS](https://github.com/readium/css) 与 [fo
 
 ## 文档
 
+完整索引见 [docs/README.md](docs/README.md)：
+
 - `docs/architecture/` —— 架构总览、决策清单、文件结构
 - `docs/spec/` —— 各域规范（含 README 写作规范 `readme-standard.md`）
 - `docs/rfc/` —— 已确认的决策记录
-- `docs/roadmap/` —— 路线图与阶段计划
+- `docs/roadmap/` —— 路线图与阶段计划（本地工作区）
 
 ## 贡献
 

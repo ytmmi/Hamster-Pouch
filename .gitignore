@@ -19,6 +19,7 @@ dist/
 # 继续下探（因此 `docs/spec/**` 等整目录自动入库）。`docs/architecture/` 需要
 # "放行目录 → 忽略其内容 → 逐个放行文件"三步，顺序不能反（后写的规则生效）。
 docs/*
+!docs/README.md
 !docs/spec/
 !docs/rfc/
 !docs/architecture/
