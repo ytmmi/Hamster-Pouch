@@ -1174,7 +1174,7 @@ check(
   // （2026-09 第四轮拆分：工具条整块渲染落在 `mediaPreviewToolbar.tsx`。）
   // 工具条的第一个控件就是后缀筛选（模式开关删除后它前移），顺序为
   // 筛选 → 计数 → 尺寸滑条 → 视图 / 排序下拉。
-  /<div className="mp-toolbar">\s*\{[\s\S]{0,600}?<ExtensionFilterDropdown/.test(mediaToolbarSrc) &&
+  /<div className="mp-toolbar">[\s\S]{0,600}?<ExtensionFilterDropdown/.test(mediaToolbarSrc) &&
     /<ExtensionFilterDropdown[\s\S]*?className="mp-count"[\s\S]*?className="mp-size"/.test(
       mediaToolbarSrc,
     ) &&

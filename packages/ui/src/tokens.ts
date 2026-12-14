@@ -1,44 +1,93 @@
 /**
- * 设计 tokens：颜色、间距、圆角、字号（供 app_ui 与插件面板共享）。
+ * 前端基础设计 tokens（颜色明度、间距网格、圆角层级、控件尺寸、阴影、字号）。
  *
- * 与 `apps/desktop/src/app_ui/shared/styles.css` 的 CSS 变量保持同一语义。
+ * 依据 `docs/spec/ui-foundation-standard.md` 制定，供 `app_ui` 与插件受控控件共享；
+ * 与 `apps/desktop/src/app_ui/shared/styles.css` 的 CSS 变量保持同一语义与配对口径。
  */
 
 export const COLORS = {
   light: {
-    bg: "#f5f6f8",
+    bgSunken: "#eceef2",
+    bg: "#f4f5f7",
     panel: "#ffffff",
-    border: "#d9dde3",
-    text: "#1f2328",
-    textDim: "#6b7280",
-    accent: "#3b82f6",
+    bgRaised: "#ffffff",
+    bgOverlay: "#ffffff",
+    border: "#d4d8de",
+    borderSubtle: "rgba(15, 23, 42, 0.08)",
+    text: "#181b20",
+    textDim: "#525866",
+    textMuted: "#6e7585",
+    accent: "#2563eb",
+    onAccent: "#ffffff",
+    warning: "#d97706",
     danger: "#dc2626",
-    ok: "#16a34a",
+    onDanger: "#ffffff",
+    ok: "#15803d",
+    onOk: "#ffffff",
+    focusRing: "#2563eb",
   },
   dark: {
-    bg: "#1e1f22",
-    panel: "#26282c",
-    border: "#3a3d42",
-    text: "#e6e7e9",
-    textDim: "#9aa0a6",
+    bgSunken: "#141619",
+    bg: "#1a1c20",
+    panel: "#22252a",
+    bgRaised: "#2a2e34",
+    bgOverlay: "#31363d",
+    border: "#363b42",
+    borderSubtle: "rgba(255, 255, 255, 0.08)",
+    text: "#eceef2",
+    textDim: "#9ba1ae",
+    textMuted: "#747b89",
     accent: "#60a5fa",
+    onAccent: "#0f172a",
+    warning: "#fbbf24",
     danger: "#f87171",
+    onDanger: "#0f172a",
     ok: "#4ade80",
+    onOk: "#0f172a",
+    focusRing: "#60a5fa",
   },
 } as const;
 
+/** 4px / 8px 空间网格（`xs` 仅用于极紧凑分隔或描边偏移）。 */
 export const SPACE = {
+  none: 0,
   xs: 2,
   sm: 4,
   md: 8,
   lg: 12,
   xl: 16,
+  xxl: 24,
+  xxxl: 32,
 } as const;
 
+/**
+ * 圆角层级（参考 Apple HIG 连续曲率与体量分级）。
+ *
+ * 嵌套容器应使用 `concentricRadius(outer, padding)` 计算内层圆角，避免外圆内方顶角。
+ */
 export const RADIUS = {
-  sm: 2,
-  md: 4,
-  lg: 6,
+  xs: 2,
+  sm: 4,
+  md: 6,
+  lg: 8,
+  xl: 12,
+  full: 9999,
+} as const;
+
+/** 同心圆角计算（Apple HIG Concentricity）：`max(minRadius, outerRadius - padding)`。 */
+export function concentricRadius(
+  outerRadius: number,
+  padding: number,
+  minRadius: number = RADIUS.xs,
+): number {
+  return Math.max(minRadius, outerRadius - padding);
+}
+
+/** 统一控件高度档位（同一水平行内控件必须共享同一高度档位）。 */
+export const CONTROL_HEIGHT = {
+  sm: 28,
+  md: 32,
+  lg: 36,
 } as const;
 
 /**
@@ -46,23 +95,21 @@ export const RADIUS = {
  *
  * 只给**档位**，像素与不透明度集中在这里；`alpha` 分浅色/深色——同一档位在深色主题下
  * 需要更高的不透明度才有等效层次感，这与 `COLORS` 分主题是同一个理由。
- *
- * `md` 刻意等于宿主既有浮动窗口的观感（`apps/desktop/src/app_ui/shared/styles.css` 的
- * `--dv-floating-box-shadow`：浅色 `0 8px 32px rgba(0,0,0,.15)`、深色 `…,.4`），
- * 于是**蓝图未声明档位时视觉零变化**——这是浮层容器渲染的默认档位。
  */
 export const SHADOW = {
   none: { y: 0, blur: 0, alpha: { light: 0, dark: 0 } },
-  sm: { y: 2, blur: 8, alpha: { light: 0.12, dark: 0.3 } },
-  md: { y: 8, blur: 32, alpha: { light: 0.15, dark: 0.4 } },
-  lg: { y: 16, blur: 48, alpha: { light: 0.26, dark: 0.52 } },
+  sm: { y: 2, blur: 8, alpha: { light: 0.1, dark: 0.36 } },
+  md: { y: 8, blur: 24, alpha: { light: 0.14, dark: 0.45 } },
+  lg: { y: 16, blur: 48, alpha: { light: 0.2, dark: 0.56 } },
 } as const;
 
+/** 桌面端字号阶梯（正文基准 13px）。 */
 export const FONT_SIZE = {
-  xs: 10,
-  sm: 11,
-  md: 12,
+  xs: 11,
+  sm: 12,
+  md: 13,
   lg: 14,
+  xl: 16,
 } as const;
 
 /** 主题名。 */

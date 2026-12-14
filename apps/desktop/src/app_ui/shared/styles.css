@@ -1,40 +1,72 @@
 /* app_ui 正式界面样式 — 深色专业主题 */
 
 :root {
-  /* 默认：白天模式（浅色）—— 白色为强调色 */
+  /* 基础设计 Token：浅色模式（表面明度 + 阴影区分层级，严禁同极性白底白字） */
+  --bg-sunken: #eceef2;
   --bg: #f4f5f7;
   --bg-2: #ffffff;
-  --bg-3: #eceef1;
+  --bg-3: #eceef2;
+  --bg-raised: #ffffff;
+  --bg-overlay: #ffffff;
   --bg-panel: #f8f9fb;
-  --bg-hover: rgba(15, 23, 42, 0.06);
-  --bg-selected: #e9f1ff;
+  --bg-hover: rgba(15, 23, 42, 0.05);
+  --bg-active: rgba(15, 23, 42, 0.1);
+  --bg-selected: rgba(37, 99, 235, 0.1);
   --border: #d4d8de;
-  --fg: #1f2328;
-  --fg-dim: #6b7280;
-  --accent: #ffffff;
-  --accent-border: #b8bcc2;
-  --focus-ring: #3b82f6;
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --fg: #181b20;
+  --fg-dim: #525866;
+  --fg-muted: #6e7585;
+  --accent: #2563eb;
+  --on-accent: #ffffff;
+  --accent-border: #2563eb;
+  --focus-ring: #2563eb;
   --warning: #d97706;
-  --success: #16a34a;
-  --cross-tag: #2f80ed;
+  --success: #15803d;
+  --cross-tag: #2563eb;
   --sel-bg: #ffffff;
   --sel-border: #b8bcc2;
-  /*
-   * 媒体预览的**选中框**（D117）。`--sel-border` 是浅灰细线，且浅色主题下
-   * `--sel-bg` 与 `--bg-2` 同为白色 —— 选中与未选中只差 1px 灰边，等于没有提示。
-   * 因此选中另给一组更重的 token：饱和蓝环 + 淡蓝底，一眼能看出"点了哪个"。
-   */
-  --sel-ring: #2f6fed;
-  --sel-ring-bg: #e9f1ff;
-  --active-bg: #ffffff;
-  --active-fg: #1f2328;
-  --hover-border: #b8bcc2;
-  --progress: #6b7280;
-  --danger: #d93025;
-  --ok: #1a7f37;
+  --sel-ring: #2563eb;
+  --sel-ring-bg: rgba(37, 99, 235, 0.1);
+  --active-bg: #2563eb;
+  --active-fg: #ffffff;
+  --hover-border: #9aa1ae;
+  --progress: #2563eb;
+  --danger: #dc2626;
+  --on-danger: #ffffff;
+  --ok: #15803d;
+  --on-ok: #ffffff;
   --media-bg: #ffffff;
-  --scroll-thumb: rgba(128, 128, 128, 0.4);
-  --scroll-thumb-hover: rgba(128, 128, 128, 0.65);
+  --scroll-thumb: rgba(15, 23, 42, 0.24);
+  --scroll-thumb-hover: rgba(15, 23, 42, 0.42);
+
+  /* 空间网格（4px / 8px） */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* 圆角层级（Apple HIG 同心圆角基准） */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-full: 9999px;
+
+  /* 统一控件高度档位 */
+  --control-h-sm: 28px;
+  --control-h-md: 32px;
+  --control-h-lg: 36px;
+
+  /* 阴影与微动效 */
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.08);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.12);
+  --shadow-lg: 0 16px 48px rgba(15, 23, 42, 0.18);
+  --motion-fast: 120ms cubic-bezier(0.2, 0, 0, 1);
+  --motion-normal: 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 * {
@@ -150,12 +182,12 @@ body {
   top: 30px;
   left: 0;
   min-width: 220px;
-  background: var(--bg-3);
+  background: var(--bg-raised);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 6px;
+  border-radius: var(--radius-lg);
+  padding: var(--space-1);
   z-index: 100;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-md);
 }
 
 .menu-item {
@@ -167,11 +199,12 @@ body {
   color: var(--fg);
   padding: 6px 8px;
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
+  transition: background var(--motion-fast), color var(--motion-fast);
 }
 
 .menu-item:hover {
-  background: var(--bg-2);
+  background: var(--bg-hover);
 }
 
 .menu-item.grow {
@@ -331,34 +364,134 @@ body {
 
 input,
 select {
-  background: var(--bg);
+  background: var(--bg-2);
   border: 1px solid var(--border);
   color: var(--fg);
-  padding: 4px 6px;
-  border-radius: 4px;
+  padding: 5px 8px;
+  border-radius: var(--radius-md);
   min-width: 0;
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+
+input:focus-visible,
+select:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 button {
-  background: var(--bg-3);
+  background: var(--bg-2);
   border: 1px solid var(--border);
   color: var(--fg);
-  padding: 4px 10px;
-  border-radius: 4px;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
   cursor: pointer;
+  transition: background var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast);
 }
 
 button:hover:not(:disabled) {
+  background: var(--bg-hover);
   border-color: var(--hover-border);
 }
 
 button:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
 button.danger {
   color: var(--danger);
+}
+
+/* 基础标准控件类（docs/spec/ui-foundation-standard.md） */
+.hp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-h-md);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.hp-btn-sm {
+  height: var(--control-h-sm);
+  padding: 0 10px;
+  font-size: 12px;
+  gap: var(--space-1);
+}
+
+.hp-btn-lg {
+  height: var(--control-h-lg);
+  padding: 0 var(--space-4);
+  font-size: 14px;
+}
+
+.hp-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.hp-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  border-color: var(--accent);
+}
+
+.hp-btn-secondary {
+  background: var(--bg-2);
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.hp-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+.hp-btn-ghost:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+}
+
+.hp-btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-danger);
+}
+
+.hp-btn-danger:hover:not(:disabled) {
+  filter: brightness(1.06);
+  border-color: var(--danger);
+}
+
+.hp-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  padding: 0;
+  border-radius: var(--radius-md);
+}
+
+.hp-icon-btn.hp-btn-sm {
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
 
 .placeholder {
@@ -1346,14 +1479,32 @@ button.danger {
 .mp-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  /* 面板窄到放不下「筛选 + 计数 + 尺寸 + 两个下拉」时换行，而不是把右侧下拉挤没。 */
+  gap: var(--space-2);
   flex-wrap: wrap;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.mp-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mp-toolbar-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  flex: none;
 }
 
 .mp-count {
   margin-left: auto;
   color: var(--fg-dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* ── 子文件夹分区（D241）───────────────────────────────────────────────────
@@ -2058,28 +2209,59 @@ button.danger {
 .mp-size {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  height: var(--control-h-sm);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-subtle);
   flex: none;
   white-space: nowrap;
 }
 
 .mp-size-label {
+  font-size: 12px;
   color: var(--fg-dim);
 }
 
 .mp-size-range {
-  width: 96px;
-  /* 原生 range 的滑块高度由浏览器给，这里只约束宽度，避免在工具条里抢宽度。 */
+  -webkit-appearance: none;
+  appearance: none;
+  width: 88px;
   min-width: 0;
+  height: 4px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--border);
+  cursor: pointer;
+}
+
+.mp-size-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  border: 2px solid var(--bg-2);
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--motion-fast);
+}
+
+.mp-size-range:hover:not(:disabled)::-webkit-slider-thumb {
+  transform: scale(1.15);
 }
 
 .mp-size-range:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .mp-size-value {
   color: var(--fg-dim);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   /* 数字变化时宽度不跳（右对齐且定宽够 3 位数）。 */
   min-width: 26px;
   text-align: right;
@@ -2089,15 +2271,20 @@ button.danger {
 .mp-dd {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
+  height: var(--control-h-sm);
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  font-weight: 500;
   flex: none;
   max-width: 200px;
   white-space: nowrap;
 }
 
 .mp-dd:disabled {
-  opacity: 0.45;
-  cursor: default;
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .mp-dd-label,
@@ -2172,7 +2359,7 @@ button.danger {
 }
 
 .mp-ext-row:hover {
-  background: var(--active-bg);
+  background: var(--bg-hover);
 }
 
 /* 行内的原生复选框：只固定占位与配色，尺寸交给浏览器（用户缩放 / 系统设置会改它，
@@ -4316,35 +4503,46 @@ button.danger {
 /* ===== 黑暗模式（深色） ===== */
 
 .app-root.theme-dark {
-  --bg: #1b1d21;
-  --bg-2: #232629;
-  --bg-3: #2b2f33;
+  --bg-sunken: #141619;
+  --bg: #1a1c20;
+  --bg-2: #22252a;
+  --bg-3: #2a2e34;
+  --bg-raised: #2a2e34;
+  --bg-overlay: #31363d;
   --bg-panel: #1e2126;
-  --bg-hover: rgba(255, 255, 255, 0.07);
-  --bg-selected: rgba(74, 163, 255, 0.18);
-  --border: #3a3f45;
-  --fg: #e6e8ea;
-  --fg-dim: #9aa1a8;
-  --accent: #4aa3ff;
-  --accent-border: #4aa3ff;
-  --focus-ring: #4aa3ff;
-  --warning: #eab308;
-  --success: #3fb950;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-active: rgba(255, 255, 255, 0.11);
+  --bg-selected: rgba(96, 165, 250, 0.18);
+  --border: #363b42;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --fg: #eceef2;
+  --fg-dim: #9ba1ae;
+  --fg-muted: #747b89;
+  --accent: #60a5fa;
+  --on-accent: #0f172a;
+  --accent-border: #60a5fa;
+  --focus-ring: #60a5fa;
+  --warning: #fbbf24;
+  --success: #4ade80;
   --cross-tag: #7cc4ff;
-  --sel-bg: rgba(74, 163, 255, 0.12);
-  --sel-border: #4aa3ff;
-  /* 深色下"更重的选中"只加亮度/不透明度：蓝环本来就亮，底色调到能透出缩略图。 */
-  --sel-ring: #63b3ff;
-  --sel-ring-bg: rgba(74, 163, 255, 0.22);
-  --active-bg: #4aa3ff;
+  --sel-bg: rgba(96, 165, 250, 0.12);
+  --sel-border: #60a5fa;
+  --sel-ring: #60a5fa;
+  --sel-ring-bg: rgba(96, 165, 250, 0.22);
+  --active-bg: #2563eb;
   --active-fg: #ffffff;
-  --hover-border: #4aa3ff;
-  --progress: #4aa3ff;
-  --danger: #ff5f56;
-  --ok: #3fb950;
+  --hover-border: #60a5fa;
+  --progress: #60a5fa;
+  --danger: #f87171;
+  --on-danger: #0f172a;
+  --ok: #4ade80;
+  --on-ok: #0f172a;
   --media-bg: #000000;
-  --scroll-thumb: rgba(180, 180, 180, 0.4);
-  --scroll-thumb-hover: rgba(180, 180, 180, 0.65);
+  --scroll-thumb: rgba(255, 255, 255, 0.22);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.38);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.36);
+  --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.56);
 }
 
 /* ===== dockview 主题强制覆盖（浅色，默认白天） ===== */
@@ -5848,9 +6046,9 @@ button.danger {
  * 消失的（用户只能勾选、找不到确认）。禁用态也保持灰底，让按钮始终可辨认。
  */
 .pp-btn.primary {
-  background: var(--focus-ring);
-  border-color: var(--focus-ring);
-  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
 }
 
 .pp-btn.primary:hover:not(:disabled) {
@@ -6809,13 +7007,13 @@ button.danger {
   padding: 0 18px;
   font-size: 13px;
   font-weight: 600;
-  border: 1px solid var(--focus-ring);
-  border-radius: 6px;
-  background: var(--focus-ring);
-  color: #fff;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: var(--on-accent);
   cursor: pointer;
   flex: 0 0 auto;
-  transition: filter 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+  transition: filter var(--motion-fast), background var(--motion-normal), border-color var(--motion-normal);
 }
 
 .pf-launch:hover:not(:disabled) {
@@ -6828,8 +7026,9 @@ button.danger {
 }
 
 .pf-launch.running {
-  background: var(--success, #3ba55d);
-  border-color: var(--success, #3ba55d);
+  background: var(--ok);
+  border-color: var(--ok);
+  color: var(--on-ok);
 }
 
 .pf-exe-picker {
@@ -6848,14 +7047,14 @@ button.danger {
 }
 
 .pf-launch-btn {
-  height: 32px;
+  height: var(--control-h-md);
   padding: 0 18px;
   font-size: 13px;
   font-weight: 600;
-  border: 1px solid var(--focus-ring);
-  border-radius: 6px;
-  background: var(--focus-ring);
-  color: #fff;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: var(--on-accent);
   cursor: pointer;
   align-self: flex-start;
 }

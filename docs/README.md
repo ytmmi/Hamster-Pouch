@@ -26,6 +26,7 @@
 | --- | --- | --- |
 | [panel-standard.md](spec/panel-standard.md) | 内置面板注册表与插件面板声明规范 | `pnpm check:panels`、`pnpm check:doc-facts` |
 | [control-standard.md](spec/control-standard.md) | 面板内部 26 种标准控件 schema 与校验 | `pnpm check:controls`、`pnpm check:doc-facts` |
+| [ui-foundation-standard.md](spec/ui-foundation-standard.md) | 前端基础设计规范（色彩明度、圆角、控件尺寸与布局美学） | — |
 | [blueprint-node-standard.md](spec/blueprint-node-standard.md) | 12 种内置蓝图节点类型、端口与边规则 | `pnpm check:blueprint-nodes`、`pnpm check:doc-facts` |
 | [settings-standard.md](spec/settings-standard.md) | 「全部设置」系统界面与设置注册表 | `pnpm check:settings`、`pnpm check:settings-ui` |
 | [commands-events.md](spec/commands-events.md) | Tauri 命令与事件契约目录 | `pnpm check:commands`、`pnpm check:event-names` |

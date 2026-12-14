@@ -977,20 +977,18 @@ export default async function run() {
       "脚注里的「添加选中的程序」就被顶到窗口外——用户看到的是「只能勾选、没有确定按钮」",
   );
   check(
-    "P7 候选抽屉的提交按钮**看得见**（`.pp-btn.primary` 实心底色，不靠白色的 `--accent` 文字）",
+    "P7 候选抽屉的提交按钮**看得见**（`.pp-btn.primary` 实心底色 + 成对 `--on-accent` 前景字）",
     (() => {
-      // 浅色主题的 `--accent` 是 #ffffff；`color: var(--accent)` + transparent 背景
-      // = 白字白底，按钮等于隐形。提交键必须有实心背景。
+      // 提交键必须有实心强调背景与成对前景字（不依赖白底白字）。
       const primary = /\.pp-btn\.primary\s*\{([\s\S]*?)\}/.exec(stylesSrc)?.[1] ?? "";
       const base = /\.pp-btn\s*\{([\s\S]*?)\}/.exec(stylesSrc)?.[1] ?? "";
       return (
-        /background:\s*var\(--focus-ring\)/.test(primary) &&
-        !/color:\s*var\(--accent\)/.test(primary) &&
+        /background:\s*var\(--accent\)/.test(primary) &&
+        /color:\s*var\(--on-accent\)/.test(primary) &&
         /border:\s*1px solid var\(--border\)/.test(base)
       );
     })(),
-    "抽屉脚注曾把确认键画成白字白底（`--accent` 在浅色主题就是白色），" +
-      "用户勾了候选也找不到「添加选中的程序」；按钮基线还引用了不存在的 `--line` / `--bg-control`",
+    "抽屉脚注确认键必须使用实心强调底色与成对前景字（`--accent` + `--on-accent`），避免白底白字或对比度不足",
   );
   check(
     "P7 面板按职责拆分（主面板 / 工具条 / 候选抽屉 / 纯逻辑 / 取数 / 会话 / 单元格 / 图标）",

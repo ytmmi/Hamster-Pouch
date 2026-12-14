@@ -416,20 +416,22 @@ export function MediaPreviewToolbar({
 
   return (
     <div className="mp-toolbar">
-      {/* 后缀名筛选：候选与计数都来自**当前来源/相册**（`extensions` 由面板算好传进来），
-          一个都不勾就是显示全部——因此这里没有"全部"这个特殊选项。 */}
-      <ExtensionFilterDropdown
-        facets={extensions}
-        selected={selectedExtensions}
-        onToggle={onToggleExtension}
-        t={t}
-      />
-      <ColorFilterDropdown
-        selected={selectedColors}
-        onToggle={onToggleColor}
-        onClear={onClearColors}
-        t={t}
-      />
+      <div className="mp-toolbar-group">
+        {/* 后缀名筛选：候选与计数都来自**当前来源/相册**（`extensions` 由面板算好传进来），
+            一个都不勾就是显示全部——因此这里没有"全部"这个特殊选项。 */}
+        <ExtensionFilterDropdown
+          facets={extensions}
+          selected={selectedExtensions}
+          onToggle={onToggleExtension}
+          t={t}
+        />
+        <ColorFilterDropdown
+          selected={selectedColors}
+          onToggle={onToggleColor}
+          onClear={onClearColors}
+          t={t}
+        />
+      </div>
       <span className="mp-count" title={loading ? t("media.loadingAllHint") : undefined}>
         {selectedCount > 0
           ? t("media.selectedCount", {
@@ -440,42 +442,45 @@ export function MediaPreviewToolbar({
             ? t("media.loadingAll", { count: totalCount })
             : t("media.itemCount", { count: totalCount })}
       </span>
-      {/* 图片尺寸滑条：位置固定在「视图」**左边**（用户口径），只影响三种缩略图视图
-          ——`name`（列表）没有缩略图，因此在那个视图下置灰。 */}
-      <span className="mp-size">
-        <span className="mp-size-label">{t("media.settings.imageSize")}</span>
-        <input
-          type="range"
-          className="mp-size-range"
-          min={MEDIA_IMAGE_SIZE_MIN}
-          max={MEDIA_IMAGE_SIZE_MAX}
-          step={MEDIA_IMAGE_SIZE_STEP}
-          value={imageSize}
-          disabled={previewMode !== "thumb"}
-          aria-label={t("media.settings.imageSize")}
-          title={
-            previewMode !== "thumb"
-              ? t("media.sizeOnlyInThumb")
-              : `${t("media.imageSizeHint")} — ${imageSize}px`
-          }
-          onChange={(e) => onChooseImageSize(Number(e.target.value))}
+      <span className="mp-toolbar-sep" aria-hidden="true" />
+      <div className="mp-toolbar-group">
+        {/* 图片尺寸滑条：位置固定在「视图」**左边**（用户口径），只影响三种缩略图视图
+            ——`name`（列表）没有缩略图，因此在那个视图下置灰。 */}
+        <span className="mp-size">
+          <span className="mp-size-label">{t("media.settings.imageSize")}</span>
+          <input
+            type="range"
+            className="mp-size-range"
+            min={MEDIA_IMAGE_SIZE_MIN}
+            max={MEDIA_IMAGE_SIZE_MAX}
+            step={MEDIA_IMAGE_SIZE_STEP}
+            value={imageSize}
+            disabled={previewMode !== "thumb"}
+            aria-label={t("media.settings.imageSize")}
+            title={
+              previewMode !== "thumb"
+                ? t("media.sizeOnlyInThumb")
+                : `${t("media.imageSizeHint")} — ${imageSize}px`
+            }
+            onChange={(e) => onChooseImageSize(Number(e.target.value))}
+          />
+          <span className="mp-size-value">{imageSize}</span>
+        </span>
+        <ToolbarDropdown
+          labelKey="media.settings.view"
+          currentLabel={t(viewLabelKey(view))}
+          options={viewOptions}
+          t={t}
+          onSelect={onChooseView}
         />
-        <span className="mp-size-value">{imageSize}</span>
-      </span>
-      <ToolbarDropdown
-        labelKey="media.settings.view"
-        currentLabel={t(viewLabelKey(view))}
-        options={viewOptions}
-        t={t}
-        onSelect={onChooseView}
-      />
-      <ToolbarDropdown
-        labelKey="media.settings.sortKey"
-        currentLabel={`${t(sortKeyLabelKey(sortKey))} · ${t(sortDirLabelKey(sortDir))}`}
-        options={sortOptions}
-        t={t}
-        onSelect={onChooseSort}
-      />
+        <ToolbarDropdown
+          labelKey="media.settings.sortKey"
+          currentLabel={`${t(sortKeyLabelKey(sortKey))} · ${t(sortDirLabelKey(sortDir))}`}
+          options={sortOptions}
+          t={t}
+          onSelect={onChooseSort}
+        />
+      </div>
     </div>
   );
 }

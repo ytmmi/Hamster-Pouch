@@ -44,7 +44,7 @@ export function variantColor(variant: unknown, theme: ThemeName): string {
     case "ok":
       return palette.ok;
     case "warn":
-      return palette.accent;
+      return palette.warning;
     case "error":
       return palette.danger;
     case "info":
@@ -80,9 +80,9 @@ export function buttonVariantStyle(
   const palette = COLORS[theme];
   switch (variant) {
     case "primary":
-      return { background: palette.accent, color: "#ffffff", border: palette.accent };
+      return { background: palette.accent, color: palette.onAccent, border: palette.accent };
     case "danger":
-      return { background: palette.danger, color: "#ffffff", border: palette.danger };
+      return { background: palette.danger, color: palette.onDanger, border: palette.danger };
     case "default":
     default:
       return { background: palette.panel, color: palette.text, border: palette.border };

@@ -35,6 +35,7 @@
     "docs/spec/module-boundaries.md",
     "docs/spec/readme-standard.md",
     "docs/spec/shared-types.md",
+    "docs/spec/ui-foundation-standard.md",
     "docs/architecture/overview.md",
     "docs/architecture/decision-checklist.md",
     "docs/architecture/file-structure.md"
@@ -91,6 +92,7 @@
       "check:stores",
       "check:task-shell",
       "check:tree-panels",
+      "check:ui-foundation",
       "check:update-ui",
       "check:version"
     ],
