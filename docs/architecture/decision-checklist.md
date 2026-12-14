@@ -1522,6 +1522,14 @@ D212 | 面板激活/可见性的订阅口与设置热加载的四条触发源各
 **本轮验证汇总**：`cargo test -p hp-core` **179 passed**（含新增 2 条）；桥接层 `cargo test` **166 passed**（含新增 2 条）；
 真机复现 `F:\YX` 源候选 **99 → 4**（四个游戏一一对应）；`pnpm check:panels` 全绿；`pnpm typecheck` exit 0；提交 `b58ec1b`。
 
+### 第 157 轮 · D276：音乐面板样式 1 色晕性能优化——WebGPU 烘焙纹理 / 低分辨率 30fps / 默认档 Canvas2D 加速（2026-12-14）
+
+| 决定 | 做法 | 为什么 | 验证 |
+| --- | --- | --- | --- |
+| **① WebGPU 档（`full-gpu`）去重算与降载** | `hazeShader.ts` 新增 `HAZE_BAKE_SHADER_WGSL` 在初始化时烘焙 256×256 无缝周期 4 层 fbm 纹理（R/G 双种子），片元改用 `textureSampleLevel`；CPU 预计算旋转 `cos/sin` 写入 `rots`；加入 `r0 > 1.62` 与 `fade <= 0.002` 早退。`hazeGpu.ts` 改用低内部分辨率（`computeHazeRenderSize`，长边 ≤ 420px / 比例 ≤ 0.45）、30fps 节流、复写同一 `Float32Array`。`useHazeGpu.ts` 补齐 `prefers-reduced-motion: reduce` 静态一帧停表。 | D255 实测的 58.6% 占用主要来自全 DPR 分辨率、每像素 24 次 `valueNoise` 与 165Hz 满刷；色晕为 53–89s 周期的低频模糊，低分辨率硬件双线性放大与 30fps 肉眼无差异。 | Edge 实测（1280×860 真实 `MusicStage`）：`full-gpu`（420×257）进程 GPU **6.4%**（系统基准基线从 64.6% 降至 38.1%），`p50 = 6.1ms / p95 = 6.6ms`；`check:panels` D276 断言通过。 |
+| **② 默认档（`full` / `balanced`）引入低分辨率 Canvas2D 加速** | 新增 `app_ui/render/hazeCanvas2d.ts`：读取 CSS `--player-haze-tex-a/b/c` 并缓存为 192×192 位图（会话内只解码一次），在透明 `<canvas>` 上按 `HAZE_C2D_MAX_EDGE = 360`（比例 ≤ 0.35）与 30fps 绘制 `layersPerCluster` 层（`full` 2 层、`balanced` 1 层），底色与静态暗角留在 CSS；就绪后 DOM 色团 `data-blobs="off"` 让位。CSS 回退路径同时将 `.player-haze-cluster-*` 的组不透明度并入 `color-mix` alpha。 | `full` 是默认档，此前 6 层 SVG `mask-image` 在 165Hz 下占 30.6% 进程 GPU（系统总计 74.5–86.2%）。同源 SVG + 同源 `HAZE_CLUSTERS` 曲线落到低分辨率 Canvas2D 后视觉一致，无需把默认档强切成解析噪声。 | Edge 实测：CSS `full` **30.6%** → 默认 `full`（Canvas2D 360×220）**9.8%**、`balanced` **9.6%**（`off` 为 0%）；Chromium 无 WebGPU 时 `full-gpu` 自动回落 `canvas2d` 且 `data-state="ready"`。 |
+| **③ `<canvas key={mode}>` 隔离与配色修复** | `HazeSurface.tsx` 为 `<canvas>` 加上 `key={mode}` 并支持 `"webgpu"` 失败向 `"canvas2d"` 回落；`MusicStage.tsx` 将 `stageVars(props.hazeColors)` 归一化后的三色 `resolvedColors`（而非原始 `props.hazeColors`）经 `useMemo` 传给 `HazeSurface`。 | HTML `<canvas>` 规范禁止对已绑定 `"2d"` 上下文的画布再取 `"webgpu"`（切档时 `getContext` 会失败）；此前传原始 `[]` 还会让无封面曲目在 WebGPU 下变成全黑光斑。 | 真实 `MusicStage` 在 `off → full → balanced → full-gpu` 连续热切换全部正常切换并渲染；`pnpm typecheck`、`pnpm build`、`check:render` 18/18、`check:panels` **739/739**、`check:settings` 56/56、`check:encoding`、`check:line-count` 全绿。 |
+
 ### 第 156 轮 · D275：程序预览 / 程序档案及联动全量重写（全自动识别、全局 Store、虚拟化、蓝图控制跳转）（2026-12-12）
 
 | 决定 | 做法 | 为什么 | 验证 |

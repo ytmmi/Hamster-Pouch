@@ -36,8 +36,16 @@ export interface HazeClusterSpec {
   readonly periodSec: number;
   /** 两层交叉淡入的周期（秒）。 */
   readonly fadeSec: number;
-  /** 整团不透明度（CSS 里 \`.player-haze-cluster-*\` 的 \`opacity\`）。 */
+  /** 整团不透明度（CSS 里 `.player-haze-cluster-*` 的混合权重）。 */
   readonly baseOpacity: number;
+  /** 舞台归一化几何（与 CSS 的 `left/top/width/height` 与纹理对一一对应）。 */
+  readonly box: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+    readonly texPair: readonly [0 | 1 | 2, 0 | 1 | 2];
+  };
   /** 漂移位移（**舞台**比例，已按元素尺寸换算，见下表）。 */
   readonly driftX: readonly [number, number, number];
   readonly driftY: readonly [number, number, number];
@@ -52,7 +60,7 @@ export interface HazeClusterSpec {
 /**
  * 三团光斑。
  *
- * CSS 里的 \`translate3d(-14%, -9%, 0)\` 是相对**元素自身**的，而元素尺寸各团不同，
+ * CSS 里的 `translate3d(-14%, -9%, 0)` 是相对**元素自身**的，而元素尺寸各团不同，
  * 换算成舞台比例要乘元素尺寸：
  * - a：元素 92%×108% ⇒ (-14%, -9%) × (0.92, 1.08) ≈ (-12.9%, -9.7%)
  * - b：元素 58%×70%  ⇒ (15%, 8%)   × (0.58, 0.70) ≈ (8.7%, 5.6%)
@@ -63,6 +71,7 @@ export const HAZE_CLUSTERS: readonly HazeClusterSpec[] = [
     periodSec: 53,
     fadeSec: 19,
     baseOpacity: 0.72,
+    box: { left: -0.24, top: -0.34, width: 0.92, height: 1.08, texPair: [0, 1] },
     driftX: [-0.129, 0.166, 0.055],
     driftY: [-0.097, 0.076, 0.173],
     scales: [0.86, 1.24, 0.94],
@@ -73,6 +82,7 @@ export const HAZE_CLUSTERS: readonly HazeClusterSpec[] = [
     periodSec: 71,
     fadeSec: 26,
     baseOpacity: 0.56,
+    box: { left: 0.58, top: 0.52, width: 0.58, height: 0.7, texPair: [1, 2] },
     driftX: [0.087, -0.116, -0.046],
     driftY: [0.056, -0.084, 0.098],
     scales: [1.18, 0.82, 1.28],
@@ -83,6 +93,7 @@ export const HAZE_CLUSTERS: readonly HazeClusterSpec[] = [
     periodSec: 89,
     fadeSec: 31,
     baseOpacity: 0.46,
+    box: { left: 0.22, top: 0.28, width: 0.5, height: 0.6, texPair: [2, 0] },
     driftX: [0.01, -0.085, 0.07],
     driftY: [-0.096, 0.072, 0.018],
     scales: [0.8, 1.3, 0.9],

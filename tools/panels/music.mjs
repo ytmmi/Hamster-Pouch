@@ -1288,11 +1288,10 @@ check(
 check(
   "D255：WebGPU 色晕是**显式档位**且**失败必回落**（既不是默认换渲染，也不允许画不出来）",
   // 判据四件套：
-  // ① 有 full-gpu 档，且它**不是**默认（默认仍是 CSS 的 full）；
-  // ② 失败方向是"掉回 CSS 版"（hazeFallbackQuality），不是留一块空白 canvas；
-  // ③ canvas 只在 data-state="ready" 时可见（CSS opacity），没就绪时下面照常由 CSS 画；
-  // ④ 着色器里不许出现 @fragment 缺失 / 管线必须两条 entryPoint —— 建管线时 entryPoint
-  //   写错只会得到一个 null 渲染器，运行期表现为"选了 GPU 档却还在用 CSS"，很难归因。
+  // ① 有 full-gpu 档，且它**不是**默认（默认仍是 full）；
+  // ② 失败方向是"掉回默认档"（hazeFallbackQuality），不是留一块空白 canvas；
+  // ③ canvas 只在 data-state="ready" 时可见（CSS opacity），没就绪时下面照常由 CSS 版画；
+  // ④ 绘制入口只能在 render/（check:render ⑧）：面板里不许直接写 <canvas>。
   (() => {
     const decl = musicSpec?.settings?.find((setting) => setting.key === "hazeQuality");
     const values = (decl?.options ?? []).map((option) => option.value);
@@ -1303,17 +1302,60 @@ check(
       hazeQualityMod.hazeUsesGpu("full") === false &&
       hazeQualityMod.hazeFallbackQuality("full-gpu") === "full" &&
       /\.player-haze-gpu\[data-state="ready"\] \{[\s\S]{0,60}?opacity: 1;/.test(stylesSource) &&
-      // 让位判据必须来自**实际就绪状态**（onStateChange），不能由"用户选了 GPU 档"推断：
+      // 让位判据必须来自**实际就绪状态**（onStateChange），不能由"用户选了档位"推断：
       // 让位早了会闪空白，让位晚了会叠成两倍亮度。
-      /const gpuActive = gpuRequested && gpuReady;/.test(musicStageSrc) &&
-      /onStateChange=\{setGpuReady\}/.test(musicStageSrc) &&
-      /const cssQuality: HazeQuality = gpuActive \? "off" : effectiveQuality;/.test(musicStageSrc) &&
+      /const surfaceActive = surfaceEnabled && surfaceReady;/.test(musicStageSrc) &&
+      /onStateChange=\{setSurfaceReady\}/.test(musicStageSrc) &&
+      /const cssQuality: HazeQuality = surfaceActive \? "off" : effectiveQuality;/.test(musicStageSrc) &&
+      // WebGPU 失败时回落 canvas2d，再失败回落 CSS DOM。
+      /onStatusChange=\{onSurfaceStatus\}/.test(musicStageSrc) &&
       // 绘制入口只能在 render/（check:render ⑧）：面板里不许直接写 <canvas>。
       /import \{ HazeSurface \} from "\.\.\/\.\.\/render\/HazeSurface";/.test(musicStageSrc) &&
       !/<canvas\b/.test(musicStageSrc)
     );
   })(),
   JSON.stringify(musicSpec?.settings?.find((setting) => setting.key === "hazeQuality")?.options ?? null),
+);
+
+check(
+  "D276：色晕性能重做——WebGPU 一次烘焙周期噪声 + 低内部分辨率 + 30fps，默认档走低分辨率 Canvas2D 且传递处理后封面色",
+  (() => {
+    const shaderSrc = readFileSync(
+      join(ROOT, "apps/desktop/src/app_ui/render/hazeShader.ts"),
+      "utf8",
+    );
+    const gpuSrc = readFileSync(
+      join(ROOT, "apps/desktop/src/app_ui/render/hazeGpu.ts"),
+      "utf8",
+    );
+    const c2dSrc = readFileSync(
+      join(ROOT, "apps/desktop/src/app_ui/render/hazeCanvas2d.ts"),
+      "utf8",
+    );
+    const hookSrc = readFileSync(
+      join(ROOT, "apps/desktop/src/app_ui/render/useHazeGpu.ts"),
+      "utf8",
+    );
+    return (
+      // WebGPU：一次性烘焙纹理 + textureSampleLevel + 跳过包络外像素 + 低分辨率 + 30fps 节流。
+      /HAZE_BAKE_SHADER_WGSL/.test(shaderSrc) &&
+      /textureSampleLevel\(noiseTex, noiseSamp/.test(shaderSrc) &&
+      /if \(r0 > 1\.62\)/.test(shaderSrc) &&
+      /computeHazeRenderSize/.test(gpuSrc) &&
+      /HAZE_GPU_FRAME_INTERVAL_MS = 1000 \/ 30/.test(gpuSrc) &&
+      /noiseTexture\.destroy\(\)/.test(gpuSrc) &&
+      // Canvas2D：读取 CSS 同一份 --player-haze-tex-* 并做低分辨率 30fps 绘制。
+      /createHazeCanvas2dRenderer/.test(c2dSrc) &&
+      /HAZE_C2D_MAX_EDGE = 360/.test(c2dSrc) &&
+      /--player-haze-tex-a/.test(c2dSrc) &&
+      // 减少动效时画一帧静态画面后停表。
+      /prefers-reduced-motion: reduce/.test(hookSrc) &&
+      /renderer\.drawOnce\(\)/.test(hookSrc) &&
+      // MusicStage 必须向 HazeSurface 传 stageVars 处理后的三色（禁止传原始空数组导致无封面黑块）。
+      /vars\["--player-haze-a"\]/.test(musicStageSrc) &&
+      /colors: resolvedColors/.test(musicStageSrc)
+    );
+  })(),
 );
 
 check(

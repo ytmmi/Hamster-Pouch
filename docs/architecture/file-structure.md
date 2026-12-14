@@ -376,10 +376,14 @@ apps/desktop/src/app_ui/
       controlTokens.ts      # 档位字段 → 设计 token（不写死像素、不引入自定义配色）
       controlData.ts        # 数据快照、谓词求值、行/标量取值 helpers
       controlTypes.ts       # 宿主渲染上下文（主题/i18n/数据/事件/状态注入）
-  render/             # 图像渲染后端抽象层（RFC 0013）：`surface.ts` 契约（ImageSource / ViewTransform /
+  render/             # 图像渲染后端抽象层（RFC 0013）与色晕画布渲染层（D255 / D276）：`surface.ts` 契约（ImageSource / ViewTransform /
                       #   ImageSurface）+ 两个后端 `surfaceDom.ts`（`<img>`）/ `surfaceCanvas2d.ts`（Canvas 2D）
                       #   + `useImageSurface.ts`（React 侧接线：源与变换）+ `registry.ts`（后端选择）+
-                      #   `tiles.ts` / `capabilities.ts`（分块与能力）/ `frameScheduler.ts`（合帧调度）
+                      #   `tiles.ts` / `capabilities.ts`（分块与能力）/ `frameScheduler.ts`（合帧调度）；
+                      #   色晕部分收在 `HazeSurface.tsx`（画布宿主，按 `mode` 隔离 `<canvas>` 上下文）、
+                      #   `useHazeGpu.ts`（生命周期与 `prefers-reduced-motion` 停表）、`hazeGpu.ts` / `hazeShader.ts`
+                      #   （WebGPU 一次烘焙周期噪声 + 低分辨率 30fps）、`hazeCanvas2d.ts`（默认档低分辨率 30fps Canvas2D）
+                      #   与 `hazeParams.ts`（纯几何与曲线参数）。
                       #   **每份内容自带几何**（D247）：`natural`（原图尺寸）与 `view`（视图变换）挂在**内容**上，
                       #   换图期间旧内容冻结在自己的几何上——不会被新图的尺寸/变换"拉"变形（"切图瞬间拉伸"）
   panels/             # 各功能面板（同类组件，平铺即可；含 PluginPanel、TagTablePanel、BlueprintPanel）

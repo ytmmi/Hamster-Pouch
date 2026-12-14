@@ -7417,7 +7417,7 @@ button.danger {
   height: 108%;
   left: -24%;
   top: -34%;
-  opacity: 0.72;
+  color: color-mix(in srgb, var(--player-haze-a, #b9a4ff) 72%, transparent);
   animation: player-haze-drift-a 53s ease-in-out infinite alternate;
 }
 
@@ -7426,8 +7426,7 @@ button.danger {
   height: 70%;
   right: -16%;
   bottom: -22%;
-  opacity: 0.56;
-  color: var(--player-haze-b, #ffb3cd);
+  color: color-mix(in srgb, var(--player-haze-b, #ffb3cd) 56%, transparent);
   animation: player-haze-drift-b 71s ease-in-out infinite alternate;
 }
 
@@ -7436,8 +7435,7 @@ button.danger {
   height: 60%;
   left: 22%;
   top: 28%;
-  opacity: 0.46;
-  color: var(--player-haze-c, #9fc6ff);
+  color: color-mix(in srgb, var(--player-haze-c, #9fc6ff) 46%, transparent);
   animation: player-haze-drift-c 89s ease-in-out infinite alternate;
 }
 
@@ -8198,10 +8196,18 @@ button.danger {
   display: none;
 }
 
-/* 两层 blob 的 opacity 现在由 `player-haze-fade-*` 动画逐帧给，静态写在这里也压不住
-   它（动画优先级更高），所以样式 2 的"淡"要落在 cluster 上。 */
-.player-music[data-style="disc"] .player-haze-cluster {
-  opacity: 0.2;
+/* 两层 blob 的 opacity 现在由 `player-haze-fade-*` 动画逐帧给；压暗并入 color alpha，
+   避免父层 group opacity 迫使合成器每帧分配离屏 RenderPass。 */
+.player-music[data-style="disc"] .player-haze-cluster-a {
+  color: color-mix(in srgb, var(--player-haze-a, #b9a4ff) 20%, transparent);
+}
+
+.player-music[data-style="disc"] .player-haze-cluster-b {
+  color: color-mix(in srgb, var(--player-haze-b, #ffb3cd) 20%, transparent);
+}
+
+.player-music[data-style="disc"] .player-haze-cluster-c {
+  color: color-mix(in srgb, var(--player-haze-c, #9fc6ff) 20%, transparent);
 }
 
 .player-music[data-style="disc"] .player-haze-blob {
@@ -8494,7 +8500,6 @@ button.danger {
   height: 100%;
   display: block;
   opacity: 0;
-  transition: opacity 0.4s ease;
   pointer-events: none;
 }
 

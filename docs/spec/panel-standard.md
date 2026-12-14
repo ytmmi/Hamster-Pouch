@@ -572,7 +572,14 @@
       着色器每帧仍在算 4 层 fbm 噪声（每像素约 12 次 `valueNoise`）。要继续压，下一步是把
       噪声降到 2 层、或把内部分辨率降一半再双线性放大（色晕是低频内容，肉眼看不出）。
     - 门禁 `check:panels` **530 → 532**（两条：GPU 档是显式且失败必回落、WGSL 与参数模块自洽）。
-23. **程序预览（`programpreview`，D262，2026-12-08）**：磁贴式**总览**——一个**程序文件夹** = 一个条目（不是目录里的某个 exe）。这是本项目第一个**文件夹级**条目，因此它是本轮的**结构性**改动，其余两个面板是常规工作。
+23. **色晕默认档与 WebGPU 档的渲染深度优化（D276，2026-12-14）**：D254/D255 之后，默认档（`full`）仍走 6 层 CSS SVG `mask-image` 合成（集显上仍吃掉 74–86% GPU），而 `full-gpu` 仍跑全 DPR 分辨率 + 每像素 24 次 `valueNoise` + 满刷帧率（58–65% GPU）。本轮对两条通路一并优化，并补齐一处无封面配色缺陷：
+    - **WebGPU 档（`full-gpu`）四项减负**：① 启动时由 `HAZE_BAKE_SHADER_WGSL` 一次性烘焙 256×256 无缝周期 4 层 fbm 纹理（R/G 双独立种子），片元 `shapeAt` 改为单次硬件双线性 `textureSampleLevel`，旋转 `cos/sin` 改由 CPU 预计算并写入 uniform `rots`；② `r0 > 1.62`（`smoothstep` 严格为 0 的包络外）与 `fade <= 0.002` 直接早退；③ 内部分辨率降至低频边界（`HAZE_GPU_MAX_SCALE = 0.45`、`HAZE_GPU_MAX_EDGE = 420`、下限 `64`），复用同一份 `Float32Array` 缓冲；④ 按 30 fps 节流提交（`HAZE_GPU_FRAME_INTERVAL_MS = 1000 / 30`），并在 `prefers-reduced-motion: reduce` 下只绘一帧静态画面后停表。
+    - **默认档（`full` / `balanced`）改走低分辨率 Canvas2D**：新增 `app_ui/render/hazeCanvas2d.ts`（绘制入口仍收口于 `app_ui/render/`），从 CSS `--player-haze-tex-a/b/c` 读取同一份烘焙 SVG（模块级 192×192 缓存，整个会话只解码一次），在透明画布上按 `HAZE_C2D_MAX_SCALE = 0.35` / `HAZE_C2D_MAX_EDGE = 360` 与 30 fps 绘制 `layersPerCluster` 层（`full` 2 层、`balanced` 1 层），底色与静态暗角仍由 `.player-haze` / `.player-haze::after` 承担。就绪后将 `cssQuality` 切为 `"off"` 让 6 层 DOM 让位；若不可用或未就绪则无缝保留 CSS DOM 渲染（并把 `.player-haze-cluster-*` 的组不透明度并入 `color-mix` alpha，消除 CSS 回退路径的离屏 RenderPass）。
+    - **`<canvas key={mode}>` 隔离上下文 + 回落链**：同一 `<canvas>` 先取 `"2d"` 再取 `"webgpu"` 按 HTML 规范会返回 `null`；`HazeSurface` 按 `mode` 切换挂载不同画布，且 `full-gpu` 失败时先回落 `"canvas2d"`、再失败回落 CSS DOM。
+    - **无封面色晕配色修复**：`MusicStage` 原先向 `HazeSurface` 传原始 `props.hazeColors`（无封面时为 `[]`），导致 WebGPU 端拿到 `#000000` 黑团；现改为传 `stageVars(props.hazeColors)` 归一化后的三色且以 `useMemo` 稳定引用。
+    - **同机器实测**（Intel Iris Xe + Edge 引擎，真实 `MusicStage` 舞台，1280×860）：CSS 基线 `full` 进程 GPU **30.6%**（系统总计 74.5%）→ 优化后默认 `full`（Canvas2D 360×220）**9.8%**、`balanced` **9.6%**、`full-gpu`（WebGPU 420×257）**6.4%**（`off` 为 0.0%）；`p50 = 6.1ms`、`p95 = 6.6–6.7ms`。
+    - 门禁 `check:panels` 同步改写 1 条并新增 1 条（`738 → 739`）。
+24. **程序预览（`programpreview`，D262，2026-12-08）**：磁贴式**总览**——一个**程序文件夹** = 一个条目（不是目录里的某个 exe）。这是本项目第一个**文件夹级**条目，因此它是本轮的**结构性**改动，其余两个面板是常规工作。
     - **`has_class = true`（裁决 7）**：`has_class` 只管"能不能挂类目"，而裁决 5 同时给「程序」加了「游戏 / 工具」两个**标记**，标记在结构上挂在**对象**之下（v3 / D137：`面板 ⊃ 类目 ⊃ 对象 ⊃ 标记`）。若 `false`，整条链从类目处就断了——那两个新标记在程序预览里根本挂不上去。这是开它的**决定性原则**，不是"将来可能有用"。
     - **类目类型不新增取值（裁决 7 后半）**：`BLUEPRINT_MEDIA_TYPES` 保持 **9 项**、Rust `CLASS_MEDIA_TYPES: [&str; 9]` 不动。程序预览的条目全部是程序，一个专属类型值等于"恒真条件"——与 D136 不给 `unlimited` 派生标记的理由同源。程序预览的类目用 `unlimited`，细分交给 `program ⊃ {game, tool}` 标记。
     - **取数口径 `program.list`**（不复用 `file.query`）：后者是"按媒体类型筛文件"，而"只查程序"还要额外的"排除程序目录内部行"语义，单开一条更不容易被后来的改动带偏。

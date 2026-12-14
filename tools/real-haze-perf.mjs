@@ -232,8 +232,9 @@ const readDom = `(() => {
     clusterDisplay: cs ? cs.display : null,
     playState: cs ? cs.animationPlayState : null,
     idle: document.querySelector(".player-music")?.getAttribute("data-idle") ?? null,
-    // WebGPU 档：canvas 是否真的接管了（state=ready 且可见），以及它有没有尺寸。
+    // 画布档（full-gpu 走 WebGPU，full / balanced 走低分辨率 Canvas2D）是否真的接管。
     gpuState: document.querySelector(".player-haze-gpu")?.getAttribute("data-state") ?? null,
+    gpuBackend: document.querySelector(".player-haze-gpu")?.getAttribute("data-backend") ?? null,
     gpuSize: (() => {
       const c = document.querySelector(".player-haze-gpu");
       return c ? [c.width, c.height] : null;
@@ -264,6 +265,7 @@ record(
 record(
   "full-gpu 档由 WebGPU canvas 接管（data-state=ready 且有实际像素尺寸）",
   results["full-gpu"]?.dom?.gpuState === "ready" &&
+    results["full-gpu"]?.dom?.gpuBackend === "webgpu" &&
     Array.isArray(results["full-gpu"]?.dom?.gpuSize) &&
     (results["full-gpu"]?.dom?.gpuSize?.[0] ?? 0) > 0,
   JSON.stringify(results["full-gpu"]?.dom ?? null),
@@ -274,9 +276,14 @@ record(
   JSON.stringify({ blobsAttr: results["full-gpu"]?.dom?.blobsAttr, clusters: results["full-gpu"]?.dom?.clusters }),
 );
 record(
-  "\"balanced\" 档每团只剩 1 个 blob（3 团共 3 个，完整档是 6 个）",
-  results.balanced?.dom?.blobs === 3 && results.full?.dom?.blobs === 6,
-  `full=${results.full?.dom?.blobs} balanced=${results.balanced?.dom?.blobs}`,
+  "full 与 balanced 档由低分辨率 Canvas2D 接管且 CSS 色团让位（无回退时无双倍叠加）",
+  results.full?.dom?.gpuState === "ready" &&
+    results.full?.dom?.gpuBackend === "canvas2d" &&
+    results.full?.dom?.blobsAttr === "off" &&
+    results.balanced?.dom?.gpuState === "ready" &&
+    results.balanced?.dom?.gpuBackend === "canvas2d" &&
+    results.balanced?.dom?.blobsAttr === "off",
+  JSON.stringify({ full: results.full?.dom ?? null, balanced: results.balanced?.dom ?? null }),
 );
 record(
   "三档的 p95 帧耗时方向正确（full ≥ balanced ≥ off，允许 2ms 噪声）",

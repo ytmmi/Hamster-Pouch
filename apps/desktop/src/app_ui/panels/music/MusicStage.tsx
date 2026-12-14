@@ -61,6 +61,7 @@ import {
   type HazeQuality,
 } from "./hazeQuality";
 import { HazeSurface } from "../../render/HazeSurface";
+import type { HazeGpuState, HazeSurfaceMode } from "../../render/useHazeGpu";
 import type { MusicStyle } from "./musicStyle";
 import type { RepeatMode } from "./queueView";
 import { formatClock, formatMs, formatRemaining } from "../shared/time";
@@ -175,14 +176,44 @@ export function MusicStage(props: MusicStageProps) {
    */
   const gpuRequested = hazeUsesGpu(hazeQuality);
   const effectiveQuality = hazeFallbackQuality(hazeQuality);
-  const [gpuReady, setGpuReady] = useState(false);
-  // 设备没建成 / 丢了 → 回落 CSS 版（而不是画一块空的 canvas）。
-  const gpuActive = gpuRequested && gpuReady;
-  const cssQuality: HazeQuality = gpuActive ? "off" : effectiveQuality;
+  const [surfaceReady, setSurfaceReady] = useState(false);
+  const [gpuFailed, setGpuFailed] = useState(false);
+
+  useEffect(() => {
+    if (!gpuRequested) setGpuFailed(false);
+  }, [gpuRequested]);
+
+  const vars = useMemo(() => stageVars(props.hazeColors), [props.hazeColors]);
+  const resolvedColors = useMemo(
+    () => [vars["--player-haze-a"], vars["--player-haze-b"], vars["--player-haze-c"]],
+    [vars],
+  );
+  const layersPerCluster = hazeBlobLayersPerCluster(effectiveQuality);
+  const surfaceEnabled = hazeBlobsVisible(effectiveQuality);
+  const surfaceMode: HazeSurfaceMode = gpuRequested && !gpuFailed ? "webgpu" : "canvas2d";
+  // 画布真就绪时 CSS 6/3 层色团才让位（早让会闪空白，晚让会叠成两倍亮度）。
+  const surfaceActive = surfaceEnabled && surfaceReady;
+  const cssQuality: HazeQuality = surfaceActive ? "off" : effectiveQuality;
+
+  const hazeOptions = useMemo(
+    () => ({
+      colors: resolvedColors,
+      baseColor: hazeBaseColor,
+      vignette: hazeVignetteOf(effectiveQuality),
+      layersPerCluster,
+      clusterOpacityOverride: style === "disc" ? 0.2 : null,
+    }),
+    [resolvedColors, hazeBaseColor, effectiveQuality, layersPerCluster, style],
+  );
+  const onSurfaceStatus = useCallback((state: HazeGpuState, mode: HazeSurfaceMode) => {
+    if (mode === "webgpu" && state === "failed") {
+      setGpuFailed(true);
+    }
+  }, []);
 
   // 档位只决定"画几层"，不参与任何播放语义；两个判据都从纯函数取，别处不再重复写死。
   const twoLayers = hazeBlobLayersPerCluster(cssQuality) > 1;
-  const blobsVisible = hazeBlobsVisible(cssQuality) && !gpuActive;
+  const blobsVisible = hazeBlobsVisible(cssQuality) && !surfaceActive;
   const items = useMemo(() => (lyrics ? pairLrcLines(lyrics.lines) : null), [lyrics]);
   // 歌词的"当前时刻"只有一个：`positionMs + LYRIC_LEAD_MS`。行的淡入/放大过渡约 0.5s，
   // 提前一个过渡时长判定，动画收尾那一刻正好是新句开唱（用户 2026-11-13 D171）。
@@ -205,7 +236,7 @@ export function MusicStage(props: MusicStageProps) {
       data-style={style}
       // 面板不可见 → 挂 `data-idle`：CSS 侧暂停全部舞台动画（见 `styles.css` 同名选择器）。
       data-idle={active ? undefined : "true"}
-      style={stageVars(props.hazeColors)}
+      style={vars}
     >
       {/*
         背景：**只用封面色板里的一两个主色**做光斑（用户 2026-11-13 口径：
@@ -228,14 +259,16 @@ export function MusicStage(props: MusicStageProps) {
       {/* `off` 档不渲染色团：底色与暗角由 `.player-haze` / `.player-haze::after` 自己给，
           整套配色仍在。 */}
       <div className="player-haze" aria-hidden="true" data-blobs={blobsVisible ? "on" : "off"}>
-        {/* WebGPU 档：一块画布顶替下面六层 DOM。没就绪时它是隐藏的，下面照样由
-            CSS 版画——两者不会同时可见（否则会叠成两倍亮度）。画布本身归
+        {/* 画布档（full-gpu 走优化 WebGPU，full / balanced 走低分辨率 30fps Canvas2D）：
+            没就绪时保持隐藏，下面照常由 CSS 版画——两者绝不同时可见。画布本身归
             `render/HazeSurface`（`check:render` ⑧：绘制入口只在 render/）。 */}
         <HazeSurface
-          enabled={gpuRequested}
+          enabled={surfaceEnabled}
           active={active}
-          onStateChange={setGpuReady}
-          options={{ colors: props.hazeColors, baseColor: props.hazeBaseColor, vignette: hazeVignetteOf(effectiveQuality) }}
+          mode={surfaceMode}
+          onStateChange={setSurfaceReady}
+          onStatusChange={onSurfaceStatus}
+          options={hazeOptions}
         />
         <span className="player-haze-cluster player-haze-cluster-a">
           <span className="player-haze-blob player-haze-blob-a" />
