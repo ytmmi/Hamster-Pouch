@@ -127,6 +127,11 @@ export function MediaContextMenu({
         </div>
       ) : (
         <>
+          {selectedCount > 1 && (
+            <div className="menu-label dim">
+              {t("common.selectedItems", { count: selectedCount })}
+            </div>
+          )}
           {selectedCount === 1 && (
             <button
               className="menu-item"
@@ -175,7 +180,9 @@ export function MediaContextMenu({
               void actions.deleteSelected();
             }}
           >
-            {t("media.delete")}
+            {selectedCount > 1
+              ? t("media.deleteCount", { count: selectedCount })
+              : t("media.delete")}
           </button>
         </>
       )}

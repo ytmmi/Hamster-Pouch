@@ -31,7 +31,16 @@
  * 面板设置走 `shared/settingValue.ts`（四条触发源），因此需要 dockview 面板 API。
  */
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type JSX } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { useApp } from "../../core/AppContext";
@@ -45,6 +54,7 @@ import { useStableCallback } from "../../shared/stableCallback";
 import type { FileItem } from "../../shared/types";
 import { useMediaFileActions } from "../mediaPreviewActions";
 import { MediaContextMenu, useMediaContextMenu } from "../mediaPreviewMenu";
+import type { SelectModifiers } from "../mediaPreviewSelection";
 import { BookCard } from "./BookCard";
 import { BookCoverCell } from "./BookCoverCell";
 import { BookCoverMenu, BookMarkMenu } from "./BookCoverMenu";
@@ -106,17 +116,47 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
    */
   const actions = useMediaFileActions({ albumScoped: false });
 
+  const anchorRef = useRef<string | null>(null);
+
   /**
-   * 单击选中本项（单选：本面板不引入范围/Ctrl 多选，理由见文件头），
+   * 选中项（支持单选、Ctrl/Cmd 切换、Shift 范围多选），
    * 并把**单击上报蓝图引擎**（带类目细分，见下方 `doubleClickBook` 的说明）。
    */
   const selectBook = useCallback(
-    (file: FileItem) => {
+    (file: FileItem, mods?: SelectModifiers) => {
+      const next = new Set(app.selectedIds);
+      const anchor = anchorRef.current ?? app.selectedFile?.id ?? null;
+      if (mods?.shift && anchor) {
+        const from = items.findIndex((it) => it.id === anchor);
+        const to = items.findIndex((it) => it.id === file.id);
+        if (from >= 0 && to >= 0) {
+          const [start, end] = from <= to ? [from, to] : [to, from];
+          next.clear();
+          for (let i = start; i <= end; i += 1) {
+            next.add(items[i].id);
+          }
+          app.setSelectedIds(next);
+          app.setSelectedFile(file);
+          return;
+        }
+      }
+      if (mods?.ctrl) {
+        if (next.has(file.id)) {
+          next.delete(file.id);
+        } else {
+          next.add(file.id);
+        }
+        anchorRef.current = file.id;
+        app.setSelectedIds(next);
+        app.setSelectedFile(file);
+        return;
+      }
+      anchorRef.current = file.id;
       app.setSelectedIds(new Set([file.id]));
       app.setSelectedFile(file);
       app.dispatch({ trigger: "click", target: bookDispatchTarget(file) });
     },
-    [app],
+    [app, items],
   );
 
   /**
@@ -171,9 +211,42 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
    * （与媒体预览的菜单口径逐项一致）。计数按**本面板列出的书**算，
    * 不让别处残留的选中项影响这个判断。
    */
+  const selectedBooks = useMemo(
+    () => items.filter((item) => app.selectedIds.has(item.id)),
+    [items, app.selectedIds],
+  );
   const selectedCount = useMemo(
     () => items.reduce((n, item) => (app.selectedIds.has(item.id) ? n + 1 : n), 0),
     [items, app.selectedIds],
+  );
+
+  const handlePanelKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        app.setSelectedIds(new Set(items.map((it) => it.id)));
+      } else if (e.key === "Escape") {
+        app.setSelectedIds(new Set());
+        anchorRef.current = null;
+      } else if (e.key === "Delete" && selectedCount > 0) {
+        e.preventDefault();
+        void actions.deleteSelected();
+      }
+    },
+    [app, items, selectedCount, actions],
+  );
+
+  const handleBodyClick = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement>) => {
+      if (e.target === e.currentTarget) {
+        app.setSelectedIds(new Set());
+        app.setSelectedFile(null);
+        anchorRef.current = null;
+      }
+    },
+    [app],
   );
 
   /**
@@ -195,8 +268,8 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
   /** 设置封面（颜色或图片）后：失效缓存 + 刷新（刷新会让上面的批量取重跑）。 */
   const applyCover = useCallback(
     async (kind: "color" | "image", value: string) => {
-      if (!app.repoId || !app.selectedFile) return;
-      const fileId = app.selectedFile.id;
+      const fileId = menu.target?.file.id ?? app.selectedFile?.id;
+      if (!app.repoId || !fileId) return;
       try {
         await api.bookSetCover({ repoId: app.repoId, fileId, kind, value });
         invalidateBookCovers(app.repoId);
@@ -207,43 +280,65 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
         app.status(app.t("book.cover.setFailed", { err: errorTextOf(app.t, e) }), "error");
       }
     },
-    [app],
+    [app, menu.target],
   );
 
   /** 清除封面覆盖，回默认封面。 */
   const clearCover = useCallback(async () => {
-    if (!app.repoId || !app.selectedFile) return;
+    const fileId = menu.target?.file.id ?? app.selectedFile?.id;
+    if (!app.repoId || !fileId) return;
     const repoId = app.repoId;
     try {
-      await api.bookClearCover(repoId, app.selectedFile.id);
+      await api.bookClearCover(repoId, fileId);
       invalidateBookCovers(repoId);
       app.refresh();
     } catch (e) {
       app.status(app.t("book.cover.setFailed", { err: errorTextOf(app.t, e) }), "error");
     }
-  }, [app]);
+  }, [app, menu.target]);
 
   /** 菜单里"更换封面"区当前这本书有没有覆盖（决定「恢复默认」是否可点）。 */
   const menuFileOverride = menu.target
     ? coverOverrideOf(app.repoId, menu.target.file.id)
     : null;
 
-  /** 菜单里"标记"区当前这本书带的标记（集合）与全部可用标记。 */
-  const menuFileMarks = menu.target ? fileMarks(menu.target.file) : [];
+  /** 菜单里"标记"区：单选看当前书；多选统计全部共有（all）与部分共有（partial）。 */
+  const { menuAllMarks, menuPartialMarks } = useMemo(() => {
+    if (!menu.target) return { menuAllMarks: [] as string[], menuPartialMarks: [] as string[] };
+    const targets = selectedBooks.length > 0 ? selectedBooks : [menu.target.file];
+    if (targets.length === 1) {
+      return { menuAllMarks: fileMarks(targets[0]), menuPartialMarks: [] as string[] };
+    }
+    const counts = new Map<string, number>();
+    for (const book of targets) {
+      for (const m of fileMarks(book)) {
+        counts.set(m, (counts.get(m) ?? 0) + 1);
+      }
+    }
+    const all: string[] = [];
+    const partial: string[] = [];
+    for (const [m, count] of counts) {
+      if (count === targets.length) all.push(m);
+      else partial.push(m);
+    }
+    return { menuAllMarks: all, menuPartialMarks: partial };
+  }, [menu.target, selectedBooks]);
   const allMarks = useAllMarks();
 
   /**
-   * 增删一个标记（D102：标记**可多值**、与类目正交）。
+   * 增删一个标记（D102：标记**可多值**、与类目正交，支持多选批量操作）。
    *
    * 标记影响封面来源（`book` 决定要不要取内嵌封面），因此写入后一并失效封面缓存。
    */
   const toggleBookMark = useCallback(
     async (mark: string, on: boolean) => {
       if (!app.repoId || !menu.target) return;
+      const fileIds =
+        selectedBooks.length > 0 ? selectedBooks.map((b) => b.id) : [menu.target.file.id];
       try {
         await api.fileSetMarks({
           repoId: app.repoId,
-          fileIds: [menu.target.file.id],
+          fileIds,
           add: on ? [mark] : [],
           remove: on ? [] : [mark],
         });
@@ -254,7 +349,7 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
         app.status(app.t("book.mark.setFailed", { err: errorTextOf(app.t, e) }), "error");
       }
     },
-    [app, menu.target],
+    [app, menu.target, selectedBooks],
   );
 
   // `--bp-cover-size` 供全部三种视图共用；`--bp-desc-lines` 是简介的截断行数
@@ -265,7 +360,7 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
   } as CSSProperties;
 
   return (
-    <div className="panel bp-panel" style={style}>
+    <div className="panel bp-panel" style={style} tabIndex={0} onKeyDown={handlePanelKeyDown}>
       <div className="bp-toolbar">
         {(["card", "list", "cover"] as const).map((mode) => (
           <button
@@ -299,7 +394,7 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
 
       {/* 冻结时不渲染条目容器：成本降到工具条那一行（切回来再渲染，缓存还在）。 */}
       {foreground && (
-        <div className="bp-body">
+        <div className="bp-body" onClick={handleBodyClick}>
           {!app.repoId && <span className="placeholder">{app.t("common.selectRepo")}</span>}
           {app.repoId && items.length === 0 && !loading && (
             <span className="placeholder">{app.t("book.empty")}</span>
@@ -366,20 +461,23 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
           extraItems={
             <>
               <BookMarkMenu
-                marks={menuFileMarks}
+                marks={menuAllMarks}
+                partialMarks={menuPartialMarks}
                 available={allMarks}
                 onToggle={(mark, on) => void toggleBookMark(mark, on)}
                 onClose={menu.close}
                 t={app.t}
               />
-              <BookCoverMenu
-                hasOverride={menuFileOverride !== null}
-                onPickColor={(color) => void applyCover("color", color)}
-                onPickImage={(path) => void applyCover("image", path)}
-                onClear={() => void clearCover()}
-                onClose={menu.close}
-                t={app.t}
-              />
+              {selectedCount === 1 && (
+                <BookCoverMenu
+                  hasOverride={menuFileOverride !== null}
+                  onPickColor={(color) => void applyCover("color", color)}
+                  onPickImage={(path) => void applyCover("image", path)}
+                  onClear={() => void clearCover()}
+                  onClose={menu.close}
+                  t={app.t}
+                />
+              )}
             </>
           }
         />

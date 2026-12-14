@@ -486,6 +486,8 @@ export const en: Record<keyof DictZhCN, string> = {
   "media.copyPath": "Copy file path",
   "media.reanalyzeFile": "Re-analyze this file",
   "media.delete": "Delete",
+  "media.deleteCount": "Delete ({count})",
+  "common.selectedItems": "{count} items selected",
   "media.addToAlbum": "Add to album",
   "media.removeFromAlbumAction": "Remove from album",
   // View (top-right dropdown; the panel setting defaults reuse these keys)

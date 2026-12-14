@@ -16,6 +16,7 @@ import { memo, type JSX } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import type { FileItem } from "../../shared/types";
+import type { SelectModifiers } from "../mediaPreviewSelection";
 import { BookCoverArt } from "./BookCoverArt";
 import { BookRowInfo } from "./BookRowInfo";
 import { bookDisplayName } from "./bookPreviewView";
@@ -28,7 +29,7 @@ export interface BookCoverCellProps {
   /** 是否选中（选中态样式，同时是右键菜单的删除目标）。 */
   selected: boolean;
   /** 单击选中本项（面板负责选中集口径）。 */
-  onSelect: (file: FileItem) => void;
+  onSelect: (file: FileItem, mods?: SelectModifiers) => void;
   /** 双击：面板上报蓝图引擎（本面板三个视图同一口径）。 */
   onDoubleClick: (file: FileItem) => void;
   /** 右键：面板负责落选中、光标定位与渲染菜单。 */
@@ -49,7 +50,9 @@ export const BookCoverCell = memo(function BookCoverCell({
   return (
     <div
       className={`bp-cover-cell${selected ? " selected" : ""}`}
-      onClick={() => onSelect(item)}
+      onClick={(e) =>
+        onSelect(item, { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey })
+      }
       onDoubleClick={() => onDoubleClick(item)}
       onContextMenu={(e) => {
         e.preventDefault();

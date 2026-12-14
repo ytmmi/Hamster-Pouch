@@ -480,6 +480,8 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "media.copyPath": "複製檔案路徑",
   "media.reanalyzeFile": "重新分析該檔案",
   "media.delete": "刪除",
+  "media.deleteCount": "刪除 ({count})",
+  "common.selectedItems": "已選 {count} 項",
   "media.addToAlbum": "加入相簿",
   "media.removeFromAlbumAction": "移出相簿",
   // 視圖（右上角下拉；面板設定的預設值也在這一組鍵上）

@@ -691,9 +691,9 @@ check(
   bookCellViews.every(
     ([, src, cls]) =>
       src.includes(selectedClassLiteral(cls)) &&
-      /onSelect: \(file: FileItem\) => void;/.test(src) &&
+      /onSelect: \(file: FileItem, mods\?: SelectModifiers\) => void;/.test(src) &&
       /onContextMenu: \(file: FileItem, e: ReactMouseEvent\) => void;/.test(src) &&
-      /onClick=\{\(\) => onSelect\(item\)\}/.test(src) &&
+      /onClick=\{\(e\) =>\s*\n\s*onSelect\(item, \{ shift: e\.shiftKey, ctrl: e\.ctrlKey \|\| e\.metaKey \}\)/.test(src) &&
       /e\.preventDefault\(\);/.test(src) &&
       /onContextMenu\(item, e\);/.test(src),
   ),

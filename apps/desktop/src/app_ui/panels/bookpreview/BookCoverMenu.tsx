@@ -62,8 +62,10 @@ export interface BookCoverMenuProps {
  * 与「更换封面」同款：挂在共享菜单的 `extraItems` 插槽里，不另起一份菜单。
  */
 export interface BookMarkMenuProps {
-  /** 当前这本书已带的标记（集合）。 */
+  /** 当前选中书全部都已带的标记（集合）。 */
   marks: readonly string[];
+  /** 多选时仅部分书已带的标记（混合态）。 */
+  partialMarks?: readonly string[];
   /** 全部可用标记 id（可注册清单：内置 + 登记项）。 */
   available: readonly string[];
   /** 切换某个标记（`on = true` 打上，`false` 移除）。 */
@@ -75,6 +77,7 @@ export interface BookMarkMenuProps {
 
 export function BookMarkMenu({
   marks,
+  partialMarks = [],
   available,
   onToggle,
   onClose,
@@ -82,18 +85,19 @@ export function BookMarkMenu({
 }: BookMarkMenuProps): JSX.Element {
   // 已带但当前**不在清单**里的标记（清单可注册，未注册不等于非法）也要显示出来，
   // 否则用户看不到自己打过的标记、也就无从取消（与"插件缺失的节点类型"同口径）。
-  const extra = marks.filter((m) => !available.includes(m));
+  const extra = [...new Set([...marks, ...partialMarks])].filter((m) => !available.includes(m));
   const all = [...available, ...extra];
   return (
     <>
       <div className="menu-label dim">{t("book.mark.title")}</div>
       {all.map((mark) => {
         const on = marks.includes(mark);
+        const partial = !on && partialMarks.includes(mark);
         return (
           <button
             key={mark}
             className="menu-item bp-mark-item"
-            aria-pressed={on}
+            aria-pressed={partial ? "mixed" : on}
             title={t("book.mark.hint")}
             onClick={() => {
               onClose();
@@ -101,7 +105,7 @@ export function BookMarkMenu({
             }}
           >
             {/* 勾选态用符号表达（与菜单其它项的纯文字风格一致，不引入图标集）。 */}
-            <span className="bp-mark-check">{on ? "✓" : "\u00a0"}</span>
+            <span className="bp-mark-check">{on ? "✓" : partial ? "−" : "\u00a0"}</span>
             {markLabel(mark, t)}
           </button>
         );

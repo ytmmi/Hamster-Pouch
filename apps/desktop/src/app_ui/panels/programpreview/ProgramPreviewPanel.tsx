@@ -274,14 +274,21 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
     [app, store.items, displayOrder, dispatchSelectionChange],
   );
 
-  const onContextMenu = useCallback((fileId: string, x: number, y: number) => {
-    setRenaming(false);
-    setOpenAlbumSub(false);
-    setMenu({ fileId, x, y });
-    if (repoId) {
-      void albumList({ repoId }).then(setAlbums).catch(() => setAlbums([]));
-    }
-  }, [repoId]);
+  const onContextMenu = useCallback(
+    (fileId: string, x: number, y: number) => {
+      if (!app.selectedIds.has(fileId)) {
+        app.setSelectedIds(new Set([fileId]));
+        anchorRef.current = fileId;
+      }
+      setRenaming(false);
+      setOpenAlbumSub(false);
+      setMenu({ fileId, x, y });
+      if (repoId) {
+        void albumList({ repoId }).then(setAlbums).catch(() => setAlbums([]));
+      }
+    },
+    [app, repoId],
+  );
 
   const onDragStart = useCallback(
     (fileId: string, e: DragEvent<HTMLDivElement>) => {
@@ -345,6 +352,24 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
     setMenu(null);
   }, []);
 
+  const refreshIcons = useCallback(
+    (fileIds: readonly string[]) => {
+      if (fileIds.length === 1) {
+        refreshOneIcon(fileIds[0]);
+        return;
+      }
+      setRefreshSeed((prev) => {
+        const next = { ...prev };
+        for (const id of fileIds) {
+          next[id] = (next[id] ?? 0) + 1;
+        }
+        return next;
+      });
+      setMenu(null);
+    },
+    [refreshOneIcon],
+  );
+
   const launchProgramItem = useCallback(
     async (fileId: string) => {
       if (!repoId || busy) return;
@@ -369,21 +394,27 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   );
 
   const toggleMark = useCallback(
-    async (row: ProgramItem, markId: "game" | "tool") => {
-      if (!repoId || busy) return;
+    async (rows: readonly ProgramItem[], markId: "game" | "tool") => {
+      if (!repoId || busy || rows.length === 0) return;
       setMenu(null);
-      const has = row.marks.includes(markId);
-      const nextMarks = has
-        ? row.marks.filter((m) => m !== markId)
-        : [...row.marks, markId];
+      const allHave = rows.every((r) => r.marks.includes(markId));
+      const add = allHave ? [] : [markId];
+      const remove = allHave ? [markId] : [];
       try {
         await fileSetMarks({
           repoId,
-          fileIds: [row.file_id],
-          add: has ? [] : [markId],
-          remove: has ? [markId] : [],
+          fileIds: rows.map((r) => r.file_id),
+          add,
+          remove,
         });
-        patchProgramItem(row.file_id, { marks: nextMarks });
+        for (const row of rows) {
+          const nextMarks = allHave
+            ? row.marks.filter((m) => m !== markId)
+            : row.marks.includes(markId)
+              ? row.marks
+              : [...row.marks, markId];
+          patchProgramItem(row.file_id, { marks: nextMarks });
+        }
       } catch (e) {
         setActionError(e instanceof Error ? e.message : String(e));
       }
@@ -423,18 +454,25 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   );
 
   const unregister = useCallback(
-    async (fileId: string, ignore: boolean) => {
-      if (!repoId || busy) return;
+    async (fileIds: readonly string[], ignore: boolean) => {
+      if (!repoId || busy || fileIds.length === 0) return;
       setMenu(null);
-      if (!ignore && !window.confirm(t("program.unregister.confirm"))) return;
+      const confirmMsg =
+        fileIds.length > 1
+          ? t("program.unregister.confirmMany", { count: fileIds.length })
+          : t("program.unregister.confirm");
+      if (!ignore && !window.confirm(confirmMsg)) return;
       setBusy(true);
       setActionError(null);
       try {
-        await programUnregister(repoId, fileId, ignore);
-        removeProgramItem(fileId);
-        if (app.selectedFile?.id === fileId) {
+        for (const fileId of fileIds) {
+          await programUnregister(repoId, fileId, ignore);
+          removeProgramItem(fileId);
+        }
+        if (app.selectedFile && fileIds.includes(app.selectedFile.id)) {
           app.setSelectedFile(null);
         }
+        app.setSelectedIds(new Set());
         app.refresh();
       } catch (e) {
         setActionError(e instanceof Error ? e.message : String(e));
@@ -497,6 +535,24 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
     onDismiss: closeMenu,
   });
   const menuRow = menu ? store.items.find((r) => r.file_id === menu.fileId) ?? null : null;
+  const selectedMenuRows = useMemo(() => {
+    if (!menuRow) return [];
+    const rows = sorted.filter((r) => app.selectedIds.has(r.file_id));
+    if (rows.some((r) => r.file_id === menuRow.file_id)) return rows;
+    return [menuRow];
+  }, [menuRow, sorted, app.selectedIds]);
+  const menuSelectedCount = selectedMenuRows.length;
+  const menuSelectedIds = useMemo(
+    () => selectedMenuRows.map((r) => r.file_id),
+    [selectedMenuRows],
+  );
+  const markPrefix = (markId: "game" | "tool"): string => {
+    if (selectedMenuRows.length === 0) return "";
+    const count = selectedMenuRows.filter((r) => r.marks.includes(markId)).length;
+    if (count === selectedMenuRows.length) return "✓ ";
+    if (count > 0) return "− ";
+    return "";
+  };
 
   const submitRename = useCallback(async () => {
     if (!repoId || !menuRow || busy) return;
@@ -763,30 +819,42 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
               </div>
             ) : (
               <>
-                <button type="button" className="menu-item" onClick={() => void launchProgramItem(menuRow.file_id)}>
-                  {t("program.menu.launch")}
-                </button>
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
-                    closeMenu();
-                    onOpen(menuRow.file_id);
-                  }}
-                >
-                  {t("program.menu.openDetail")}
-                </button>
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
-                    setRenaming(true);
-                    setRenameValue(menuRow.name);
-                  }}
-                >
-                  {t("common.rename")}
-                </button>
-                <div className="menu-sep" />
+                {menuSelectedCount > 1 && (
+                  <>
+                    <div className="menu-label dim">
+                      {t("common.selectedItems", { count: menuSelectedCount })}
+                    </div>
+                    <div className="menu-sep" />
+                  </>
+                )}
+                {menuSelectedCount === 1 && (
+                  <>
+                    <button type="button" className="menu-item" onClick={() => void launchProgramItem(menuRow.file_id)}>
+                      {t("program.menu.launch")}
+                    </button>
+                    <button
+                      type="button"
+                      className="menu-item"
+                      onClick={() => {
+                        closeMenu();
+                        onOpen(menuRow.file_id);
+                      }}
+                    >
+                      {t("program.menu.openDetail")}
+                    </button>
+                    <button
+                      type="button"
+                      className="menu-item"
+                      onClick={() => {
+                        setRenaming(true);
+                        setRenameValue(menuRow.name);
+                      }}
+                    >
+                      {t("common.rename")}
+                    </button>
+                    <div className="menu-sep" />
+                  </>
+                )}
                 <button
                   type="button"
                   className="menu-item has-sub"
@@ -806,20 +874,22 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
                   </div>
                 )}
                 <div className="menu-sep" />
-                <button type="button" className="menu-item" onClick={() => void toggleMark(menuRow, "game")}>
-                  {menuRow.marks.includes("game") ? "✓ " : ""}{t("program.filter.game")}
+                <button type="button" className="menu-item" onClick={() => void toggleMark(selectedMenuRows, "game")}>
+                  {markPrefix("game")}{t("program.filter.game")}
                 </button>
-                <button type="button" className="menu-item" onClick={() => void toggleMark(menuRow, "tool")}>
-                  {menuRow.marks.includes("tool") ? "✓ " : ""}{t("program.filter.tool")}
+                <button type="button" className="menu-item" onClick={() => void toggleMark(selectedMenuRows, "tool")}>
+                  {markPrefix("tool")}{t("program.filter.tool")}
                 </button>
                 <div className="menu-sep" />
-                <button type="button" className="menu-item" onClick={() => refreshOneIcon(menuRow.file_id)}>
+                <button type="button" className="menu-item" onClick={() => refreshIcons(menuSelectedIds)}>
                   {t("program.menu.refreshIcon")}
                 </button>
-                <button type="button" className="menu-item" onClick={() => void revealProgram(menuRow.file_id)}>
-                  {t("program.menu.revealInExplorer")}
-                </button>
-                {menuRow.dir_relative_path.includes("/") && (
+                {menuSelectedCount === 1 && (
+                  <button type="button" className="menu-item" onClick={() => void revealProgram(menuRow.file_id)}>
+                    {t("program.menu.revealInExplorer")}
+                  </button>
+                )}
+                {menuSelectedCount === 1 && menuRow.dir_relative_path.includes("/") && (
                   <button type="button" className="menu-item" onClick={() => void promoteParent(menuRow.file_id)}>
                     {t("program.menu.promoteParent")}
                   </button>
@@ -828,16 +898,20 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
                 <button
                   type="button"
                   className="menu-item danger"
-                  onClick={() => void unregister(menuRow.file_id, false)}
+                  onClick={() => void unregister(menuSelectedIds, false)}
                 >
-                  {t("program.menu.unregister")}
+                  {menuSelectedCount > 1
+                    ? t("program.menu.unregisterCount", { count: menuSelectedCount })
+                    : t("program.menu.unregister")}
                 </button>
                 <button
                   type="button"
                   className="menu-item danger"
-                  onClick={() => void unregister(menuRow.file_id, true)}
+                  onClick={() => void unregister(menuSelectedIds, true)}
                 >
-                  {t("program.menu.unregisterIgnore")}
+                  {menuSelectedCount > 1
+                    ? t("program.menu.unregisterIgnoreCount", { count: menuSelectedCount })
+                    : t("program.menu.unregisterIgnore")}
                 </button>
               </>
             )}

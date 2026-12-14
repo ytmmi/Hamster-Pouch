@@ -475,14 +475,14 @@ export const zhCN = {
   "media.openParentFolder": "返回上一级",
   "media.selectedCount": "已选 {selected} / {total} 项",
   "media.itemCount": "{count} 项",
-  // 后台翻页进度：全库可翻之后，取数是"首屏第一页 + 后台继续翻完"，
-  // 翻页期间计数只是已取到的部分，必须如实说明（否则用户会以为库就这么大）。
-  "media.loadingAll": "载入中 {count} 项…",
+  "media.loadingAll": "载入中 {count} 项…", // 后台翻页进度：翻页期间计数只是已取到的部分
   "media.loadingAllHint": "正在载入全部文件，完成后按大小/时间排序才代表整个来源",
   "media.noFiles": "无文件",
   "media.copyPath": "复制文件路径",
   "media.reanalyzeFile": "重新分析该文件",
   "media.delete": "删除",
+  "media.deleteCount": "删除 ({count})",
+  "common.selectedItems": "已选 {count} 项",
   "media.addToAlbum": "加入相册",
   "media.removeFromAlbumAction": "移出相册",
   // 视图（右上角下拉；面板设置的缺省值也在这一组键上）
