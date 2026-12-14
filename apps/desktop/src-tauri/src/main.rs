@@ -21,6 +21,7 @@ use tauri::Manager;
 use commands::shared::{OpenRepo, external_bin};
 use tasks::TaskRegistry;
 
+mod assistant;
 mod commands;
 mod file_drop_bridge;
 // 内置 MCP（模型上下文协议）服务（D119）：随应用启动的本机 HTTP 服务。
@@ -71,6 +72,8 @@ pub(crate) struct AppState {
     pub(crate) tag_lib: Arc<Mutex<Option<TagLibSet>>>,
     /// 内置 MCP 服务的生命周期（D119）：默认不运行，由设置项 `mcp.*` 驱动。
     pub(crate) mcp: Arc<mcp::McpRuntime>,
+    /// AI 助手运行时（流式取消、沙箱审批阻塞、会话权限）。
+    pub(crate) assistant: Arc<assistant::AssistantRuntime>,
 }
 
 /// 解析应用数据子目录（`thumbnails` / `plugins`）：`<exe 同目录>\data\<name>`。
@@ -108,6 +111,7 @@ fn make_state() -> AppState {
         ai: Arc::new(Mutex::new(AiTaggingService::new())),
         tag_lib: Arc::new(Mutex::new(None)),
         mcp: Arc::new(mcp::McpRuntime::new()),
+        assistant: Arc::new(assistant::AssistantRuntime::new()),
     }
 }
 
@@ -356,6 +360,19 @@ fn main() {
             commands::ai::ai_tagging_submit,
             commands::ai::ai_tagging_status,
             commands::ai::ai_tagging_run,
+            commands::assistant::assistant_provider_list,
+            commands::assistant::assistant_provider_save,
+            commands::assistant::assistant_provider_remove,
+            commands::assistant::assistant_provider_test,
+            commands::assistant::assistant_provider_models,
+            commands::assistant::assistant_session_list,
+            commands::assistant::assistant_session_create,
+            commands::assistant::assistant_session_delete,
+            commands::assistant::assistant_message_list,
+            commands::assistant::assistant_send,
+            commands::assistant::assistant_cancel,
+            commands::assistant::assistant_approve,
+            commands::assistant::assistant_rollback,
             commands::layout::layout_save,
             commands::layout::layout_list,
             commands::layout::layout_get,

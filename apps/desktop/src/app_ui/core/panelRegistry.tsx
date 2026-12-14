@@ -21,6 +21,7 @@ import {
 
 import type { Translate, TranslationKey } from "../i18n";
 import { AlbumPanel } from "../panels/AlbumPanel";
+import { AiAssistantPanel } from "../panels/AiAssistantPanel";
 import { BlueprintPanel } from "../panels/BlueprintPanel";
 import { BookPreviewPanel } from "../panels/bookpreview/BookPreviewPanel";
 import { BookReaderPanel } from "../panels/bookreader/BookReaderPanel";
@@ -107,6 +108,7 @@ const RENDERERS: Record<BuiltinPanelId, (ctx: PanelRenderCtx) => JSX.Element> = 
   plugins: () => <PluginPanel />,
   // 蓝图（D228）：把键盘焦点交给画布——Delete / Backspace 删节点挂在画布上。
   blueprint: (ctx) => <BlueprintPanel api={ctx.api} />,
+  aiassistant: (ctx) => <AiAssistantPanel api={ctx.api} />,
 };
 
 /**

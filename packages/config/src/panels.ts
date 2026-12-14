@@ -178,6 +178,7 @@ export const BUILTIN_PANEL_IDS = [
   "tasks",
   "plugins",
   "blueprint",
+  "aiassistant",
 ] as const;
 
 export type BuiltinPanelId = (typeof BUILTIN_PANEL_IDS)[number];
@@ -868,6 +869,7 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
   { id: "tasks", titleKey: "panel.tasks", category: "system", hasClass: false, blueprintNode: "control", origin: SYSTEM_ORIGIN },
   { id: "plugins", titleKey: "panel.plugins", category: "system", hasClass: false, blueprintNode: "control", origin: SYSTEM_ORIGIN },
   { id: "blueprint", titleKey: "panel.blueprint", category: "system", hasClass: false, blueprintNode: "control", origin: SYSTEM_ORIGIN },
+  { id: "aiassistant", titleKey: "panel.aiassistant", category: "system", hasClass: false, blueprintNode: "control", origin: SYSTEM_ORIGIN },
 ];
 
 /** 规范面板 ID 列表（内置 19 个；插件面板不进这张常量表，走运行时注册表）。 */

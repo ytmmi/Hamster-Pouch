@@ -32,6 +32,7 @@ import { useApp } from "../core/AppContext";
 import { publishSettingChanged } from "../core/settingChangeStore";
 import type { Translate, TranslationKey } from "../i18n";
 import { AboutPanel } from "./AboutPanel";
+import { AiProviderSettings } from "./AiProviderSettings";
 import { McpServiceStatus } from "./McpServiceStatus";
 import { RenderBackendStatus } from "./RenderBackendStatus";
 import {
@@ -270,6 +271,7 @@ export function SettingsApp({
                 ))}
               </div>
             )}
+            {!query.trim() && category === "ai" && <AiProviderSettings />}
             {!query.trim() && detailEmpty && category !== "about" && (
               <span className="placeholder">{t("settings.empty")}</span>
             )}

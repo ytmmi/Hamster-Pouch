@@ -7,6 +7,7 @@ mod ai_undo_repo;
 mod album_repo;
 mod annotation_repo;
 mod blueprint_repo;
+mod checkpoint_repo;
 mod color_repo;
 mod cover_repo;
 mod file_repo;
@@ -27,6 +28,10 @@ mod tag_tree;
 
 pub use album_repo::{ALBUM_MEMBERS_MAX_LIMIT, AlbumMemberCursor, AlbumSourceMembers};
 pub use annotation_repo::NewAnnotation;
+pub use checkpoint_repo::{
+    AlbumMemberSnapshotRow, AlbumSnapshotRow, BlueprintSnapshotRow, FileTagSnapshotRow,
+    RatingSnapshotRow, RepoStateData, TagSnapshotRow,
+};
 pub use file_repo::{
     FILE_QUERY_MAX_LIMIT, FileQueryCursor, FileQueryFilter, ScanPrepareRow, SourceFileLocation,
 };

@@ -137,7 +137,7 @@ config.unregisterPluginPanels("dev.hamsterpouch.palette");
 const afterUnregister = config.allPanels().map((p) => p.id);
 check(
   "插件卸载后注册项消失（节点与边由蓝图侧按「未接通」保留，不在此删除用户数据）",
-  !afterUnregister.includes(pluginPanelId) && afterUnregister.length === 20,
+  !afterUnregister.includes(pluginPanelId) && afterUnregister.length === 21,
   `panels=${afterUnregister.length}`,
 );
 

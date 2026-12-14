@@ -273,6 +273,7 @@ mod tests {
             tag_lib: Arc::new(Mutex::new(None)),
             // MCP 服务：本模块的用例不涉及，缺省（未运行）即可。
             mcp: Arc::new(crate::mcp::McpRuntime::new()),
+            assistant: Arc::new(crate::assistant::AssistantRuntime::new()),
         }
     }
 

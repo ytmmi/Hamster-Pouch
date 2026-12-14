@@ -12,12 +12,14 @@ import type { DictZhCN } from "./zh-CN";
 import { zhTWSource } from "./zh-TW.source";
 import { zhTWProgram } from "./zh-TW.program";
 import { zhTWMediaColor } from "./zh-TW.mediaColor";
+import { zhTWAi } from "./zh-TW.ai";
 import { statsZhTW } from "./stats";
 
 export const zhTW: Record<keyof DictZhCN, string> = {
   ...zhTWSource,
   ...zhTWProgram,
   ...zhTWMediaColor,
+  ...zhTWAi,
 
   "app.name": "倉鼠頰",
 

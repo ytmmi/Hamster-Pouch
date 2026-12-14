@@ -18,6 +18,7 @@ const GLOBAL_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/global/0003_layout_blueprints.sql"),
     include_str!("../migrations/global/0004_layout_layers.sql"),
     include_str!("../migrations/global/0005_layout_presets.sql"),
+    include_str!("../migrations/global/0006_ai_assistant.sql"),
 ];
 
 /// 仓库注册表行。

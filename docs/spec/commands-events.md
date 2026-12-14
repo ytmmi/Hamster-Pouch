@@ -778,6 +778,24 @@ manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
 | `program.scan.completed` | `{ taskId, sourceId, dirRelativePath, scope, indexed, changed, skipped, cancelled }`（**2026-12-10 新增（D264）**：按需扫描结束。`scope` = 本次写入的内容范围（`media` / `document` / `all`）；`indexed` / `changed` / `skipped` 是本轮统计（**没有** `missing` / `removed`——按需扫描**完全不做缺失检测、不删任何行**，见 `hp-scanner/src/scan_subtree.rs`）。`cancelled` = 被用户取消（取消不是错误）。**与 `program.scan.error` 恰好发一条**——漏发则界面永远停在"正在扫描"） |
 | `program.scan.error` | `{ taskId, sourceId, dirRelativePath, error }`（**2026-12-10 新增（D264）**：按需扫描失败（库打不开 / 线程 panic / 目录不在磁盘上 / 非法范围）。与 `completed` 互斥，**恰好一条**。`error` 是**诊断串**，前端按 i18n 键渲染（D27）） |
 | `program.drop.resolved` | `{ requestId, paths }`（外部文件拖入 WebView2 后经 `AdditionalObjects` 解析出的本地绝对路径列表，用于 `.exe` 拖入导入） |
+
+### 3.22 `assistant.*`（AI 助手对话、供应商与回退）
+
+| 命令 | 用途 | 请求 | 响应 | 迁移状态 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| `assistant.providerList` | 列出已配置的 AI 供应商（仅返回脱敏密钥提示） | `{}` | `{ ok, data: AssistantProviderItem[] }` | **已包装** | 密钥以 DPAPI 加密存于 `ai_provider_secrets` |
+| `assistant.providerSave` | 新增或更新 AI 供应商配置（兼容 OpenAI / Anthropic） | `{ id?, name, protocol, baseUrl, model, summaryModel?, apiKey?, isDefault }` | `{ ok, data: string }` | **已包装** | 仅允许 `openai` / `anthropic` |
+| `assistant.providerRemove` | 删除 AI 供应商配置 | `{ providerId }` | `{ ok, data: null }` | **已包装** | — |
+| `assistant.providerTest` | 测试供应商连接与响应延迟 | `{ providerId?, protocol?, baseUrl?, apiKey?, model? }` | `{ ok, data: AssistantTestResult }` | **已包装** | 支持保存前草稿直测 |
+| `assistant.providerModels` | 从供应商 `/v1/models` 拉取可用模型列表 | `{ providerId?, protocol, baseUrl, apiKey? }` | `{ ok, data: string[] }` | **已包装** | 兼容 OpenAI 与 Anthropic |
+| `assistant.sessionList` | 列出当前仓库的 AI 助手会话 | `{}` | `{ ok, data: AssistantSessionItem[] }` | **已包装** | 按当前 `repo_id` 隔离 |
+| `assistant.sessionCreate` | 新建 AI 助手会话 | `{ title?, providerId? }` | `{ ok, data: AssistantSessionItem }` | **已包装** | — |
+| `assistant.sessionDelete` | 删除 AI 助手会话 | `{ sessionId }` | `{ ok, data: null }` | **已包装** | 级联删除消息与检查点 |
+| `assistant.messageList` | 读取会话消息 IR、状态锚点与检查点列表 | `{ sessionId }` | `{ ok, data: AssistantSessionDetail }` | **已包装** | 含 Turn 0 与最新 10 回合检查点 |
+| `assistant.send` | 发送用户消息并启动流式 AI 回合 | `{ sessionId, message, providerId? }` | `{ ok, data: number }` | **已包装** | 后台流式推送 `assistant.delta` 等事件 |
+| `assistant.cancel` | 取消当前正在进行的流式回合 | `{ sessionId }` | `{ ok, data: null }` | **已包装** | — |
+| `assistant.approve` | 响应沙箱写操作/高危操作审批请求 | `{ approvalId, decision }` | `{ ok, data: null }` | **已包装** | `approve_once` / `approve_session_safe` / `reject` |
+| `assistant.rollback` | 回退到 Turn 0 初始仓库状态或指定回合检查点 | `{ sessionId, checkpointId }` | `{ ok, data: string[] }` | **已包装** | 恢复仓库库、布局与蓝图并广播变更 |
 | `file.missing` | `{ repoId, fileId }`（**2026-11-10 已接线**：磁盘上文件消失且索引里 `missing_status = 0` 时发，并发完即把 `missing_status` 置 1；已标记过的不重复发） |
 | `file.restored` | `{ repoId, fileId }`（**2026-11-10 已接线**：索引里 `missing_status != 0`、磁盘上文件又出现时发，并把标记清回 0） |
 | `album.sync.progress` | `{ taskId, albumId, added, removed, pinned }` |

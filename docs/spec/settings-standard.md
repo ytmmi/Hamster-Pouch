@@ -95,6 +95,7 @@
 | **插件** | **各插件**（按插件分类分组） | 每个插件的设置项 + 启用状态与能力授权展示 |
 | **语言** | 语言列表 | 界面语言（`zh-CN` / `zh-TW` / `en`） |
 | **MCP** | 无（按**服务与权限**分节） | 内置 MCP 服务（模型上下文协议）：开关 `mcp.enabled`（缺省**关**）、监听端口 `mcp.port`（缺省 57321，仅绑 `127.0.0.1`）、写操作开关 `mcp.allowWrite`（缺省**关**，控制复制 / 移动 / 重命名 / 移入回收站） |
+| **AI** | 无（供应商管理 + 行为/压缩/安全分节） | AI 助手供应商配置（兼容 OpenAI / Anthropic `base_url`，密钥 DPAPI 加密存储）、长期记忆作用域 `ai.memoryScope`（预留，缺省 `repo`）、上下文压缩策略 `ai.compressionStrategy`（缺省 `hybrid`）与阈值 `ai.compressionTriggerTokens`（8192）、回退回合上限 `ai.undoTurnLimit`（10）与权限模式 `ai.permissionMode` |
 | **关于** | 无（整块自渲染，见下） | 应用身份与**自我更新**：图标（直接用 `src-tauri/icons/icon.ico`，与 exe 内嵌图标同源）+ 名称 + 描述；构建时事实 `版本` / `构建时间` / `许可证` / `链接`（`app.info` 命令，**不进注册表**）；「更新」小节——更新状态 + `检查更新`（非最新时按钮改为「去 GitHub 更新」，跳转 Release 页）+ 自动检查更新开关 `ui.autoCheckUpdate`（缺省**开**） |
 
 - **大类是封闭枚举**：新增大类必须同时更新本表、宿主设置注册表与 i18n 文案。
@@ -141,8 +142,8 @@
 
 | 声明参数 | 类型 | 取值域 / 约束 | 必需 | 说明 |
 | --- | --- | --- | --- | --- |
-| `id` | string | `^[a-z][a-z0-9._-]{0,63}$`；应用设置键 `app_settings.key` | ✅ | 稳定 id，也是落库键（宿主设置用 `ui.*` / `layout.*` / `mcp.*` 前缀） |
-| `category` | enum | 大类：`interface` / `blueprint` / `panel` / `plugin` / `language` / `mcp` / `about` | ✅ | 归属大类（第 3 节） |
+| `id` | string | `^[a-z][a-z0-9._-]{0,63}$`；应用设置键 `app_settings.key` | ✅ | 稳定 id，也是落库键（宿主设置用 `ui.*` / `layout.*` / `mcp.*` / `ai.*` 前缀） |
+| `category` | enum | 大类：`interface` / `blueprint` / `panel` / `plugin` / `language` / `mcp` / `ai` / `about` | ✅ | 归属大类（第 3 节） |
 | `owner` | object | `{ kind: "system" \| "panel" \| "plugin", id? }` | ✅ | 归属：宿主 / 某面板 / 某插件；`panel`/`plugin` 时 `id` 必需 |
 | `title_key` | string | i18n 键（D27） | ✅ | 设置项显示名；**不得内联文字** |
 | `kind` | string | **只能取控件的输入类**：`switch` / `textInput` / `numberInput` / `select` / `slider` / `checkbox` | ✅ | 值控件类型（见下方规则） |

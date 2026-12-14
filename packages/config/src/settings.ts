@@ -45,6 +45,20 @@ export const SETTING_KEYS = {
   mcpPort: "mcp.port",
   /** MCP 是否允许写操作（复制/移动/重命名/回收站；默认关）。 */
   mcpAllowWrite: "mcp.allowWrite",
+  /** AI 助手长期记忆作用域（预留配置，默认按仓库隔离 `repo`）。 */
+  aiMemoryScope: "ai.memoryScope",
+  /** AI 助手上下文压缩策略（默认 `hybrid` 混合三层架构）。 */
+  aiCompressionStrategy: "ai.compressionStrategy",
+  /** AI 助手触发上下文压缩的 Token 阈值（默认 8192）。 */
+  aiCompressionTriggerTokens: "ai.compressionTriggerTokens",
+  /** AI 助手保留的最近可撤销回合数（默认 10，另永久保留 Turn 0 初始状态）。 */
+  aiUndoTurnLimit: "ai.undoTurnLimit",
+  /** AI 助手写操作权限模式（默认 `confirm_writes`）。 */
+  aiPermissionMode: "ai.permissionMode",
+  /** AI 助手对话显示层级（`concise` / `standard` / `detailed`，默认 `standard`）。 */
+  aiDisplayLevel: "ai.displayLevel",
+  /** AI 助手回复完成与沙箱审批提示音（默认开）。 */
+  aiNotificationSound: "ai.notificationSound",
   /** 打开「关于」页时自动检查一次 GitHub 新版本（D140，默认开）。 */
   autoCheckUpdate: "ui.autoCheckUpdate",
 } as const;
@@ -245,6 +259,7 @@ export const SETTING_CATEGORIES = [
   "plugin",
   "language",
   "mcp",
+  "ai",
   "about",
 ] as const;
 export type SettingCategory = (typeof SETTING_CATEGORIES)[number];
@@ -503,6 +518,95 @@ export const SYSTEM_SETTING_DECLS: readonly SettingDecl[] = [
     divider_before: true,
     keywords: ["mcp", "write", "copy", "move", "trash", "写", "复制", "移动", "回收站"],
     section_key: "settings.section.mcpServer",
+  },
+  {
+    id: SETTING_KEYS.aiMemoryScope,
+    category: "ai",
+    owner: { kind: "system" },
+    title_key: "settings.ai.memoryScope",
+    kind: "select",
+    default: "repo",
+    options: [
+      { value: "repo", title_key: "settings.ai.memoryScope.repo" },
+      { value: "global", title_key: "settings.ai.memoryScope.global" },
+    ],
+    keywords: ["ai", "memory", "repo", "global", "长期记忆", "仓库隔离"],
+    section_key: "settings.section.aiBehavior",
+  },
+  {
+    id: SETTING_KEYS.aiCompressionStrategy,
+    category: "ai",
+    owner: { kind: "system" },
+    title_key: "settings.ai.compressionStrategy",
+    kind: "select",
+    default: "hybrid",
+    options: [
+      { value: "hybrid", title_key: "settings.ai.compressionStrategy.hybrid" },
+      { value: "observation_masking", title_key: "settings.ai.compressionStrategy.masking" },
+      { value: "lumisona", title_key: "settings.ai.compressionStrategy.lumisona" },
+    ],
+    keywords: ["ai", "context", "compression", "lumisona", "上下文压缩"],
+    section_key: "settings.section.aiBehavior",
+  },
+  {
+    id: SETTING_KEYS.aiCompressionTriggerTokens,
+    category: "ai",
+    owner: { kind: "system" },
+    title_key: "settings.ai.compressionTriggerTokens",
+    kind: "numberInput",
+    default: 8192,
+    keywords: ["ai", "tokens", "compression", "trigger", "阈值"],
+    section_key: "settings.section.aiBehavior",
+  },
+  {
+    id: SETTING_KEYS.aiUndoTurnLimit,
+    category: "ai",
+    owner: { kind: "system" },
+    title_key: "settings.ai.undoTurnLimit",
+    kind: "numberInput",
+    default: 10,
+    keywords: ["ai", "undo", "rollback", "turns", "撤销", "回退"],
+    section_key: "settings.section.aiSafety",
+  },
+  {
+    id: SETTING_KEYS.aiPermissionMode,
+    category: "ai",
+    owner: { kind: "system" },
+    title_key: "settings.ai.permissionMode",
+    kind: "select",
+    default: "confirm_writes",
+    options: [
+      { value: "readonly_only", title_key: "settings.ai.permissionMode.readonly" },
+      { value: "confirm_writes", title_key: "settings.ai.permissionMode.confirm" },
+      { value: "auto_allow_safe", title_key: "settings.ai.permissionMode.autoSafe" },
+    ],
+    keywords: ["ai", "permission", "sandbox", "沙箱", "权限"],
+    section_key: "settings.section.aiSafety",
+  },
+  {
+    id: SETTING_KEYS.aiDisplayLevel,
+    category: "ai",
+    owner: { kind: "system" },
+    title_key: "settings.ai.displayLevel",
+    kind: "select",
+    default: "standard",
+    options: [
+      { value: "concise", title_key: "settings.ai.displayLevel.concise" },
+      { value: "standard", title_key: "settings.ai.displayLevel.standard" },
+      { value: "detailed", title_key: "settings.ai.displayLevel.detailed" },
+    ],
+    keywords: ["ai", "display", "level", "verbosity", "显示层级", "精简", "详细"],
+    section_key: "settings.section.aiBehavior",
+  },
+  {
+    id: SETTING_KEYS.aiNotificationSound,
+    category: "ai",
+    owner: { kind: "system" },
+    title_key: "settings.ai.notificationSound",
+    kind: "switch",
+    default: true,
+    keywords: ["ai", "sound", "audio", "notification", "提示音", "声音"],
+    section_key: "settings.section.aiBehavior",
   },
   // 更新检查（D140）。为什么放在「关于」大类而不是「界面」：这是**版本与更新**的
   // 事实区（版本号、构建时间、许可证、GitHub 链接都在同一屏），开关留在它旁边

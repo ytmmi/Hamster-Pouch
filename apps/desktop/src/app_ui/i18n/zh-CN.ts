@@ -1,12 +1,12 @@
 /** 简体中文（默认语言）。源域在 `zh-CN.source.ts`。 */
-
 import { zhCNSource } from "./zh-CN.source";
 import { zhCNProgram } from "./zh-CN.program";
 import { zhCNMediaColor } from "./zh-CN.mediaColor";
+import { zhCNAi } from "./zh-CN.ai";
 import { statsZhCN } from "./stats";
 
 export const zhCN = {
-  ...zhCNSource, ...zhCNProgram, ...zhCNMediaColor,
+  ...zhCNSource, ...zhCNProgram, ...zhCNMediaColor, ...zhCNAi,
 
   "app.name": "仓鼠颊",
 

@@ -37,10 +37,9 @@ pub enum SettingCategory {
     /// 语言：界面语言。
     Language,
     /// MCP：模型上下文协议服务（D119）。
-    ///
-    /// 独立成大类而不是塞进「界面」：它是**外部进程接入本机数据**的边界，
-    /// 开关、端口与写权限必须集中在一处可见可关，和界面观感无关。
     Mcp,
+    /// AI 助手：供应商配置、上下文压缩与沙箱权限策略。
+    Ai,
     /// 关于：版本号、构建时间、许可证、GitHub 链接与更新检查（D140）。
     ///
     /// 它只有**一个**真正的设置项（自动检查更新开关），其余是运行时事实
@@ -51,14 +50,15 @@ pub enum SettingCategory {
 }
 
 impl SettingCategory {
-    /// 全部大类（顺序固定：界面 / 蓝图 / 面板 / 插件 / 语言 / MCP / 关于）。
-    pub const ALL: [SettingCategory; 7] = [
+    /// 全部大类（顺序固定：界面 / 蓝图 / 面板 / 插件 / 语言 / MCP / AI / 关于）。
+    pub const ALL: [SettingCategory; 8] = [
         SettingCategory::Interface,
         SettingCategory::Blueprint,
         SettingCategory::Panel,
         SettingCategory::Plugin,
         SettingCategory::Language,
         SettingCategory::Mcp,
+        SettingCategory::Ai,
         SettingCategory::About,
     ];
 
@@ -70,6 +70,7 @@ impl SettingCategory {
             SettingCategory::Plugin => "plugin",
             SettingCategory::Language => "language",
             SettingCategory::Mcp => "mcp",
+            SettingCategory::Ai => "ai",
             SettingCategory::About => "about",
         }
     }
@@ -82,6 +83,7 @@ impl SettingCategory {
             "plugin" => Some(SettingCategory::Plugin),
             "language" => Some(SettingCategory::Language),
             "mcp" => Some(SettingCategory::Mcp),
+            "ai" => Some(SettingCategory::Ai),
             "about" => Some(SettingCategory::About),
             _ => None,
         }

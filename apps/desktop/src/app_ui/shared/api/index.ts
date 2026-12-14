@@ -24,4 +24,5 @@ export * from "./player";
 export * from "./program";
 export * from "./stats";
 export * from "./app";
+export * from "./assistant";
 export * from "./update";
