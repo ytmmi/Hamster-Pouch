@@ -3454,8 +3454,8 @@ button.danger {
 .br-top {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
   background: transparent;
   flex-shrink: 0;
 }
@@ -3471,30 +3471,41 @@ button.danger {
 
 .br-top-meta {
   display: flex;
-  gap: 10px;
+  gap: var(--space-3);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 
 .br-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font: inherit;
-  font-size: 11px;
-  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  height: var(--control-h-sm);
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: var(--radius-md);
   background: var(--bg-2);
   color: var(--fg);
   cursor: pointer;
   flex-shrink: 0;
+  transition:
+    background var(--motion-fast),
+    border-color var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .br-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
   border-color: var(--hover-border);
 }
 
 .br-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 /* ---- 「更多」开合按钮 ---- */
@@ -3505,10 +3516,10 @@ button.danger {
 }
 
 .br-more-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 6px;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  padding: 0;
+  border-radius: var(--radius-md);
 }
 
 /* 图标已展开时的强调：**不用 `var(--accent)`** —— 浅色主题下它是白色（#ffffff），
@@ -3548,15 +3559,16 @@ button.danger {
 .br-rail {
   position: absolute;
   top: 0;
-  bottom: 0;
+  /* 向下延伸穿过 .br-body 与 .br-footer 之间的 8px gap、24px 底栏与 8px 面板底边距，直达面板底部。 */
+  bottom: -40px;
   z-index: 20;
   width: 220px;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--bg-2);
+  background: var(--bg-raised);
   /* 浮层必须自带边界与投影，否则与正文糊在一起读不出"这是浮在上面的"。 */
-  box-shadow: 0 0 14px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--shadow-md);
 }
 
 .br-rail-left {
@@ -3568,12 +3580,68 @@ button.danger {
      上面（D224 实测：面板 205px 时两栏重叠 183px，四个标签页被压成 27px 且点击落到
      右栏标题上）。58% + 42% 是两栏同时展开、两侧都还剩一点正文可见时的分界。 */
   width: min(260px, 58%);
+  animation: br-rail-in-left var(--motion-normal) forwards;
+}
+
+.br-rail-left.br-rail-closing {
+  pointer-events: none;
+  animation: br-rail-out-left var(--motion-normal) forwards;
 }
 
 .br-rail-right {
   right: 0;
   border-left: 1px solid var(--border);
   width: min(240px, 42%);
+  animation: br-rail-in-right var(--motion-normal) forwards;
+}
+
+.br-rail-right.br-rail-closing {
+  pointer-events: none;
+  animation: br-rail-out-right var(--motion-normal) forwards;
+}
+
+@keyframes br-rail-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes br-rail-out-left {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+@keyframes br-rail-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes br-rail-out-right {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(16px);
+  }
 }
 
 /* 窄面板：两栏改成**上下分栏**，不再并排。
@@ -3587,14 +3655,69 @@ button.danger {
     width: 100%;
     border-right: 0;
     border-bottom: 1px solid var(--border);
+    animation: br-rail-in-top var(--motion-normal) forwards;
+  }
+
+  .br-rail-left.br-rail-closing {
+    animation: br-rail-out-top var(--motion-normal) forwards;
   }
 
   .br-rail-right {
     left: 0;
     top: 48%;
+    bottom: -40px;
     width: 100%;
     border-left: 0;
     border-top: 1px solid var(--border);
+    animation: br-rail-in-bottom var(--motion-normal) forwards;
+  }
+
+  .br-rail-right.br-rail-closing {
+    animation: br-rail-out-bottom var(--motion-normal) forwards;
+  }
+}
+
+@keyframes br-rail-in-top {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes br-rail-out-top {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+
+@keyframes br-rail-in-bottom {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes br-rail-out-bottom {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(12px);
   }
 }
 
@@ -3629,7 +3752,7 @@ button.danger {
 
 .br-book-cover .bp-art {
   width: 100%;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.18),
     0 3px 10px rgba(0, 0, 0, 0.16);
@@ -3686,51 +3809,68 @@ button.danger {
   padding-left: 4px;
 }
 
-/* 四个标签**等分**整条栏宽（参考图的排布），当前页靠下划线 + 加粗标示；
-   关闭按钮贴着右边缘、不参与等分。 */
+/* 四个标签**等分**整条栏宽（参考图的排布），当前页靠底部平直指示条 + 加粗标示；
+   必须清掉全局 button 的 border-radius，避免下边框沿着圆角向上弯折。 */
 .br-rail-tab {
+  position: relative;
   flex: 1;
   min-width: 0;
   font: inherit;
-  font-size: 11px;
-  padding: 6px 2px;
+  font-size: 12px;
+  padding: 7px 2px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
   color: var(--fg-dim);
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .br-rail-tab:hover {
+  background: var(--bg-hover);
   color: var(--fg);
 }
 
-/* 当前标签：下划线用 `--fg` 而不是 `--accent`——浅色主题下 `--accent` 是白色
-   （`#ffffff`），画在 `--bg-2` 的白底上等于没有下划线；`--accent-border` 在浅色下
-   只有 #b8bcc2，一条 2px 的浅灰线也读不出"当前在这一页"。`--fg` 在两套主题下
-   都与底色高对比（浅色深字 / 深色亮字），而这里画的是线不是字，不存在反色问题。 */
 .br-rail-tab-active {
   color: var(--fg);
-  border-bottom-color: var(--fg);
   font-weight: 600;
+}
+
+.br-rail-tab-active::after {
+  content: "";
+  position: absolute;
+  left: 20%;
+  right: 20%;
+  bottom: 0;
+  height: 2px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
 }
 
 .br-rail-close {
   align-self: stretch;
-  font: inherit;
-  font-size: 13px;
-  line-height: 1;
-  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  padding: 0;
   border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--fg-dim);
   cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .br-rail-close:hover {
+  background: var(--bg-hover);
   color: var(--fg);
 }
 
@@ -3738,7 +3878,7 @@ button.danger {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 4px;
+  padding: var(--space-2);
 }
 
 .br-rail-empty {
@@ -3760,24 +3900,27 @@ button.danger {
   width: 100%;
   text-align: left;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   /* 目录行比栏头高一点：参考图里章节列表的行距更松，观感更接近"书页目录"。
      行高 1.5 保证两行标题（`white-space: nowrap` 下不会换行，但长标题的
      省略号要留出垂直空间）。 */
   line-height: 1.5;
-  padding: 4px 8px;
+  padding: 5px var(--space-2);
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--fg);
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .br-toc-item:hover {
-  background: var(--sel-bg);
+  background: var(--bg-hover);
 }
 
 /* 目录项的**当前章**强调。
@@ -3797,46 +3940,106 @@ button.danger {
 /* ---- 阅读选项 ---- */
 
 .br-opt {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-2);
+}
+
+.br-opt-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: var(--space-2) 0 var(--space-3);
 }
 
 .br-opt-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--fg-dim);
-  margin-bottom: 2px;
+  margin-bottom: var(--space-1);
 }
 
 .br-opt-value {
   font: inherit;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  min-width: 36px;
+  text-align: right;
+  padding: 1px var(--space-1);
   border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--fg);
   cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast);
 }
 
-.br-opt input[type="range"] {
+.br-opt-value:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+.br-range {
+  -webkit-appearance: none;
+  appearance: none;
   width: 100%;
+  height: 4px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  background: linear-gradient(
+    to right,
+    var(--accent) 0%,
+    var(--accent) var(--range-pct, 0%),
+    var(--bg-sunken) var(--range-pct, 0%),
+    var(--bg-sunken) 100%
+  );
+  cursor: pointer;
+}
+
+.br-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  border: 2px solid var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--motion-fast);
+}
+
+.br-range:hover::-webkit-slider-thumb,
+.br-range:active::-webkit-slider-thumb {
+  transform: scale(1.15);
 }
 
 .br-choice {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px;
+  gap: var(--space-1);
 }
 
 .br-choice-item {
   font: inherit;
-  font-size: 11px;
-  padding: 2px 6px;
+  font-size: 12px;
+  min-height: 26px;
+  padding: 2px var(--space-2);
   border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--bg-3);
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--fg);
   cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    border-color var(--motion-fast),
+    color var(--motion-fast);
+}
+
+.br-choice-item:hover:not(.br-choice-item-active) {
+  background: var(--bg-hover);
+  border-color: var(--hover-border);
 }
 
 /* 「阅读选项」里被选中的档位。
@@ -3854,7 +4057,8 @@ button.danger {
 
 .br-choice-swatch .br-choice-item {
   width: 24px;
-  height: 18px;
+  height: 20px;
+  min-height: 20px;
   padding: 0;
 }
 
@@ -3917,6 +4121,15 @@ button.danger {
   overscroll-behavior: contain;
   /* 浮层盖在正文上时，正文仍占满整宽（不被挤压）——这是"浮在上面"的前提。 */
   width: 100%;
+}
+
+.br-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: var(--space-8) var(--space-4);
+  text-align: center;
 }
 
 /* 滚动模式：正文直接铺在阅读区里，「页边距」就是阅读区的内边距。 */
@@ -4363,8 +4576,9 @@ button.danger {
 .br-footer {
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 3px 10px;
+  gap: var(--space-4);
+  height: 24px;
+  padding: 0 var(--space-3);
   background: transparent;
   font-size: 11px;
   flex-shrink: 0;
@@ -4373,12 +4587,13 @@ button.danger {
 .br-footer-item {
   color: var(--fg-dim);
   display: inline-flex;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .br-footer-item b {
   color: var(--fg);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .br-footer-note {
@@ -4403,12 +4618,12 @@ button.danger {
 
 .br-annotation-input {
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   resize: vertical;
-  padding: 3px 5px;
+  padding: 6px var(--space-2);
   border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--bg-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
   color: var(--fg);
 }
 
@@ -4460,23 +4675,31 @@ button.danger {
 }
 
 .br-annotation-percent {
-  font-size: 10px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 
 .br-annotation-delete {
-  font: inherit;
-  font-size: 12px;
-  line-height: 1;
-  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
   border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--fg-dim);
   cursor: pointer;
   flex-shrink: 0;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .br-annotation-delete:hover {
+  background: var(--bg-hover);
   color: var(--danger);
 }
 

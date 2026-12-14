@@ -19,7 +19,7 @@
  * 属未排期项，**不做假开关**。
  */
 
-import type { JSX } from "react";
+import type { CSSProperties, JSX } from "react";
 import type { ThemeName } from "@hamster-pouch/ui";
 
 import type { TranslationKey, Translate } from "../../i18n";
@@ -41,6 +41,8 @@ import {
 } from "./readerView";
 
 export interface ReaderOptionsRailProps {
+  /** 是否正在播放退出动画。 */
+  closing?: boolean;
   handle: ReaderSettingsHandle;
   onClose: () => void;
   /** 当前主题（胶囊开关按主题取 token 表取色）。 */
@@ -71,6 +73,8 @@ function NumberRow({
   onReset: () => void;
   t: Translate;
 }): JSX.Element {
+  const span = range.max - range.min;
+  const pct = span > 0 ? Math.min(100, Math.max(0, ((value - range.min) / span) * 100)) : 0;
   return (
     <div className="br-opt">
       <div className="br-opt-head">
@@ -87,6 +91,8 @@ function NumberRow({
       </div>
       <input
         type="range"
+        className="br-range"
+        style={{ "--range-pct": `${pct}%` } as CSSProperties}
         min={range.min}
         max={range.max}
         step={1}
@@ -182,6 +188,7 @@ function ChoiceRow<T extends string>({
 }
 
 export function ReaderOptionsRail({
+  closing = false,
   handle,
   onClose,
   theme,
@@ -192,7 +199,7 @@ export function ReaderOptionsRail({
   const { settings, update, reset } = handle;
 
   return (
-    <aside className="br-rail br-rail-right">
+    <aside className={`br-rail br-rail-right${closing ? " br-rail-closing" : ""}`}>
       <div className="br-rail-tabs">
         <span className="br-rail-title">{t("bookreader.options")}</span>
         <button
@@ -202,7 +209,15 @@ export function ReaderOptionsRail({
           aria-label={t("common.close")}
           title={t("common.close")}
         >
-          ×
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+            <path
+              d="M4 4l8 8M12 4l-8 8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
         </button>
       </div>
 
@@ -275,6 +290,8 @@ export function ReaderOptionsRail({
           t={t}
         />
 
+        <div className="br-opt-divider" />
+
         <NumberRow
           label={t("bookreader.option.fontSize")}
           value={settings.fontSize}
@@ -337,6 +354,8 @@ export function ReaderOptionsRail({
           onReset={() => reset("brightness")}
           t={t}
         />
+
+        <div className="br-opt-divider" />
 
         <ChoiceRow
           label={t("bookreader.option.fontFamily")}

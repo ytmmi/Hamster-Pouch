@@ -24,6 +24,8 @@
  * `readerView.ts`，声明层的候选由 `pnpm check:panels` 与之逐项对账。
  */
 
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
 import * as api from "../../shared/api";
 import { usePanelSettingValue } from "../../shared/settingValue";
 import { publishSettingChanged } from "../../core/settingChangeStore";
@@ -134,6 +136,9 @@ function switchParser(fallback: boolean): (raw: unknown) => boolean {
  * `panelApi` 由 dockview 注入（独立单面板窗口传恒激活替身）：不传也能工作，
  * 只是少一条"面板重新激活时补读"的触发源。
  */
+/** 写入落库的防抖延迟（ms）：滑条拖动时合并高频 IPC，松手即落盘。 */
+const SETTING_PERSIST_DEBOUNCE_MS = 180;
+
 export function useReaderSettings(panelApi?: PanelRenderCtx["api"]): ReaderSettingsHandle {
   const viewMode = usePanelSettingValue(READER_PANEL_ID, "viewMode", panelApi);
   const fontSize = usePanelSettingValue(READER_PANEL_ID, "fontSize", panelApi);
@@ -153,41 +158,123 @@ export function useReaderSettings(panelApi?: PanelRenderCtx["api"]): ReaderSetti
     panelApi,
   );
 
-  const settings: ReaderSettings = {
-    viewMode: enumParser(isReaderViewMode, READER_VIEW_MODES[0])(viewMode),
-    fontSize: numberParser(READER_FONT_SIZE)(fontSize),
-    lineHeight: numberParser(READER_LINE_HEIGHT)(lineHeight),
-    pageMargin: numberParser(READER_PAGE_MARGIN)(pageMargin),
-    pageWidth: numberParser(READER_PAGE_WIDTH)(pageWidth),
-    letterSpacing: numberParser(READER_LETTER_SPACING)(letterSpacing),
-    paragraphSpacing: numberParser(READER_PARAGRAPH_SPACING)(paragraphSpacing),
-    fontFamily: enumParser(isReaderFontFamily, READER_FONT_FAMILIES[0])(fontFamily),
-    textAlign: enumParser(isReaderTextAlign, READER_TEXT_ALIGNS[0])(textAlign),
-    bg: enumParser(isReaderBgPreset, READER_BG_PRESETS[0])(bg),
-    text: enumParser(isReaderTextPreset, READER_TEXT_PRESETS[0])(text),
-    brightness: numberParser(READER_BRIGHTNESS)(brightness),
-    // 缺省 `true`（= 与 D113 的观感一致的方向：仿真背景是本轮新增的**增强**，
-    // 不是把旧观感改成"没有纸"）。
-    simulatedPageBackground: switchParser(true)(simulatedPageBackground),
-  };
+  // 乐观本地覆盖：滑条拖动时立即更新界面（60fps），防抖后再写 SQLite。
+  const [overrides, setOverrides] = useState<Partial<ReaderSettings>>({});
+  const timersRef = useRef<Map<keyof ReaderSettings, number>>(new Map());
+  const pendingValuesRef = useRef<Partial<ReaderSettings>>({});
 
-  const update = <K extends keyof ReaderSettings>(key: K, value: ReaderSettings[K]): void => {
-    const storageKey = panelSettingStorageKey(READER_PANEL_ID, key);
-    void api
-      .settingSet({ key: storageKey, value: value as string | number | boolean })
-      .then(() => publishSettingChanged(storageKey))
-      .catch(() => {
-        /* 写入失败不该让阅读中断：内存里的值仍然生效，下次读取会纠正。 */
-      });
-  };
+  useEffect(() => {
+    const timers = timersRef.current;
+    const pending = pendingValuesRef.current;
+    return () => {
+      for (const [key, timer] of timers) {
+        window.clearTimeout(timer);
+        const value = pending[key];
+        if (value !== undefined) {
+          const storageKey = panelSettingStorageKey(READER_PANEL_ID, key);
+          void api
+            .settingSet({ key: storageKey, value: value as string | number | boolean })
+            .then(() => publishSettingChanged(storageKey))
+            .catch(() => undefined);
+        }
+      }
+      timers.clear();
+    };
+  }, []);
 
-  const reset = (key: keyof ReaderSettings): void => {
+  const settings = useMemo<ReaderSettings>(
+    () => ({
+      viewMode: overrides.viewMode ?? enumParser(isReaderViewMode, READER_VIEW_MODES[0])(viewMode),
+      fontSize: overrides.fontSize ?? numberParser(READER_FONT_SIZE)(fontSize),
+      lineHeight: overrides.lineHeight ?? numberParser(READER_LINE_HEIGHT)(lineHeight),
+      pageMargin: overrides.pageMargin ?? numberParser(READER_PAGE_MARGIN)(pageMargin),
+      pageWidth: overrides.pageWidth ?? numberParser(READER_PAGE_WIDTH)(pageWidth),
+      letterSpacing: overrides.letterSpacing ?? numberParser(READER_LETTER_SPACING)(letterSpacing),
+      paragraphSpacing:
+        overrides.paragraphSpacing ?? numberParser(READER_PARAGRAPH_SPACING)(paragraphSpacing),
+      fontFamily:
+        overrides.fontFamily ?? enumParser(isReaderFontFamily, READER_FONT_FAMILIES[0])(fontFamily),
+      textAlign:
+        overrides.textAlign ?? enumParser(isReaderTextAlign, READER_TEXT_ALIGNS[0])(textAlign),
+      bg: overrides.bg ?? enumParser(isReaderBgPreset, READER_BG_PRESETS[0])(bg),
+      text: overrides.text ?? enumParser(isReaderTextPreset, READER_TEXT_PRESETS[0])(text),
+      brightness: overrides.brightness ?? numberParser(READER_BRIGHTNESS)(brightness),
+      // 缺省 `true`（= 与 D113 的观感一致的方向：仿真背景是本轮新增的**增强**，
+      // 不是把旧观感改成"没有纸"）。
+      simulatedPageBackground:
+        overrides.simulatedPageBackground ?? switchParser(true)(simulatedPageBackground),
+    }),
+    [
+      bg,
+      brightness,
+      fontFamily,
+      fontSize,
+      letterSpacing,
+      lineHeight,
+      overrides,
+      pageMargin,
+      pageWidth,
+      paragraphSpacing,
+      simulatedPageBackground,
+      text,
+      textAlign,
+      viewMode,
+    ],
+  );
+
+  const update = useCallback(
+    <K extends keyof ReaderSettings>(key: K, value: ReaderSettings[K]): void => {
+      pendingValuesRef.current[key] = value;
+      setOverrides((prev) => (prev[key] === value ? prev : { ...prev, [key]: value }));
+
+      const existing = timersRef.current.get(key);
+      if (existing !== undefined) window.clearTimeout(existing);
+
+      const storageKey = panelSettingStorageKey(READER_PANEL_ID, key);
+      const timer = window.setTimeout(() => {
+        timersRef.current.delete(key);
+        void api
+          .settingSet({ key: storageKey, value: value as string | number | boolean })
+          .then(() => {
+            publishSettingChanged(storageKey);
+            if (pendingValuesRef.current[key] === value) {
+              delete pendingValuesRef.current[key];
+              setOverrides((prev) => {
+                if (!(key in prev)) return prev;
+                const next = { ...prev };
+                delete next[key];
+                return next;
+              });
+            }
+          })
+          .catch(() => {
+            /* 写入失败不该让阅读中断：内存里的值仍然生效，下次读取会纠正。 */
+          });
+      }, SETTING_PERSIST_DEBOUNCE_MS);
+      timersRef.current.set(key, timer);
+    },
+    [],
+  );
+
+  const reset = useCallback((key: keyof ReaderSettings): void => {
+    const existing = timersRef.current.get(key);
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+      timersRef.current.delete(key);
+    }
+    delete pendingValuesRef.current[key];
+    setOverrides((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
     const storageKey = panelSettingStorageKey(READER_PANEL_ID, key);
     void api
       .settingReset({ key: storageKey })
       .then(() => publishSettingChanged(storageKey))
       .catch(() => undefined);
-  };
+  }, []);
 
-  return { settings, update, reset };
+  return useMemo(() => ({ settings, update, reset }), [settings, update, reset]);
 }

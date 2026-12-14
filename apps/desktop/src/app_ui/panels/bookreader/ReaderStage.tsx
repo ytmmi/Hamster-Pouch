@@ -541,10 +541,18 @@ export function ReaderStage({
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
       if (!paged) return;
-      if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") {
+      if (
+        isInteractiveTarget(
+          e.target as unknown as { closest?: (selector: string) => unknown },
+        ) &&
+        e.target !== hostRef.current
+      ) {
+        return;
+      }
+      if (e.key === "ArrowRight" || e.key === "PageDown" || (e.key === " " && !e.shiftKey)) {
         e.preventDefault();
         flipTo(page + 1);
-      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+      } else if (e.key === "ArrowLeft" || e.key === "PageUp" || (e.key === " " && e.shiftKey)) {
         e.preventDefault();
         flipTo(page - 1);
       }
@@ -705,56 +713,37 @@ export function ReaderStage({
    * 抽取成变量是为了让两种包装（有纸张 / 无纸张）**共用同一份内容**：
    * 复制两份必然漂移（改一处的渲染、另一处还是旧的）。
    */
-  const flowContent = (
-    <>
-      <div className="vr-content br-content">
-        {pages.map((item, index) => (
-          <div
-            key={index}
-            className="br-page"
-            data-page-index={index}
-            /*
-             * **本页要另起一页**（需求 4：EPUB 每章都是全新的一页，不接在上一章后面）。
-             *
-             * ## 为什么判据落在页容器上，而不是"往块列表里塞一个换页块"
-             *
-             * 三条理由，都是可观测的：
-             * 1. **koodo 的真实机制就是"整章重渲染"**：它不做连续排版，每次换章都
-             *    `doc.body.innerHTML = ""` 再注入（内核 `navigationUtil.ts:319-465`
-             *    的 `handleRenderChapter()`），章首分页是这件事的**副作用**。
-             *    我们这里"已载入的页"是**多页拼在一条流里**（滚动模式）或**多栏流**
-             *    （分页模式），所以要在页边界把它显式写出来。
-             * 2. **`section > 0` 是后端已有的信号**：`book.content` 对 epub 返回的
-             *    `section` 就是章节序号，`section > 0` 即"本章不是第一章"——与游标
-             *    同源、零新增字段、零新增块。
-             * 3. **塞一个"空换页块"是**不可靠的**：它占掉内容流里的第一个位置，
-             *    会让 `:first-child` / `:last-child` 的语义错位，并可能在章首留下
-             *    一整栏空白（`break-before` 作用在流首块上时正是如此）。把判据放在
-             *    页容器上则没有这些副作用：容器本来就存在，只是多一个属性。
-             *
-             * 属性值用**空串**（等价于 `attr=""`）：CSS 侧只做 `[data-page-break-before]`
-             * 的存在性判定，不需要它的取值。
-             */
-            data-page-break-before={
-              item.format === "epub" && item.section > 0 ? "" : undefined
-            }
-          >
-            {item.format === "text" ? (
-              <p className="vr-text">{item.text}</p>
-            ) : (
-              <BookBlocks
-                blocks={item.blocks ?? []}
-                imageFallback={t("viewer.imageUnavailable")}
-              />
-            )}
-          </div>
-        ))}
-      </div>
-      {loading && <div className="vr-more dim">{t("common.loading")}</div>}
-      {!loading && !hasMore && (
-        <div className="vr-more dim">{t("bookreader.endOfBook")}</div>
-      )}
-    </>
+  const flowContent = useMemo(
+    () => (
+      <>
+        <div className="vr-content br-content">
+          {pages.map((item, index) => (
+            <div
+              key={index}
+              className="br-page"
+              data-page-index={index}
+              data-page-break-before={
+                item.format === "epub" && item.section > 0 ? "" : undefined
+              }
+            >
+              {item.format === "text" ? (
+                <p className="vr-text">{item.text}</p>
+              ) : (
+                <BookBlocks
+                  blocks={item.blocks ?? []}
+                  imageFallback={t("viewer.imageUnavailable")}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+        {loading && <div className="vr-more dim">{t("common.loading")}</div>}
+        {!loading && !hasMore && (
+          <div className="vr-more dim">{t("bookreader.endOfBook")}</div>
+        )}
+      </>
+    ),
+    [hasMore, loading, pages, t],
   );
 
   return (
@@ -767,12 +756,20 @@ export function ReaderStage({
       onScroll={paged ? undefined : handleScroll}
       onKeyDown={handleKeyDown}
     >
-      {error && <span className="placeholder">{error}</span>}
+      {error && (
+        <div className="br-empty">
+          <span className="placeholder">{error}</span>
+        </div>
+      )}
       {!error && pages.length === 0 && loading && (
-        <span className="placeholder">{t("common.loading")}</span>
+        <div className="br-empty">
+          <span className="placeholder">{t("common.loading")}</span>
+        </div>
       )}
       {!error && pages.length === 0 && !loading && emptyText && (
-        <span className="placeholder">{emptyText}</span>
+        <div className="br-empty">
+          <span className="placeholder">{emptyText}</span>
+        </div>
       )}
 
       {pages.length > 0 && (

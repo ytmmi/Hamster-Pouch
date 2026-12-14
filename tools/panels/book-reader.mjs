@@ -690,9 +690,9 @@ check(
     /const \[railsOpen, setRailsOpen\] = useState\(false\)/.test(readerPanelSrc) &&
     /const toggleRails = useCallback\(\(\) => \{\s*setRailsOpen\(\(open\) => !open\)/.test(readerPanelSrc) &&
     /expanded=\{railsOpen\}/.test(readerPanelSrc) &&
-    // 同一个 railsOpen 条件挂载左右栏；左栏默认目录，右栏阅读选项。
-    /\{railsOpen && \(\s*<ReaderTocRail/.test(readerPanelSrc) &&
-    /\{railsOpen && \(\s*<ReaderOptionsRail/.test(readerPanelSrc) &&
+    // 同一个 railsOpen 条件挂载左右栏（含退出动画期间的 showRails）；左栏默认目录，右栏阅读选项。
+    /\{(railsOpen|showRails) && \(\s*<ReaderTocRail/.test(readerPanelSrc) &&
+    /\{(railsOpen|showRails) && \(\s*<ReaderOptionsRail/.test(readerPanelSrc) &&
     /tab=\{leftTab\}/.test(readerPanelSrc) &&
     /aria-expanded=\{expanded\}/.test(moreMenuSrc) &&
     // 不应再有弹出菜单、菜单项或第二层开合状态。
@@ -819,8 +819,8 @@ check(
       /pub use text_stream::/.test(
         readFileSync(join(ROOT, "crates/hp-book/src/lib.rs"), "utf8"),
       ) &&
-      // 有界闸门与锚点步长都是**常量**（可审计的算术，不是散落的魔法数）。
-      /pub const TEXT_SCAN_MAX_BYTES: u64 = 512 \* 1024 \* 1024;/.test(stream) &&
+      // 无硬性截断上限与锚点步长都是**常量**（可审计的算术，不是散落的魔法数）。
+      /pub const TEXT_SCAN_MAX_BYTES: u64 = u64::MAX;/.test(stream) &&
       /pub const ANCHOR_STRIDE_BYTES: u64 = 64 \* 1024;/.test(stream) &&
       /pub const ANCHOR_TABLES_MAX: usize = 4;/.test(stream) &&
       // 锚点表按**内容身份**键控（`files.content_hash`），换内容必然换表。

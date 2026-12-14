@@ -32,7 +32,7 @@
  * 本文件只负责渲染与交互。
  */
 
-import { useMemo, useState, type JSX } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import type { Translate } from "../../i18n";
 import type { BookTocItem, FileItem, ReaderAnnotationKind } from "../../shared/types";
@@ -48,6 +48,8 @@ import { ReaderBookHeader } from "./ReaderBookHeader";
 import type { ReaderAnnotationsHandle } from "./useReaderAnnotations";
 
 export interface ReaderTocRailProps {
+  /** 是否正在播放退出动画。 */
+  closing?: boolean;
   tab: ReaderTab;
   onTabChange: (tab: ReaderTab) => void;
   /** 关闭整条栏（栏头的 × ）。 */
@@ -100,6 +102,7 @@ const TAB_ANNOTATION_KIND: Record<Exclude<ReaderTab, "toc">, ReaderAnnotationKin
 };
 
 export function ReaderTocRail({
+  closing = false,
   tab,
   onTabChange,
   onClose,
@@ -115,7 +118,7 @@ export function ReaderTocRail({
   const activeIndex = useMemo(() => currentTocIndex(toc, cursor), [toc, cursor]);
 
   return (
-    <aside className="br-rail br-rail-left">
+    <aside className={`br-rail br-rail-left${closing ? " br-rail-closing" : ""}`}>
       {/* 栏头：封面 / 书名 / 作者 / 已读时长。四个标签页**共用**，切标签不收起。 */}
       {book && <ReaderBookHeader {...book} t={t} />}
 
@@ -139,7 +142,15 @@ export function ReaderTocRail({
           aria-label={t("common.close")}
           title={t("common.close")}
         >
-          ×
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+            <path
+              d="M4 4l8 8M12 4l-8 8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
         </button>
       </div>
 
@@ -181,6 +192,12 @@ function TocList({
   onJump: (cursor: string) => void;
   t: Translate;
 }): JSX.Element {
+  const activeRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    activeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, toc.length]);
+
   if (toc.length === 0) {
     return (
       <span className="br-rail-empty dim">
@@ -192,11 +209,13 @@ function TocList({
     <ul className="br-toc">
       {toc.map((entry, index) => {
         const title = tocTitleOrNull(entry.title);
+        const isActive = index === activeIndex;
         return (
           <li key={`${entry.cursor}-${index}`}>
             <button
+              ref={isActive ? activeRef : undefined}
               type="button"
-              className={`br-toc-item${index === activeIndex ? " br-toc-item-active" : ""}`}
+              className={`br-toc-item${isActive ? " br-toc-item-active" : ""}`}
               style={{ paddingLeft: 8 + tocIndent(entry.level) }}
               onClick={() => onJump(entry.cursor)}
               title={title ?? t("bookreader.tocUntitled", { n: index + 1 })}
@@ -357,7 +376,15 @@ function AnnotationList({
                 aria-label={t("common.remove")}
                 title={t("common.remove")}
               >
-                ×
+                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">
+                  <path
+                    d="M4 4l8 8M12 4l-8 8"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                  />
+                </svg>
               </button>
             </div>
             {item.excerpt.length > 0 && (

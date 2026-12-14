@@ -137,6 +137,7 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
   /** 左侧内置面板当前标签。两栏统一开合，默认展示目录与阅读选项。 */
   const [leftTab, setLeftTab] = useState<ReaderTab>("toc");
   const [railsOpen, setRailsOpen] = useState(false);
+  const [railsMounted, setRailsMounted] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   /**
    * **当前可见页**（`{ visibleIndex, offsetInPage }`），由阅读区按 DOM 上报。
@@ -166,15 +167,47 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
   // 阅读时长每一分钟刷新一次（30s 一跳，保证跨分钟时最多晚 30s 更新）。
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
+    const showRails = railsOpen || railsMounted;
+  const railsClosing = !railsOpen && railsMounted;
+
+  return () => window.clearInterval(timer);
   }, []);
 
   // 全屏状态跟随浏览器（用户按 Esc 退出全屏时按钮文案必须跟着变）。
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement === rootRef.current);
     document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
+    const showRails = railsOpen || railsMounted;
+  const railsClosing = !railsOpen && railsMounted;
+
+  return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
+
+  // 两栏退场动画：railsOpen 变为 false 的同一帧仍由 railsMounted 保持挂载，
+  // 160ms 退场动画结束后再卸载，避免先卸载再重挂引起的闪烁。
+  useEffect(() => {
+    if (railsOpen) {
+      setRailsMounted(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setRailsMounted(false), 160);
+    return () => window.clearTimeout(timer);
+  }, [railsOpen]);
+
+  // 按 Escape 收起左右两栏（非全屏时；全屏下 Escape 优先由浏览器用于退出全屏）。
+  useEffect(() => {
+    if (!railsOpen) return;
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape" && !document.fullscreenElement) {
+        setRailsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const showRails = railsOpen || railsMounted;
+  const railsClosing = !railsOpen && railsMounted;
+
+  return () => window.removeEventListener("keydown", onKeyDown);
+  }, [railsOpen]);
 
   const toggleFullscreen = useCallback(() => {
     const el = rootRef.current;
@@ -191,6 +224,7 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
 
   const isBook = isBookMediaType(file?.media_type);
   const first = book.pages[0];
+  const last = book.pages[book.pages.length - 1];
   const format = first?.format ?? book.format;
 
   // ==================== 进度 / 章数 ====================
@@ -347,6 +381,9 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
       ? t("bookreader.notBook")
       : t("bookreader.noContent");
 
+  const showRails = railsOpen || railsMounted;
+  const railsClosing = !railsOpen && railsMounted;
+
   return (
     <div className="panel br-root" ref={rootRef}>
       {/*
@@ -378,8 +415,9 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
 
       {/* 主体：左栏（目录等）/ 阅读区 / 右栏（阅读选项） */}
       <div className="br-body">
-        {railsOpen && (
+        {showRails && (
           <ReaderTocRail
+            closing={railsClosing}
             tab={leftTab}
             onTabChange={(tab) => setLeftTab(isReaderTab(tab) ? tab : "toc")}
             onClose={() => setRailsOpen(false)}
@@ -422,8 +460,9 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
           t={t}
         />
 
-        {railsOpen && (
+        {showRails && (
           <ReaderOptionsRail
+            closing={railsClosing}
             handle={handle}
             onClose={() => setRailsOpen(false)}
             theme={app.theme}
@@ -438,7 +477,7 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
         progress={progress}
         chapterProgress={chapterProgress === null ? null : chapterProgress.progress}
         chapters={chaptersInfo}
-        capped={Boolean(first?.capped) && !book.hasMore}
+        capped={Boolean(last?.capped) && !book.hasMore}
         t={t}
       />
     </div>

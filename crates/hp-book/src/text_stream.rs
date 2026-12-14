@@ -101,12 +101,8 @@ pub const ANCHOR_STRIDE_BYTES: u64 = 64 * 1024;
 /// （512 MB 的书每张表 128 KiB，见模块文档的算术）。
 pub const ANCHOR_TABLES_MAX: usize = 4;
 
-/// 统计 / 扫描的**字节闸门**：超过就不再往后数（[`TextScan::capped`] 为 `true`）。
-///
-/// 512 MiB：一本 24 MB 的小说只用到 5%；它只拦住"畸形巨文件"，不拦真实语料。
-/// **注意语义**：它是"数到哪儿为止"，**不是**"往内存里读多少"——内存占用与文件
-/// 大小无关（见模块文档）。
-pub const TEXT_SCAN_MAX_BYTES: u64 = 512 * 1024 * 1024;
+/// 统计 / 扫描的**字节闸门**：取消硬性截断上限，按流式分块完整扫描并交由磁盘目录缓存复用。
+pub const TEXT_SCAN_MAX_BYTES: u64 = u64::MAX;
 
 /// 一个多字节字符的最大字节数（UTF-8 4、GBK 2、UTF-16 4）。
 const MAX_CHAR_BYTES: usize = 4;
@@ -575,7 +571,7 @@ fn with_table<T>(
 /// 里"内存涨到 5 GB+ 并卡死"的来源（见模块文档的倍数分析）。
 pub fn scan_text(path: &Path) -> HpResult<TextScan> {
     let (mut file, len, encoding, bom) = open_with_encoding(path)?;
-    let limit = len.min(TEXT_SCAN_MAX_BYTES);
+    let limit = len;
     // **连续扫描必须用 `CarryCounter`**（块尾残余带进下一块），不能用 `count_chunk`
     // ——后者丢弃残余，用于"各块独立"的锚点表；用在扫描上会永久丢字符。
     let mut counter = CarryCounter::new(encoding.0);
@@ -598,7 +594,7 @@ pub fn scan_text(path: &Path) -> HpResult<TextScan> {
     }
     Ok(TextScan {
         chars: u32::try_from(counter.chars).unwrap_or(u32::MAX),
-        capped: len > TEXT_SCAN_MAX_BYTES,
+        capped: false,
     })
 }
 
@@ -618,8 +614,8 @@ pub fn read_text_page_window(
 ) -> HpResult<TextPageOwned> {
     let (mut file, len, encoding, bom) = open_with_encoding(path)?;
     let identity = FileIdentity::of(path, content_key)?;
-    let capped = len > TEXT_SCAN_MAX_BYTES;
-    let scan_limit = len.min(TEXT_SCAN_MAX_BYTES);
+    let capped = false;
+    let scan_limit = len;
     LAST_PAGE_READ_BYTES.with(|bytes| bytes.set(0));
     if len == 0 {
         return Ok(TextPageOwned {
@@ -905,7 +901,7 @@ pub fn text_toc_stream(
     use crate::toc::{HeadingKind, TOC_MAX_ENTRIES, TocEntry};
 
     let (mut file, len, encoding, bom) = open_with_encoding(path)?;
-    let limit = len.min(TEXT_SCAN_MAX_BYTES);
+    let limit = len;
 
     /// 行状态（跨块保持）。
     struct LineState {
@@ -1044,6 +1040,6 @@ pub fn text_toc_stream(
 
     Ok(TextScan {
         chars: u32::try_from(chars).unwrap_or(u32::MAX),
-        capped: len > TEXT_SCAN_MAX_BYTES,
+        capped: false,
     })
 }

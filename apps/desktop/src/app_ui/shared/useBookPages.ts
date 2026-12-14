@@ -82,6 +82,8 @@ export function useBookPages(): BookPages {
   const generationRef = useRef(0);
   /** 正在取（防止滚动与跳转连续触发重复请求）。 */
   const inflightRef = useRef(false);
+  /** 滑动窗口页面缓存（最多保留 16 页，跳章/回翻命中时免 IPC 往返）。 */
+  const pageCacheRef = useRef<Map<string, BookContentResult>>(new Map());
   const tRef = useRef(app.t);
   tRef.current = app.t;
 
@@ -105,6 +107,18 @@ export function useBookPages(): BookPages {
   const fetchPage = useCallback(
     async (from: string | null, generation: number, replace: boolean) => {
       if (!repoId || !fileId) return;
+      const cacheKey = `${repoId}:${fileId}:${from ?? "start"}`;
+      const cached = pageCacheRef.current.get(cacheKey);
+      if (cached) {
+        // 命中滑动窗口缓存：刷新 LRU 顺序并立即落状态。
+        pageCacheRef.current.delete(cacheKey);
+        pageCacheRef.current.set(cacheKey, cached);
+        inflightRef.current = false;
+        setLoading(false);
+        setPages((prev) => (replace ? [cached] : [...prev, cached]));
+        setError(null);
+        return;
+      }
       inflightRef.current = true;
       setLoading(true);
       try {
@@ -112,6 +126,12 @@ export function useBookPages(): BookPages {
         if (generationRef.current !== generation) return;
         // 空页（非"书" / 无内容哈希 / 打不开的 PDF）不追加：否则会往列表里塞一个空对象。
         if (!page.format) return;
+        pageCacheRef.current.delete(cacheKey);
+        pageCacheRef.current.set(cacheKey, page);
+        if (pageCacheRef.current.size > 16) {
+          const oldest = pageCacheRef.current.keys().next().value;
+          if (oldest !== undefined) pageCacheRef.current.delete(oldest);
+        }
         setPages((prev) => (replace ? [page] : [...prev, page]));
         setError(null);
       } catch (e) {
