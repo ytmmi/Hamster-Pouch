@@ -19,6 +19,7 @@
 
 import { memo, type DragEvent, type JSX } from "react";
 
+import { useApp } from "../../core/AppContext";
 import { ProgramIcon } from "./ProgramIcon";
 import { formatRunDuration, orPlaceholder } from "./programView";
 import type { ProgramFocusKey, ProgramSelectModifiers } from "./programSelection";
@@ -86,6 +87,7 @@ export const ProgramCell = memo(function ProgramCell({
   onDragStart,
   onKeyNav,
 }: ProgramCellProps): JSX.Element {
+  const { t } = useApp();
   const stats = cellStatsText(totalRunSeconds, launchCount);
   const iconDrawSize = Math.max(32, iconSize - 16);
   return (
@@ -153,9 +155,15 @@ export const ProgramCell = memo(function ProgramCell({
       {/* 标记点 + 运行中指示：一行小点，位置固定（不因缺项改变格子的高度）。 */}
       {(running || CELL_MARK_DOTS.some((m) => marks.includes(m))) && (
         <span className="pp-cell-badges">
-          {running && <span className="pp-cell-running" title={name} />}
+          {running && (
+            <span className="pp-cell-running" title={t("program.profile.running")} />
+          )}
           {CELL_MARK_DOTS.filter((m) => marks.includes(m)).map((mark) => (
-            <span key={mark} className={`pp-cell-mark pp-cell-mark-${mark}`} />
+            <span
+              key={mark}
+              className={`pp-cell-mark pp-cell-mark-${mark}`}
+              title={t(`program.filter.${mark}`)}
+            />
           ))}
         </span>
       )}

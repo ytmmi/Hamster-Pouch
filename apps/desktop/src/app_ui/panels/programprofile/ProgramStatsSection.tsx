@@ -18,15 +18,18 @@ export function ProgramStatsSection({ stats }: ProgramStatsSectionProps): JSX.El
 
   return (
     <section className="pf-stats">
-      <span className="pf-stat">
-        {t("program.profile.launchCount")}：{parts.launches}
-      </span>
-      <span className="pf-stat">
-        {t("program.profile.totalRun")}：{parts.duration}
-      </span>
-      <span className="pf-stat">
-        {t("program.profile.lastLaunched")}：{parts.last}
-      </span>
+      <div className="pf-stat">
+        <span className="pf-stat-label">{t("program.profile.launchCount")}</span>
+        <span className="pf-stat-value">{parts.launches}</span>
+      </div>
+      <div className="pf-stat">
+        <span className="pf-stat-label">{t("program.profile.totalRun")}</span>
+        <span className="pf-stat-value">{parts.duration}</span>
+      </div>
+      <div className="pf-stat">
+        <span className="pf-stat-label">{t("program.profile.lastLaunched")}</span>
+        <span className="pf-stat-value">{parts.last}</span>
+      </div>
     </section>
   );
 }

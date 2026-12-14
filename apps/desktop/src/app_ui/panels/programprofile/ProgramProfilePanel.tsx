@@ -464,6 +464,7 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
               {t("program.menu.promoteParent")}
             </button>
           )}
+          <span className="pf-toolbar-sep" aria-hidden="true" />
           <button
             type="button"
             className="pf-btn danger"
@@ -483,7 +484,19 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
         </div>
       </div>
 
-      {error && <div className="pf-error">{error}</div>}
+      {error && (
+        <div className="pf-error">
+          <span>{error}</span>
+          <button
+            type="button"
+            className="pf-error-close"
+            onClick={() => setError(null)}
+            aria-label="Close"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       <div className="pf-hero">
         <ProgramHero
@@ -543,6 +556,16 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
               {detail.marks.map((mark) => (
                 <span key={mark} className="pf-chip pf-chip-mark">
                   {t(`blueprint.mark.${mark}` as TranslationKey)}
+                  <button
+                    type="button"
+                    className="tag-pill-x"
+                    title={t("tag.removeTitle")}
+                    aria-label={t("tag.removeTitle")}
+                    disabled={busy}
+                    onClick={() => void toggleMark(mark)}
+                  >
+                    ✕
+                  </button>
                 </span>
               ))}
             </div>

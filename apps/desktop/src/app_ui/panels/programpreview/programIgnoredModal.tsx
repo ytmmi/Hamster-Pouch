@@ -44,6 +44,18 @@ export function ProgramIgnoredDrawer({
     if (open) void load();
   }, [open, load]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
   const restore = useCallback(
     async (item: ProgramIgnoreItem) => {
       if (!repoId || busyKey) return;
@@ -74,7 +86,7 @@ export function ProgramIgnoredDrawer({
       <div className="pp-drawer" onClick={(e) => e.stopPropagation()}>
         <div className="pp-drawer-head">
           <span>{t("program.ignored.title")}</span>
-          <button type="button" className="pp-btn" onClick={onClose}>
+          <button type="button" className="pp-btn pp-btn-icon" onClick={onClose} aria-label="Close">
             ✕
           </button>
         </div>

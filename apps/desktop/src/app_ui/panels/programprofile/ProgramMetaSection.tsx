@@ -55,16 +55,25 @@ export function ProgramMetaSection({
         <p
           className={`pf-desc pf-editable${expanded ? " expanded" : ""}`}
           title={t("program.profile.editDescription")}
+          tabIndex={0}
+          role="button"
           onClick={() => {
             setEditing(true);
             setDraft(description ?? "");
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setEditing(true);
+              setDraft(description ?? "");
+            }
           }}
         >
           {orPlaceholder(description, t("program.profile.descriptionEmpty"))}
         </p>
       </div>
-      {(description ?? "").trim().length > 60 && (
-        <div className="pf-desc-actions">
+      <div className="pf-desc-actions">
+        {(description ?? "").trim().length > 60 && (
           <button
             type="button"
             className="pf-link"
@@ -72,8 +81,19 @@ export function ProgramMetaSection({
           >
             {expanded ? t("program.profile.collapseDesc") : t("program.profile.expandDesc")}
           </button>
-        </div>
-      )}
+        )}
+        <button
+          type="button"
+          className="pf-link"
+          disabled={busy}
+          onClick={() => {
+            setEditing(true);
+            setDraft(description ?? "");
+          }}
+        >
+          {t("program.profile.editDescription")}
+        </button>
+      </div>
     </div>
   );
 }

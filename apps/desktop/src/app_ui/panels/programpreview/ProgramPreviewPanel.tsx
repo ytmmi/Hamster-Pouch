@@ -204,7 +204,7 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
     return chunks;
   }, [sorted, columns]);
 
-  const isNarrow = containerWidth > 0 && containerWidth < 560;
+  const isNarrow = containerWidth > 0 && containerWidth < 520;
   const iconDrawSize = Math.max(32, cellWidth - 16);
   const rowHeights = useMemo(
     () =>

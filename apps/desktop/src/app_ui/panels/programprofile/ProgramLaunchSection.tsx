@@ -48,6 +48,7 @@ export function ProgramLaunchSection({
           onClick={() => void onLaunch(0)}
           disabled={busy}
         >
+          {running && <span className="pf-launch-dot" aria-hidden="true" />}
           {running ? t("program.profile.running") : t("program.profile.launch")}
         </button>
 
@@ -119,6 +120,7 @@ export function ProgramLaunchSection({
                 onClick={() => void onRemoveAltLaunch(item.path)}
                 disabled={busy}
                 title={t("program.profile.removeAlt")}
+                aria-label={t("program.profile.removeAlt")}
               >
                 ×
               </button>

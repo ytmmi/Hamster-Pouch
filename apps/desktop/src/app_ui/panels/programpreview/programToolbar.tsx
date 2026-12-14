@@ -98,64 +98,83 @@ export function ProgramToolbar({
             className="pp-search"
             value={searchQuery}
             placeholder={t("program.search.placeholder")}
+            aria-label={t("program.search.placeholder")}
             onChange={(e) => onSearch(e.currentTarget.value)}
           />
+          {searchQuery.length > 0 && (
+            <button
+              type="button"
+              className="pp-search-clear"
+              onClick={() => onSearch("")}
+              aria-label="Clear"
+              title="Clear"
+            >
+              ✕
+            </button>
+          )}
         </div>
-        <select
-          className="pp-select"
-          value={activeLinkMode}
-          onChange={(e) => onLinkMode(e.currentTarget.value as ProgramLinkMode)}
-          title={t("program.link.hint")}
-        >
-          {linkModes.map((mode) => (
-            <option key={mode} value={mode}>
-              {t(`program.link.${mode}`)}
-            </option>
-          ))}
-        </select>
-        <select
-          className="pp-select"
-          value={filter}
-          onChange={(e) => onFilter(e.currentTarget.value as ProgramFilter)}
-          title={t("program.filter.hint")}
-        >
-          {PROGRAM_FILTERS.map((f) => (
-            <option key={f} value={f}>
-              {t(`program.filter.${f}`)}
-            </option>
-          ))}
-        </select>
-        <select
-          className="pp-select"
-          value={sortKey}
-          onChange={(e) => onSort(e.currentTarget.value as ProgramSortKey, sortDir)}
-          title={t("program.settings.sortKey")}
-        >
-          {PROGRAM_SORT_KEYS.map((key) => (
-            <option key={key} value={key}>
-              {t(`program.settings.sortKey.${key}`)}
-            </option>
-          ))}
-        </select>
-        <button
-          className="pp-btn"
-          onClick={() => onSort(sortKey, sortDir === "asc" ? "desc" : "asc")}
-          title={t("program.settings.sortDir")}
-        >
-          {sortDir === "asc" ? "↑" : "↓"}
-        </button>
-        <select
-          className="pp-select"
-          value={view}
-          onChange={(e) => onView(e.currentTarget.value as ProgramViewMode)}
-          title={t("program.settings.view")}
-        >
-          {PROGRAM_VIEW_MODES.map((mode) => (
-            <option key={mode} value={mode}>
-              {t(`program.settings.view.${mode}`)}
-            </option>
-          ))}
-        </select>
+        <div className="pp-toolbar-group">
+          <select
+            className="pp-select"
+            value={activeLinkMode}
+            onChange={(e) => onLinkMode(e.currentTarget.value as ProgramLinkMode)}
+            title={t("program.link.hint")}
+          >
+            {linkModes.map((mode) => (
+              <option key={mode} value={mode}>
+                {t(`program.link.${mode}`)}
+              </option>
+            ))}
+          </select>
+          <select
+            className="pp-select"
+            value={filter}
+            onChange={(e) => onFilter(e.currentTarget.value as ProgramFilter)}
+            title={t("program.filter.hint")}
+          >
+            {PROGRAM_FILTERS.map((f) => (
+              <option key={f} value={f}>
+                {t(`program.filter.${f}`)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="pp-toolbar-group">
+          <select
+            className="pp-select"
+            value={sortKey}
+            onChange={(e) => onSort(e.currentTarget.value as ProgramSortKey, sortDir)}
+            title={t("program.settings.sortKey")}
+          >
+            {PROGRAM_SORT_KEYS.map((key) => (
+              <option key={key} value={key}>
+                {t(`program.settings.sortKey.${key}`)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="pp-btn pp-btn-icon"
+            onClick={() => onSort(sortKey, sortDir === "asc" ? "desc" : "asc")}
+            title={t("program.settings.sortDir")}
+            aria-label={t("program.settings.sortDir")}
+          >
+            {sortDir === "asc" ? "↑" : "↓"}
+          </button>
+          <select
+            className="pp-select"
+            value={view}
+            onChange={(e) => onView(e.currentTarget.value as ProgramViewMode)}
+            title={t("program.settings.view")}
+          >
+            {PROGRAM_VIEW_MODES.map((mode) => (
+              <option key={mode} value={mode}>
+                {t(`program.settings.view.${mode}`)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <span className="pp-toolbar-sep" aria-hidden="true" />
         <button type="button" className="pp-btn" onClick={onOpenIgnored} disabled={busy}>
           {t("program.ignored.button")}
         </button>

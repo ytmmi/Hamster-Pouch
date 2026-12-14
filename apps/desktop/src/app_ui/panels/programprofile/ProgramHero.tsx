@@ -184,9 +184,18 @@ export function ProgramHero({
           <h1
             className="pf-title pf-editable"
             title={t("program.profile.editName")}
+            tabIndex={0}
+            role="button"
             onClick={() => {
               setEditingField("name");
               setDraft(name);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setEditingField("name");
+                setDraft(name);
+              }
             }}
           >
             {orPlaceholder(name)}
@@ -212,9 +221,18 @@ export function ProgramHero({
             <span
               className="pf-version pf-editable"
               title={t("program.profile.editVersion")}
+              tabIndex={0}
+              role="button"
               onClick={() => {
                 setEditingField("version");
                 setDraft(version ?? "");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setEditingField("version");
+                  setDraft(version ?? "");
+                }
               }}
             >
               {orPlaceholder(version, t("program.profile.versionUnknown"))}

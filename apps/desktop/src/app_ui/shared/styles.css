@@ -6144,8 +6144,8 @@ button.danger {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 7px 12px;
+  gap: var(--space-2);
+  padding: 8px var(--space-3);
   background: var(--bg-2);
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
@@ -6155,21 +6155,24 @@ button.danger {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 12px;
-  color: var(--fg-dim);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
 }
 
 .pp-count {
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
   color: var(--fg-dim);
-  opacity: 0.8;
 }
 
 /* 筛选生效时的对照数（「（共 N）」）：避免用户以为"程序少了"。 */
 .pp-count-total {
-  font-size: 11px;
-  color: var(--fg-dim);
-  opacity: 0.65;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
 }
 
 /* 置顶段 / 其余段的**分节标题**（D266 P1）。
@@ -6188,26 +6191,57 @@ button.danger {
 }
 
 .pp-search-wrap {
+  position: relative;
   display: flex;
   align-items: center;
 }
 
 .pp-search {
-  width: 150px;
+  width: 164px;
   max-width: 100%;
-  padding: 3px 8px;
+  height: var(--control-h-sm);
+  padding: 0 26px 0 10px;
   font-size: 12px;
-  background: var(--bg);
+  background: var(--bg-sunken);
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-md);
   outline: none;
-  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast), background var(--motion-fast);
+}
+
+.pp-search::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .pp-search:focus {
+  background: var(--bg-2);
   border-color: var(--focus-ring);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 20%, transparent);
+}
+
+.pp-search-clear {
+  position: absolute;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-dim);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+
+.pp-search-clear:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
 }
 
 .pp-virtual-canvas {
@@ -6237,29 +6271,62 @@ button.danger {
   gap: 6px;
 }
 
-/*
- * 按钮基线：这里原来引用了 `--line` / `--bg-control` —— 全项目都没有定义这两个
- * token，`border` 和 `background` 因此都退化成 transparent，浅色主题下按钮只剩
- * 一行深色文字，"添加程序" 旁边的确认键更是白字白底完全隐形。改用真实存在的 token。
- */
+.pp-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pp-toolbar-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--border);
+  flex: 0 0 auto;
+}
+
 .pp-select,
 .pp-btn {
-  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--control-h-sm);
   padding: 0 10px;
   font-size: 12px;
+  line-height: 1.2;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   background: var(--bg-2);
   color: var(--fg);
   cursor: pointer;
+  transition: background var(--motion-fast), border-color var(--motion-fast);
 }
 
+.pp-btn-icon {
+  width: var(--control-h-sm);
+  padding: 0;
+}
+
+.pp-select:hover:not(:disabled),
 .pp-btn:hover:not(:disabled) {
   background: var(--bg-hover);
+  border-color: var(--hover-border);
+}
+
+.pp-select:focus-visible,
+.pp-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.pp-btn:active:not(:disabled) {
+  background: var(--bg-active);
 }
 
 .pp-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.42;
+  pointer-events: none;
   cursor: default;
 }
 
@@ -6350,30 +6417,40 @@ button.danger {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 8px 8px;
-  border-radius: 8px;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius-lg);
   border: 1px solid transparent;
   cursor: default;
   /* 键盘可达性：焦点环与选中环都画在格子上，不依赖浏览器默认轮廓。 */
   outline: none;
-  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+  transition: background var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast), box-shadow var(--motion-fast);
 }
 
 .pp-cell:hover {
   background: var(--bg-hover);
   border-color: color-mix(in srgb, var(--border) 75%, transparent);
   transform: translateY(-1px);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-sm);
+}
+
+.pp-cell:active {
+  background: var(--bg-active);
+  transform: translateY(0);
 }
 
 .pp-cell:focus-visible {
-  border-color: var(--focus-ring);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .pp-cell.selected {
   background: var(--sel-ring-bg);
   border-color: var(--sel-ring);
+}
+
+.pp-cell.running:not(.selected) {
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
 }
 
 .pp-cell-name {
@@ -6388,11 +6465,12 @@ button.danger {
 }
 
 .pp-cell-version {
-  font-size: 10.5px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--fg-dim);
   padding: 0 5px;
-  border-radius: 3px;
-  background: var(--bg-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6444,19 +6522,29 @@ button.danger {
 
 /* 统计小字（`cellStatsText`）：只在真的启动过时渲染。 */
 .pp-cell-stats {
-  font-size: 10px;
-  color: var(--fg-dim);
-  opacity: 0.8;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
 }
 
-/* 减少动态效果时停掉呼吸动画（它是装饰，不是信息——点本身仍然可见）。 */
+/* 减少动态效果时停掉呼吸动画与位移过渡（它是装饰，不是信息）。 */
 @media (prefers-reduced-motion: reduce) {
-  .pp-cell-running {
+  .pp-cell-running,
+  .pf-launch-dot {
     animation: none;
+  }
+  .pp-cell,
+  .pp-select,
+  .pp-btn,
+  .pp-search,
+  .pf-btn,
+  .pf-select,
+  .pf-launch {
+    transition: none;
   }
 }
 
@@ -6466,7 +6554,7 @@ button.danger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   flex: 0 0 auto;
 }
@@ -6511,9 +6599,10 @@ button.danger {
   max-height: 60%;
   display: flex;
   flex-direction: column;
-  background: var(--bg-panel);
+  background: var(--bg-overlay);
   border-top: 1px solid var(--border);
-  box-shadow: 0 -6px 20px rgb(0 0 0 / 30%);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  box-shadow: var(--shadow-lg);
 }
 
 .pp-drawer-head,
@@ -6737,7 +6826,7 @@ button.danger {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   padding-bottom: 10px;
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
@@ -6745,10 +6834,9 @@ button.danger {
 }
 
 .pf-title-bar {
-  font-size: 12px;
-  color: var(--fg-dim);
+  font-size: 13px;
+  color: var(--fg);
   font-weight: 600;
-  letter-spacing: 0.02em;
 }
 
 .pf-toolbar-actions {
@@ -6756,6 +6844,14 @@ button.danger {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+.pf-toolbar-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--border);
+  flex: 0 0 auto;
 }
 
 .pf-hero-media-and-head {
@@ -6820,12 +6916,18 @@ button.danger {
   transition: opacity 0.15s ease, background 0.15s ease;
 }
 
-.pf-cover:hover .pf-cover-pick {
+.pf-cover:hover .pf-cover-pick,
+.pf-cover:focus-within .pf-cover-pick {
   opacity: 1;
 }
 
 .pf-cover-pick:hover {
   background: rgba(0, 0, 0, 0.82);
+}
+
+.pf-cover-pick:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .pf-head-fields {
@@ -6840,7 +6942,7 @@ button.danger {
 .pf-title {
   margin: 0;
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.01em;
   overflow: hidden;
@@ -6857,12 +6959,17 @@ button.danger {
 
 .pf-editable {
   cursor: text;
-  border-radius: 5px;
-  transition: background 0.12s ease;
+  border-radius: var(--radius-sm);
+  transition: background var(--motion-fast);
 }
 
 .pf-editable:hover {
   background: var(--bg-hover);
+}
+
+.pf-editable:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .pf-sub-row {
@@ -6897,33 +7004,68 @@ button.danger {
 }
 
 .pf-btn {
-  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--control-h-sm);
   padding: 0 10px;
   font-size: 12px;
+  line-height: 1.2;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-md);
   background: var(--bg-2);
   color: var(--fg);
   cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease;
+  transition: background var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast);
 }
 
 .pf-btn:hover:not(:disabled) {
   background: var(--bg-hover);
+  border-color: var(--hover-border);
+}
+
+.pf-btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+.pf-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .pf-btn:disabled {
-  opacity: 0.55;
+  opacity: 0.42;
+  pointer-events: none;
   cursor: default;
 }
 
 .pf-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
   font-size: 12px;
   color: var(--danger, #e05252);
   padding: 8px 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--danger, #e05252) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--danger, #e05252) 32%, transparent);
+}
+
+.pf-error-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: var(--radius-sm);
+  opacity: 0.75;
+}
+
+.pf-error-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--danger, #e05252) 16%, transparent);
 }
 
 /* 海报式：封面（2:3）在左、信息在右。 */
@@ -7041,10 +7183,10 @@ button.danger {
   max-height: 200px;
   overflow-y: auto;
   padding: 4px;
-  border-radius: 6px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border);
-  background: var(--bg-panel);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -7226,7 +7368,11 @@ button.danger {
 }
 
 .pf-launch {
-  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-h-md);
   padding: 0 18px;
   font-size: 13px;
   font-weight: 600;
@@ -7243,8 +7389,14 @@ button.danger {
   filter: brightness(1.08);
 }
 
+.pf-launch:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .pf-launch:disabled {
-  opacity: 0.6;
+  opacity: 0.42;
+  pointer-events: none;
   cursor: default;
 }
 
@@ -7252,6 +7404,19 @@ button.danger {
   background: var(--ok);
   border-color: var(--ok);
   color: var(--on-ok);
+}
+
+.pf-launch-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  animation: pp-running-pulse 1.6s ease-in-out infinite;
+}
+
+.pf-launch-row .pf-select,
+.pf-launch-row .pf-btn {
+  height: var(--control-h-md);
 }
 
 .pf-exe-picker {
@@ -7315,17 +7480,27 @@ button.danger {
 }
 
 .pf-select {
-  height: 26px;
+  height: var(--control-h-sm);
   flex: 1 1 auto;
   min-width: 120px;
   max-width: 100%;
   padding: 0 8px;
   font-size: 12px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-md);
   background: var(--bg-panel);
   color: var(--fg);
   cursor: pointer;
+  transition: border-color var(--motion-fast), background var(--motion-fast);
+}
+
+.pf-select:hover:not(:disabled) {
+  border-color: var(--hover-border);
+}
+
+.pf-select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 /* F3：备用启动项的 chip（点名字启动、点 × 移除）。 */
@@ -7366,10 +7541,16 @@ button.danger {
   color: var(--danger, #e05252);
 }
 
-/* 危险动作的按钮（F7「取消登记」）：会删索引行，用户需要一眼看出它不一样。 */
+/* 危险动作的按钮（F7「取消登记」）：默认安静，悬停才显现红底警示，降低工具条视觉噪音。 */
 .pf-btn.danger {
-  border-color: color-mix(in srgb, var(--danger, #e05252) 45%, var(--border));
+  border-color: transparent;
+  background: transparent;
   color: var(--danger, #e05252);
+}
+
+.pf-btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger, #e05252) 10%, transparent);
+  border-color: color-mix(in srgb, var(--danger, #e05252) 38%, transparent);
 }
 
 /* tag / 标记两块：并列排布，但**各自独立**（裁决 2）。 */
@@ -7447,6 +7628,17 @@ button.danger {
 
 .pf-chip-mark {
   border-color: color-mix(in srgb, var(--warning, #d9a343) 45%, var(--border));
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pf-chip-mark .tag-pill-x {
+  color: color-mix(in srgb, var(--warning, #d9a343) 75%, var(--fg-dim));
+}
+
+.pf-chip-mark .tag-pill-x:hover:not(:disabled) {
+  color: var(--warning, #d9a343);
 }
 
 .pf-collapsed {
@@ -7458,18 +7650,36 @@ button.danger {
 .pf-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 8px;
+  gap: var(--space-2);
   border-top: 1px solid var(--border);
-  padding-top: 12px;
-  font-size: 12px;
-  color: var(--fg-dim);
+  padding-top: var(--space-3);
 }
 
 .pf-stat {
-  padding: 8px 10px;
-  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-2);
   border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.pf-stat-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--fg-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pf-stat-value {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
