@@ -8,7 +8,9 @@
   },
   "scripts": {
     "dev": "pnpm --filter @hamster-pouch/desktop dev",
-    "typecheck": "pnpm --filter @hamster-pouch/desktop typecheck",
+    "typecheck": "pnpm --filter @hamster-pouch/desktop typecheck && pnpm typecheck:packages",
+    "typecheck:packages": "pnpm --filter @hamster-pouch/desktop exec tsc --noEmit -p ../../packages/config/tsconfig.json && pnpm --filter @hamster-pouch/desktop exec tsc --noEmit -p ../../packages/ui/tsconfig.json && pnpm --filter @hamster-pouch/desktop exec tsc --noEmit -p ../../packages/shared-types/tsconfig.json",
+    "test:frontend": "node --test \"apps/desktop/src/**/*.test.ts\" \"packages/*/src/**/*.test.ts\"",
     "build": "pnpm --filter @hamster-pouch/desktop build",
     "app:build": "node tools/build.mjs --pipeline dev",
     "app:release": "node tools/build.mjs --pipeline release",

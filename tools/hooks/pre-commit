@@ -22,6 +22,9 @@ cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --all --check
 echo "── pre-commit：typecheck ───────────────────────────"
 pnpm --silent typecheck
 
+echo "── pre-commit：test:frontend ───────────────────────"
+pnpm --silent test:frontend
+
 echo "── pre-commit：text 档门禁 ─────────────────────────"
 TEXT_CHECKS="$(node -e '
 const g = require("./tools/gate-coverage.json");
