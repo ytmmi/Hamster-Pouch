@@ -94,6 +94,7 @@ export const viewerReaderSrc = readFileSync(
 
 export const MEDIA_FAMILY_FILES = [
   "apps/desktop/src/app_ui/panels/MediaPreviewPanel.tsx",
+  "apps/desktop/src/app_ui/panels/mediaPreviewLayout.ts",
   "apps/desktop/src/app_ui/panels/mediaPreviewData.ts",
   "apps/desktop/src/app_ui/panels/mediaPreviewPaging.ts",
   "apps/desktop/src/app_ui/panels/mediaPreviewVirtual.ts",

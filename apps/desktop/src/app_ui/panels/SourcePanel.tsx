@@ -12,95 +12,23 @@ import { errorTextOf } from "../shared/api/response";
 import { useApp } from "../core/AppContext";
 import { useProgramStore } from "../core/programStore";
 import { getTask, setTask, useTask } from "../core/taskStore";
-import { ContextMenu } from "../menu/ContextMenu";
 import { useDismissableLayer } from "../menu/useDismissableLayer";
-import { SwitchToggle } from "../shared/SwitchToggle";
 import { usePanelMarks } from "../core/panelMarksStore";
 import { useClickScan, useSourceHealth } from "../core/useSourceHealth";
-import { needsRelocateHint } from "../core/sourceHealthStore";
-import { MarkMenuTree } from "./markMenu";
 import { sourceMenuKind } from "./sourceMenu";
-import { ProgramMenuItems } from "./sourceMenuItems";
 import { marksOf } from "../shared/panelMarks";
 import type { ProgramRootRef, SourceExclusionItem, SourceTreeNode } from "../shared/types";
 import { ChevronIcon, FolderIcon, ProgramBadgeIcon } from "./shared/icons";
 import { openProgramProfile, sourceBadgeTier } from "./sourceProgramBadge";
-
-/** 取路径最后一段文件夹名。 */
-function baseName(path: string): string {
-  const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
-  return parts[parts.length - 1] || path;
-}
-
-/** 路径比较：同一文件夹只应挂载一次（Windows 路径忽略大小写，统一分隔符与末尾斜杠）。 */
-function samePath(a: string, b: string): boolean {
-  const isWindowsPath = (p: string) => p.includes("\\") || /^[A-Za-z]:/.test(p);
-  const normalize = (p: string) => p.replace(/[\\/]+$/, "").replace(/\\/g, "/");
-  const na = normalize(a);
-  const nb = normalize(b);
-  if (isWindowsPath(a) || isWindowsPath(b)) {
-    return na.toLowerCase() === nb.toLowerCase();
-  }
-  return na === nb;
-}
-/** 路径文本：过长省略尾部；悬停时滚轮可水平滚动查看完整路径。 */
-function PathText({ path }: { path: string }): JSX.Element {
-  const ref = useRef<HTMLSpanElement>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) {
-      return;
-    }
-    const onWheel = (e: WheelEvent) => {
-      if (el.scrollWidth > el.clientWidth) {
-        el.scrollLeft += e.deltaY;
-        e.preventDefault();
-      }
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
-
-  return (
-    <span ref={ref} className="source-path" title={path}>
-      {path}
-    </span>
-  );
-}
-
-interface ContextMenuState {
-  x: number;
-  y: number;
-  sourceId: string;
-  /** 右键目标相对路径：源根为 null，子文件夹为该节点 relative_path。 */
-  relativePath: string | null;
-  /** 右键目标显示名（用于「复制为相册」的相册名）。 */
-  name: string;
-  /**
-   * 这个目标**是不是已登记的程序目录**（D264）。
-   *
-   * 后端在 `source.tree` 里给的标记（判据与扫描器的剪枝判据一致）——
-   * 前端**不自己猜**，否则界面会跟库的登记状态分叉。
-   */
-  isProgram: boolean;
-  /**
-   * 该程序行的 `files.id`（**只有程序根本身有**；后端在树里一并给出）。
-   *
-   * 「取消登记」命令要的**恰恰是程序行的 id**，因此前端不必再发一条命令去查。
-   */
-  programFileId: string | null;
-}
-
-/** 递归移除指定 source_id 的节点（卸载后本地即时更新）。 */
-function removeBySourceId(
-  nodes: SourceTreeNode[],
-  sourceId: string,
-): SourceTreeNode[] {
-  return nodes
-    .filter((n) => n.source_id !== sourceId)
-    .map((n) => ({ ...n, children: removeBySourceId(n.children, sourceId) }));
-}
+import {
+  baseName,
+  PathText,
+  removeBySourceId,
+  samePath,
+  type SourceContextMenuState,
+} from "./source/sourceHelpers";
+import { SourceContextMenu } from "./source/SourceContextMenu";
+import { UnexcludeModal } from "./source/UnexcludeModal";
 
 export function SourcePanel(): JSX.Element {
   const app = useApp();
@@ -110,7 +38,7 @@ export function SourcePanel(): JSX.Element {
   const [nodes, setNodes] = useState<SourceTreeNode[]>([]);
   // 已展开的节点（key = 节点 key）；默认空集 = 不展开子树
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
-  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [menu, setMenu] = useState<SourceContextMenuState | null>(null);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const renameRef = useRef<HTMLInputElement>(null);
@@ -925,264 +853,68 @@ export function SourcePanel(): JSX.Element {
 
           {/* 右键上下文菜单 */}
           {menu && (
-            <ContextMenu x={menu.x} y={menu.y}>
-              <button
-                className="menu-item"
-                disabled={task !== null}
-                onClick={() => {
-                  void scan(menu.sourceId, false);
-                  setMenu(null);
-                }}
-              >
-                {t("common.scan")}
-              </button>
-              <button
-                className="menu-item"
-                disabled={task !== null}
-                onClick={() => {
-                  void scan(menu.sourceId, true);
-                  setMenu(null);
-                }}
-              >
-                {t("common.fullScan")}
-              </button>
-              <div className="menu-sep" />
-              <button
-                className="menu-item"
-                onClick={() => {
-                  void createSnapshotAlbum(menu.sourceId, menu.relativePath, menu.name);
-                  setMenu(null);
-                }}
-              >
-                {t("source.copyAsAlbum")}
-              </button>
-              <button
-                className="menu-item"
-                onClick={() => {
-                  void createSyncAlbum(menu.sourceId, menu.relativePath, menu.name);
-                  setMenu(null);
-                }}
-              >
-                {t("source.createSyncAlbum")}
-              </button>
-
-              {/* 添加标记：子菜单（树状系统标记 + 本面板自定义标记，默认全折叠，D134） */}
-              <div className="menu-sep" />
-              <button
-                className="menu-item has-sub"
-                onClick={() => setOpenMarkSub((v) => !v)}
-              >
-                {t("mark.add")} <span className="sub-arrow">{openMarkSub ? "▾" : "▸"}</span>
-              </button>
-              {openMarkSub && (
-                <div className="menu-sub">
-                  <MarkMenuTree
-                    scope="sources"
-                    targetKey={markTargetKey(menu.sourceId, menu.relativePath)}
-                    marks={marks}
-                    onPersist={persistMarks}
-                    onClose={() => setMenu(null)}
-                  />
-                </div>
-              )}
-              {menu.relativePath === null ? (
-                <>
-                  <div className="menu-sep" />
-                  {/* 别名只能在添加之后修改 */}
-                  <button
-                    className="menu-item"
-                    onClick={() => {
-                      const node = nodes.find((n) => n.source_id === menu.sourceId);
-                      if (node) {
-                        beginRename(node);
-                      } else {
-                        setMenu(null);
-                      }
-                    }}
-                  >
-                    {t("common.rename")}
-                  </button>
-                  {/* 重新定位：只在路径已失效时出现（健康源没有这个需求） */}
-                  {needsRelocateHint(menu.sourceId) && (
-                    <>
-                      <div className="menu-sep" />
-                      <button
-                        className="menu-item"
-                        onClick={() => {
-                          const node = nodes.find((n) => n.source_id === menu.sourceId);
-                          setMenu(null);
-                          if (node) {
-                            void relocate(menu.sourceId, node.name);
-                          }
-                        }}
-                      >
-                        {t("source.relocate")}
-                      </button>
-                    </>
-                  )}
-                  {/* 只有该源确有被排除的子文件夹时才出现（用户口径：没有就不显示） */}
-                  {hasExclusions(menu.sourceId) && (
-                    <>
-                      <div className="menu-sep" />
-                      <button
-                        className="menu-item"
-                        onClick={() => {
-                          openUnexcludeDialog(menu.sourceId);
-                          setMenu(null);
-                        }}
-                      >
-                        {t("source.unexclude")}
-                      </button>
-                    </>
-                  )}
-                  <div className="menu-sep" />
-                  <button
-                    className="menu-item danger"
-                    onClick={() => {
-                      void unmount(menu.sourceId);
-                      setMenu(null);
-                    }}
-                  >
-                    {t("common.unmount")}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <div className="menu-sep" />
-                  {/* 程序档（D264）：程序目录给「扫描媒体 / 扫描文档 / 扫描全量 /
-                      取消登记」，普通目录给「登记为程序」。
-                      **「排除」只在普通目录上出现**——把程序目录藏起来会让
-                      「取消登记」再也点不到（那个入口就在这个菜单里）。 */}
-                  <ProgramMenuItems
-                    kind={menuKind}
-                    t={t}
-                    actions={{
-                      onRegister: () => {
-                        const relativePath = menu.relativePath;
-                        if (relativePath === null) {
-                          setMenu(null);
-                          return;
-                        }
-                        const name = menu.name;
-                        setMenu(null);
-                        void registerProgram(menu.sourceId, relativePath, name);
-                      },
-                      onUnregister: () => {
-                        const fileId = menu.programFileId;
-                        if (fileId === null) {
-                          setMenu(null);
-                          return;
-                        }
-                        const name = menu.name;
-                        setMenu(null);
-                        void unregisterProgram(fileId, name, false);
-                      },
-                      onUnregisterIgnore: () => {
-                        const fileId = menu.programFileId;
-                        if (fileId === null) {
-                          setMenu(null);
-                          return;
-                        }
-                        const name = menu.name;
-                        setMenu(null);
-                        void unregisterProgram(fileId, name, true);
-                      },
-                      onPromoteParent:
-                        menu.relativePath !== null && menu.relativePath.includes("/")
-                          ? () => {
-                              const fileId = menu.programFileId;
-                              setMenu(null);
-                              if (fileId !== null) void promoteParentProgram(fileId);
-                            }
-                          : undefined,
-                      onScan: (scope) => {
-                        const relativePath = menu.relativePath;
-                        if (relativePath === null) {
-                          setMenu(null);
-                          return;
-                        }
-                        const name = menu.name;
-                        setMenu(null);
-                        void scanProgram(menu.sourceId, relativePath, name, scope);
-                      },
-                      // 长任务在跑时置灰（与「扫描 / 全量扫描」同款口径）。
-                      disabled: task !== null,
-                    }}
-                  />
-                  {!menu.isProgram && (
-                    <>
-                      {/* 子文件夹的「排除」＝软化版的卸载：隐藏而不删数据，随时可还原（D149） */}
-                      <button
-                        className="menu-item"
-                        onClick={() => {
-                          const relativePath = menu.relativePath;
-                          // 菜单只在子文件夹上渲染这一项；TS 在回调里丢掉了收窄，这里补一次判定
-                          if (relativePath === null) {
-                            setMenu(null);
-                            return;
-                          }
-                          const name = menu.name;
-                          setMenu(null);
-                          void excludeDir(menu.sourceId, relativePath, name);
-                        }}
-                      >
-                        {t("source.exclude")}
-                      </button>
-                    </>
-                  )}
-                </>
-              )}
-            </ContextMenu>
+            <SourceContextMenu
+              menu={menu}
+              nodes={nodes}
+              taskActive={task !== null}
+              menuKind={menuKind}
+              openMarkSub={openMarkSub}
+              marks={marks}
+              onToggleMarkSub={() => setOpenMarkSub((v) => !v)}
+              markTargetKey={markTargetKey}
+              onPersistMarks={persistMarks}
+              hasExclusions={hasExclusions}
+              onClose={() => setMenu(null)}
+              onScan={(sourceId, full) => void scan(sourceId, full)}
+              onCreateSnapshotAlbum={(sourceId, relativePath, name) =>
+                void createSnapshotAlbum(sourceId, relativePath, name)
+              }
+              onCreateSyncAlbum={(sourceId, relativePath, name) =>
+                void createSyncAlbum(sourceId, relativePath, name)
+              }
+              onBeginRename={beginRename}
+              onRelocate={(sourceId, name) => void relocate(sourceId, name)}
+              onOpenUnexclude={openUnexcludeDialog}
+              onUnmount={(sourceId) => void unmount(sourceId)}
+              onRegisterProgram={(sourceId, relativePath, name) =>
+                void registerProgram(sourceId, relativePath, name)
+              }
+              onUnregisterProgram={(fileId, name, ignore) =>
+                void unregisterProgram(fileId, name, ignore)
+              }
+              onPromoteParentProgram={(fileId) => void promoteParentProgram(fileId)}
+              onScanProgram={(sourceId, relativePath, name, scope) =>
+                void scanProgram(sourceId, relativePath, name, scope)
+              }
+              onExcludeDir={(sourceId, relativePath, name) =>
+                void excludeDir(sourceId, relativePath, name)
+              }
+              t={t}
+            />
           )}
 
           {/* 「取消排除」清单弹窗：逐个勾选恢复（复用任务浮窗的遮罩/卡片样式） */}
           {unexcludeFor && (
-            <div className="task-overlay" onClick={() => setUnexcludeFor(null)}>
-              <div className="task-card exclude-card" onClick={(e) => e.stopPropagation()}>
-                <div className="task-title">{t("source.unexcludeTitle")}</div>
-                <div className="exclude-hint">{t("source.unexcludeHint")}</div>
-                <div className="exclude-list">
-                  {exclusions
-                    .filter((e) => e.source_id === unexcludeFor)
-                    .map((e) => (
-                      // 容器必须是 `<span>`：`<label>` 不得包住可交互元素，
-                      // 勾选框走宿主统一的胶囊开关（原生复选框在 app_ui 内被 check:settings 禁止）
-                      <span key={e.relative_path} className="exclude-row">
-                        <SwitchToggle
-                          checked={unexcludeChecked.has(e.relative_path)}
-                          theme={app.theme}
-                          label={e.relative_path}
-                          onChange={(next) => {
-                            setUnexcludeChecked((prev) => {
-                              const picked = new Set(prev);
-                              if (next) {
-                                picked.add(e.relative_path);
-                              } else {
-                                picked.delete(e.relative_path);
-                              }
-                              return picked;
-                            });
-                          }}
-                        />
-                        <span className="exclude-path" title={e.relative_path}>
-                          {e.relative_path}
-                        </span>
-                      </span>
-                    ))}
-                </div>
-                <div className="task-actions">
-                  <button className="menu-item" onClick={() => void restoreExclusions(false)}>
-                    {t("source.unexcludeSelected")}
-                  </button>
-                  <button className="menu-item" onClick={() => void restoreExclusions(true)}>
-                    {t("source.unexcludeAll")}
-                  </button>
-                  <button className="menu-item" onClick={() => setUnexcludeFor(null)}>
-                    {t("common.cancel")}
-                  </button>
-                </div>
-              </div>
-            </div>
+            <UnexcludeModal
+              sourceId={unexcludeFor}
+              theme={app.theme}
+              exclusions={exclusions}
+              checked={unexcludeChecked}
+              onToggle={(relativePath, next) => {
+                setUnexcludeChecked((prev) => {
+                  const picked = new Set(prev);
+                  if (next) {
+                    picked.add(relativePath);
+                  } else {
+                    picked.delete(relativePath);
+                  }
+                  return picked;
+                });
+              }}
+              onRestore={(all) => void restoreExclusions(all)}
+              onClose={() => setUnexcludeFor(null)}
+              t={t}
+            />
           )}
         </>
       )}

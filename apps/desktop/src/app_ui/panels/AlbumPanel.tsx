@@ -16,11 +16,11 @@ import * as api from "../shared/api";
 import { getActiveDraggedFiles, getActiveDraggedMediaType } from "../shared/dragFiles";
 import { errorTextOf } from "../shared/api/response";
 import { useApp } from "../core/AppContext";
-import { ContextMenu } from "../menu/ContextMenu";
 import { useDismissableLayer } from "../menu/useDismissableLayer";
 import { usePanelMarks } from "../core/panelMarksStore";
 import { suspectSourcesOfAlbum, useClickScan } from "../core/useSourceHealth";
-import { MarkMenuTree, syncAlbumAutoMark } from "./markMenu";
+import { syncAlbumAutoMark } from "./markMenu";
+import { AlbumContextMenu, type AlbumContextMenuState } from "./album/AlbumContextMenu";
 import { autoMarksOf, effectiveMarksFor } from "../shared/panelMarks";
 import type { AlbumItem } from "../shared/types";
 import { ChevronIcon, FolderIcon, ProgramBadgeIcon } from "./shared/icons";
@@ -50,7 +50,7 @@ export function AlbumPanel(): JSX.Element {
   const [openAdd, setOpenAdd] = useState(false);
   const [albums, setAlbums] = useState<AlbumItem[]>([]);
   const selectedAlbum = app.albumId;
-  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [menu, setMenu] = useState<AlbumContextMenuState | null>(null);
   const [name, setName] = useState("");
 
   // 拖放高亮：当前被悬停的相册 id
@@ -804,216 +804,37 @@ export function AlbumPanel(): JSX.Element {
 
           {/* 右键上下文菜单 */}
           {menu && (
-            <ContextMenu x={menu.x} y={menu.y}>
-              {/* 重命名相册：行内输入（Enter 或 ✓ 确认） */}
-              {renaming ? (
-                <div className="menu-item-row">
-                  <input
-                    className="menu-input"
-                    value={renameValue}
-                    autoFocus
-                    placeholder={t("album.name")}
-                    onChange={(e) => setRenameValue(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        void renameAlbum(menu.albumId, renameValue);
-                        setMenu(null);
-                      }
-                    }}
-                  />
-                  <button
-                    className="menu-item small"
-                    onClick={() => {
-                      void renameAlbum(menu.albumId, renameValue);
-                      setMenu(null);
-                    }}
-                  >
-                    ✓
-                  </button>
-                </div>
-              ) : (
-                <button
-                  className="menu-item"
-                  onClick={() => setRenaming(true)}
-                >
-                  {t("album.rename")}
-                </button>
-              )}
-
-              {/* 创建子相册：行内输入 */}
-              {creatingChild ? (
-                <div className="menu-item-row">
-                  <input
-                    className="menu-input"
-                    value={childName}
-                    autoFocus
-                    placeholder={t("album.name")}
-                    onChange={(e) => setChildName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        void createChild(menu.albumId, childName);
-                        setMenu(null);
-                      }
-                    }}
-                  />
-                  <button
-                    className="menu-item small"
-                    onClick={() => {
-                      void createChild(menu.albumId, childName);
-                      setMenu(null);
-                    }}
-                  >
-                    ✓
-                  </button>
-                </div>
-              ) : (
-                <button
-                  className="menu-item"
-                  onClick={() => {
-                    setCreatingChild(true);
-                    setChildName("");
-                  }}
-                >
-                  {t("album.createChild")}
-                </button>
-              )}
-
-              {/* 移出为独立相册：仅子相册出现（拖到列表空白处也能达到同样效果，D131） */}
-              {menuAlbum !== undefined && menuAlbum.parent_album_id !== null && (
-                <button
-                  className="menu-item"
-                  onClick={() => {
-                    void extractAlbum(menu.albumId);
-                    setMenu(null);
-                  }}
-                >
-                  {t("album.extract")}
-                </button>
-              )}
-
-              {/* 删除相册（confirm 后执行） */}
-              <button
-                className="menu-item danger"
-                onClick={() => {
-                  void deleteAlbum(menu.albumId);
-                  setMenu(null);
-                }}
-              >
-                {t("album.delete")}
-              </button>
-
-              {/* 取消同步：仅同步相册（同步根）出现；取消后退化为一般相册，成员保留 */}
-              {menuAlbum !== undefined && isSyncRoot(menuAlbum) && (
-                <button
-                  className="menu-item"
-                  onClick={() => {
-                    void unsyncAlbum(menu.albumId);
-                    setMenu(null);
-                  }}
-                >
-                  {t("album.unsync")}
-                </button>
-              )}
-
-              {/* 添加标记：子菜单（树状系统标记 + 本面板自定义标记，默认全折叠，D134） */}
-              <button
-                className="menu-item has-sub"
-                onClick={() => setOpenMarkSub((v) => !v)}
-              >
-                {t("mark.add")} <span className="sub-arrow">{openMarkSub ? "▾" : "▸"}</span>
-              </button>
-              {openMarkSub && (
-                <div className="menu-sub">
-                  <MarkMenuTree
-                    scope="albums"
-                    targetKey={menu.albumId}
-                    autoMarks={menuAutoMarks}
-                    marks={marks}
-                    onPersist={persistMarks}
-                    onClose={() => setMenu(null)}
-                  />
-                </div>
-              )}
-
-              {/* 设置属性：子菜单（无限制 / 媒体 / 图像 / 视频 / 音频，D139 增「无限制」） */}
-              <button
-                className="menu-item has-sub"
-                onClick={() => setOpenMediaTypeSub((v) => !v)}
-              >
-                {t("album.mediaType.set")}{" "}
-                <span className="sub-arrow">{openMediaTypeSub ? "▾" : "▸"}</span>
-              </button>
-              {openMediaTypeSub && (
-                <div className="menu-sub">
-                  <button
-                    className="menu-item"
-                    onClick={() => {
-                      void setAlbumMediaType(menu.albumId, "unlimited");
-                      setMenu(null);
-                    }}
-                  >
-                    {t("album.media.unlimited")}
-                  </button>
-                  <button
-                    className="menu-item"
-                    onClick={() => {
-                      void setAlbumMediaType(menu.albumId, "multimedia");
-                      setMenu(null);
-                    }}
-                  >
-                    {t("album.media.media")}
-                  </button>
-                  <button
-                    className="menu-item"
-                    onClick={() => {
-                      void setAlbumMediaType(menu.albumId, "image");
-                      setMenu(null);
-                    }}
-                  >
-                    {t("album.media.image")}
-                  </button>
-                  <button
-                    className="menu-item"
-                    onClick={() => {
-                      void setAlbumMediaType(menu.albumId, "video");
-                      setMenu(null);
-                    }}
-                  >
-                    {t("album.media.video")}
-                  </button>
-                  <button
-                    className="menu-item"
-                    onClick={() => {
-                      void setAlbumMediaType(menu.albumId, "audio");
-                      setMenu(null);
-                    }}
-                  >
-                    {t("album.media.audio")}
-                  </button>
-                  {/* 2026-12-08（D262）：两档新属性。顺序与 `AlbumMediaType` 的枚举
-                      顺序一致（unlimited / multimedia / image / video / audio /
-                      document / program），菜单项与行尾标签因此同序。 */}
-                  <button
-                    className="menu-item"
-                    onClick={() => {
-                      void setAlbumMediaType(menu.albumId, "document");
-                      setMenu(null);
-                    }}
-                  >
-                    {t("album.media.document")}
-                  </button>
-                  <button
-                    className="menu-item"
-                    onClick={() => {
-                      void setAlbumMediaType(menu.albumId, "program");
-                      setMenu(null);
-                    }}
-                  >
-                    {t("album.media.program")}
-                  </button>
-                </div>
-              )}
-            </ContextMenu>
+            <AlbumContextMenu
+              menu={menu}
+              menuAlbum={menuAlbum}
+              isSyncRoot={menuAlbum !== undefined && isSyncRoot(menuAlbum)}
+              renaming={renaming}
+              renameValue={renameValue}
+              creatingChild={creatingChild}
+              childName={childName}
+              openMarkSub={openMarkSub}
+              openMediaTypeSub={openMediaTypeSub}
+              menuAutoMarks={menuAutoMarks}
+              marks={marks}
+              onRenameValueChange={setRenameValue}
+              onStartRename={() => setRenaming(true)}
+              onCommitRename={(albumId, name) => void renameAlbum(albumId, name)}
+              onChildNameChange={setChildName}
+              onStartCreateChild={() => {
+                setCreatingChild(true);
+                setChildName("");
+              }}
+              onCommitCreateChild={(parentId, name) => void createChild(parentId, name)}
+              onExtractAlbum={(albumId) => void extractAlbum(albumId)}
+              onDeleteAlbum={(albumId) => void deleteAlbum(albumId)}
+              onUnsyncAlbum={(albumId) => void unsyncAlbum(albumId)}
+              onToggleMarkSub={() => setOpenMarkSub((v) => !v)}
+              onToggleMediaTypeSub={() => setOpenMediaTypeSub((v) => !v)}
+              onPersistMarks={persistMarks}
+              onSetMediaType={(albumId, mediaType) => void setAlbumMediaType(albumId, mediaType)}
+              onClose={() => setMenu(null)}
+              t={t}
+            />
           )}
         </>
       )}

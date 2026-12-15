@@ -25,10 +25,10 @@ export default async function run() {
 //    用户在「全部设置」里改动该项时必须**放弃**覆盖，否则就是"改了设置没反应"；
 // 2. 排序下拉是「四个排序键 + 横线 + 正序/倒序」，横线由 `menu-sep` 画（不是两个下拉）。
 
-const mediaPanelSrc = readFileSync(
-  join(ROOT, "apps/desktop/src/app_ui/panels/MediaPreviewPanel.tsx"),
-  "utf8",
-);
+const mediaPanelSrc =
+  readFileSync(join(ROOT, "apps/desktop/src/app_ui/panels/MediaPreviewPanel.tsx"), "utf8") +
+  "\n" +
+  readFileSync(join(ROOT, "apps/desktop/src/app_ui/panels/mediaPreviewLayout.ts"), "utf8");
 // 单元与下拉各自成文件（单文件 1200 行上限）：断言跟着代码走，不看它原来在哪。
 const mediaCellSrc = readFileSync(
   join(ROOT, "apps/desktop/src/app_ui/panels/mediaPreviewCell.tsx"),
@@ -1893,10 +1893,10 @@ const programIconsSrc = readFileSync(
   join(ROOT, "apps/desktop/src/app_ui/panels/useProgramIcons.ts"),
   "utf8",
 );
-const albumPanelSrc = readFileSync(
-  join(ROOT, "apps/desktop/src/app_ui/panels/AlbumPanel.tsx"),
-  "utf8",
-);
+const albumPanelSrc =
+  readFileSync(join(ROOT, "apps/desktop/src/app_ui/panels/AlbumPanel.tsx"), "utf8") +
+  "\n" +
+  readFileSync(join(ROOT, "apps/desktop/src/app_ui/panels/album/AlbumContextMenu.tsx"), "utf8");
 const albumBridgeSrc = readFileSync(
   join(ROOT, "apps/desktop/src-tauri/src/commands/album.rs"),
   "utf8",

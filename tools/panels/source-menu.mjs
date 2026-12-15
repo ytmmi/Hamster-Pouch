@@ -26,7 +26,9 @@ import { check, eqList, stripComments } from "./harness.mjs";
 import { ROOT } from "./shared.mjs";
 
 const panelSrc = stripComments(
-  readFileSync(join(ROOT, "apps/desktop/src/app_ui/panels/SourcePanel.tsx"), "utf8"),
+  readFileSync(join(ROOT, "apps/desktop/src/app_ui/panels/SourcePanel.tsx"), "utf8") +
+    "\n" +
+    readFileSync(join(ROOT, "apps/desktop/src/app_ui/panels/source/SourceContextMenu.tsx"), "utf8"),
 );
 const menuSrc = stripComments(
   readFileSync(join(ROOT, "apps/desktop/src/app_ui/panels/sourceMenu.ts"), "utf8"),

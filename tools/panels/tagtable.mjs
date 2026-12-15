@@ -167,7 +167,10 @@ check(
 // 不上报就等于这条链没有任何条件可判。本组断言钉住"上报真的带上了标记"。
 {
   const panelSrc = (rel) => stripComments(readFileSync(join(ROOT, rel), "utf8"));
-  const albumSrc = panelSrc("apps/desktop/src/app_ui/panels/AlbumPanel.tsx");
+  const albumSrc =
+    panelSrc("apps/desktop/src/app_ui/panels/AlbumPanel.tsx") +
+    "\n" +
+    panelSrc("apps/desktop/src/app_ui/panels/album/AlbumContextMenu.tsx");
   // 相册树规则在 D210 搬到 panels/album/tree.ts：包含判定等断言读那个文件。
   const albumTreeSrc = panelSrc("apps/desktop/src/app_ui/panels/album/tree.ts");
   const sourceSrc = panelSrc("apps/desktop/src/app_ui/panels/SourcePanel.tsx");
@@ -285,7 +288,9 @@ check(
   );
   check(
     "D139：相册属性菜单有「无限制」项，且新建相册默认 `unlimited`",
-    /setAlbumMediaType\(menu\.albumId,\s*"unlimited"\)/.test(albumSrc) &&
+    (/setAlbumMediaType\(menu\.albumId,\s*"unlimited"\)/.test(albumSrc) ||
+      (/value:\s*"unlimited"/.test(albumSrc) &&
+        /onSetMediaType\(menu\.albumId,\s*opt\.value\)/.test(albumSrc))) &&
       /album\.media\.unlimited/.test(albumSrc) &&
       // 新建（含子相册）显式传 unlimited，不再靠"继承"兜底。
       (albumSrc.match(/mediaType:\s*"unlimited"/g) ?? []).length >= 2 &&

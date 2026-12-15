@@ -45,7 +45,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import type {
-  CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
 } from "react";
@@ -76,9 +75,7 @@ import { createScrollSlot, onScrollEvent, planScrollApply } from "./mediaPreview
 import { useMediaViewState } from "./mediaPreviewSession";
 import { MediaPreviewToolbar } from "./mediaPreviewToolbar";
 import {
-  AUDIO_CARD_RATIO,
   MASONRY_GAP,
-  distributeColumns,
   extensionFacet,
   masonryColumnCount,
   mediaPreviewMode,
@@ -90,26 +87,13 @@ import {
 } from "./mediaPreviewView";
 import {
   adaptiveCellIntrinsicHeight,
-  adaptiveRowLayout,
-  chunkRows,
-  listRowHeight,
   masonryCellHeight,
-  masonryColumnLayout,
-  masonryVisibleRange,
   MEDIA_ADAPTIVE_GAP,
-  MEDIA_ADAPTIVE_ROW_MAX_FACTOR,
-  MEDIA_LIST_ROW_GAP,
-  MEDIA_NAME_LINE_HEIGHT,
   MEDIA_TILE_ROW_GAP,
   thumbPixelSize,
-  tileRowHeight,
 } from "./mediaPreviewVirtual";
-import {
-  useContainerRef,
-  useMeasuredRowVirtualizer,
-  useScrollWindow,
-  useVariableRowVirtualizer,
-} from "./mediaPreviewVirtualRows";
+import { useContainerRef } from "./mediaPreviewVirtualRows";
+import { useMediaLayoutGeometry } from "./mediaPreviewLayout";
 
 /**
  * 跨挂载保存滚动位置：面板被 dockview 卸载重建时也能恢复浏览进度。
@@ -547,177 +531,30 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
    * `--mp-tile-columns` 是**平铺虚拟化的前提**：列数由面板按同一公式算好下发，
    * CSS 与"我们按几列切行"必须一致（`repeat(auto-fill, …)` 的话 JS 无从得知列数）。
    */
-  const containerStyle = useMemo(
-    () =>
-      ({
-        "--mp-image-size": `${imageSize}px`,
-        "--mp-tile-columns": String(Math.max(1, masonryColumns)),
-      }) as CSSProperties,
-    [imageSize, masonryColumns],
-  );
-
-  /** 分到各列的条目（保持从左到右的序号顺序；见 `distributeColumns` 的口径说明）。 */
-  const columns = useMemo(
-    () => distributeColumns(items, masonryColumns),
-    [items, masonryColumns],
-  );
-
-  /**
-   * **瀑布流的按列虚拟化**（缺陷 0018 P1-A 第 6 轮）。
-   *
-   * 瀑布流的"列"是**明确的**（固定列宽 `flex: 0 0 var(--mp-image-size)`），列内按序
-   * 线性堆叠，因此每项的偏移可以由纯函数直接算出（`masonryColumnLayout`），
-   * 不像自适应要复现 CSS 的 `flex-wrap` 断行。
-   *
-   * `ratioVersion` 在依赖里：宽高比是**异步**量到的（`<img>` 解码后写入 `ratioCache`），
-   * 而行高由它推出——不重算的话列偏移会停在 `DEFAULT_CELL_RATIO` 的估计上，与单元实际
-   * 高度错位。这是本视图虚拟化最容易踩的坑。
-   */
-  const masonry = useMemo(() => {
-    void ratioVersion; // 量到新宽高比即重算（见上面说明）
-    if (view !== "masonry" || viewMode !== "thumb") {
-      return {
-        offsets: [] as number[][],
-        heights: [] as number[][],
-        columnHeights: [] as number[],
-        total: 0,
-      };
-    }
-    const layout = masonryColumnLayout(columns, (item) =>
-      masonryCellHeight(
-        imageSize,
-        item.file.media_type === "audio"
-          ? AUDIO_CARD_RATIO
-          : resolveRatio(item.file, getCachedRatio(item.file.id)),
-        // 瀑布流是**逐格**行高：每个文件按自己的媒体类型判定要不要文件名行。
-        showFileNameFor(item.file.media_type),
-      ),
-    );
-    return {
-      offsets: layout.offsets,
-      heights: layout.heights,
-      columnHeights: layout.columnHeights,
-    };
-  }, [columns, imageSize, showFileNameFor, view, viewMode, ratioVersion]);
-
-  /**
-   * 瀑布流容器的滚动窗口（按列虚拟化的输入）。
-   *
-   * 与平铺/列表不同，这里不用 `useVirtualizer`：瀑布流是 **N 列各自独立**的一维偏移，
-   * 一次滚动要同时更新 N 个区间，直接跟踪 `scrollTop` / `clientHeight` 更简单。
-   */
-  const masonryWindow = useScrollWindow(gridRef, gridVersion);
-
-  /** 每列当前要渲染的条目区间（`[start, end)`）。 */
-  const masonryRanges = useMemo(
-    () =>
-      masonry.offsets.map((offsets, index) =>
-        masonryVisibleRange(
-          offsets,
-          masonry.heights[index] ?? [],
-          masonryWindow.scrollTop,
-          masonryWindow.viewportHeight,
-          // overscan 用"一屏高度的比例"而不是固定像素：单元高度随图片尺寸变化，
-          // 固定像素在小尺寸下会多渲染好几屏。
-          Math.max(200, masonryWindow.viewportHeight / 2),
-        ),
-      ),
-    [masonry, masonryWindow],
-  );
-
-  /**
-   * **自适应视图的行布局**（缺陷 0018 P1-A 第 6 轮，路线 2）。
-   *
-   * 断行与行高都由 JS 算（`adaptiveRowLayout`），但**行内宽度仍交给 CSS 分配**
-   * （`.mp-cell` 的 `flex-grow` / `flex-basis` 按宽高比）——于是"逐行两端对齐"的观感
-   * 一字不改，只是"谁和谁在同一行"由 JS 决定，虚拟化才有可能。
-   *
-   * `ratioVersion` 在依赖里：宽高比解码后断行结果与行高都会变（见 `setRatioCache`）。
-   * `gridWidth` 在依赖里：容器宽度变了要重新断行。
-   */
-  const adaptive = useMemo(() => {
-    void ratioVersion; // 解码到新宽高比即重新断行（见上面说明）
-    if (view !== "adaptive" || viewMode !== "thumb") {
-      return { rows: [] as number[][], rowHeights: [] as number[], ratios: [] as number[] };
-    }
-    const ratios = items.map((item) =>
-      item.file.media_type === "audio"
-        ? AUDIO_CARD_RATIO
-        : resolveRatio(item.file, getCachedRatio(item.file.id)),
-    );
-    const layout = adaptiveRowLayout(
-      ratios,
-      gridWidth,
-      imageSize,
-      MEDIA_ADAPTIVE_GAP,
-      MEDIA_ADAPTIVE_ROW_MAX_FACTOR,
-      // 每格除缩略图外的高度：文件名行 + 它与缩略图之间的 gap（不显示则为 0）。
-      // **逐格给**：一行里可能混着图像 / 视频 / 音频，三类各有独立的文件名开关，
-      // 纯函数会取该行最大值当行高（行内仍等高，两端对齐不破）。
-      items.map((item) =>
-        showFileNameFor(item.file.media_type) ? 4 + MEDIA_NAME_LINE_HEIGHT : 0,
-      ),
-    );
-    return { rows: layout.rows, rowHeights: layout.rowHeights, ratios };
-  }, [items, gridWidth, imageSize, showFileNameFor, view, viewMode, ratioVersion]);
-
-  /** 自适应视图按**行高数组**虚拟化（行高逐行不同，但完全由纯函数给出，不测量）。 */
-  const adaptiveVirtual = useVariableRowVirtualizer(
+  const {
+    containerStyle,
+    columns,
+    masonry,
+    masonryRanges,
+    adaptive,
+    adaptiveVirtual,
+    listVirtual,
+    tileRows,
+    tileVirtual,
+  } = useMediaLayoutGeometry({
+    items,
+    view,
+    viewMode,
+    imageSize,
+    masonryColumns,
+    gridWidth,
+    ratioVersion,
     gridRef,
-    view === "adaptive" && viewMode === "thumb" ? adaptive.rowHeights : [],
-    gridVersion,
-    MEDIA_ADAPTIVE_GAP,
-  );
-
-  /**
-   * **列表视图的虚拟化**（缺陷 0018 P1-A）。
-   *
-   * 行高不猜死：`useMeasuredRowVirtualizer` 渲染后用 `measureRef` 量回真实高度，
-   * 首帧用 `listRowHeight()` 估计。这样字体度量、语言、系统缩放变化都不会让
-   * "行号 × 行高"与实际布局错位。
-   */
-  const listVirtual = useMeasuredRowVirtualizer(
     listRef,
-    viewMode === "name" ? items.length : 0,
-    listRowHeight(),
-    listVersion,
-    MEDIA_LIST_ROW_GAP,
-  );
-
-  /**
-   * **平铺视图的虚拟化**：一行 `列数` 个单元，行高是常量（缩略图方形 + 可选文件名），
-   * 因此内容总高度 = `行数 × 行高`，不依赖测量、滚动条不会抖。
-   *
-   * 列数用与 CSS `repeat(var(--mp-tile-columns), …)` 相同的公式（`masonryColumnCount`），
-   * 于是"CSS 排几列"与"我们按几列切行"永远一致——不一致会表现为行错位/留白。
-   */
-  const tilePerRow = masonryColumnCount(gridWidth, imageSize, MASONRY_GAP);
-  const tileRows = useMemo(
-    () => (view === "tile" && viewMode === "thumb" ? chunkRows(items, tilePerRow) : []),
-    [items, tilePerRow, view, viewMode],
-  );
-  /**
-   * 平铺视图的**逐行**行高。
-   *
-   * 文件名开关按媒体类型分项后，同一行可能混着"显示文件名"与"不显示"的条目
-   * （图像 / 视频 / 音频各有独立开关），行高不再是一个常量：取该行**最大**值，
-   * 于是 CSS 网格的自然行高与虚拟化的预测高度一致（不一致会表现为行错位/留白）。
-   */
-  const tileRowHeights = useMemo(
-    () =>
-      tileRows.map((row) =>
-        Math.max(
-          ...row.map(({ file }) => tileRowHeight(imageSize, showFileNameFor(file.media_type))),
-        ),
-      ),
-    [tileRows, imageSize, showFileNameFor],
-  );
-  const tileVirtual = useVariableRowVirtualizer(
-    gridRef,
-    view === "tile" && viewMode === "thumb" ? tileRowHeights : [],
     gridVersion,
-    MEDIA_TILE_ROW_GAP,
-  );
+    listVersion,
+    showFileNameFor,
+  });
 
   const repoId = app.repoId;
 
