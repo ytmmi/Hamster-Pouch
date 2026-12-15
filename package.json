@@ -78,6 +78,7 @@
     "check:event-names": "node tools/check-event-names.mjs",
     "check:doc-status": "node tools/check-doc-status.mjs",
     "check:doc-facts": "node --no-warnings --import ./tools/blueprint-check-register.mjs tools/check-doc-facts.mjs",
+    "check:workflow-sync": "node tools/check-workflow-sync.mjs",
     "check:gate-coverage": "node tools/check-gate-coverage.mjs",
     "check:i18n-literals": "node tools/check-i18n-literals.mjs",
     "check:version": "node tools/version.mjs --self-test",

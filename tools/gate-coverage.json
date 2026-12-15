@@ -36,6 +36,7 @@
     "docs/spec/readme-standard.md",
     "docs/spec/shared-types.md",
     "docs/spec/ui-foundation-standard.md",
+    "docs/spec/development-workflow.md",
     "docs/architecture/overview.md",
     "docs/architecture/decision-checklist.md",
     "docs/architecture/file-structure.md"
@@ -94,7 +95,8 @@
       "check:tree-panels",
       "check:ui-foundation",
       "check:update-ui",
-      "check:version"
+      "check:version",
+      "check:workflow-sync"
     ],
     "compile": [
       "check:clippy",

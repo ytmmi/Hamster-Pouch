@@ -35,6 +35,7 @@
 | [plugin-standard.md](spec/plugin-standard.md) | 插件 manifest 契约、信任等级与贡献点 | `pnpm check:plugin-wire`、`pnpm check:manifest` |
 | [shared-types.md](spec/shared-types.md) | `hp-dto` → `packages/shared-types` 类型生成约定 | `pnpm check:types` |
 | [readme-standard.md](spec/readme-standard.md) | 仓库根 `README.md` 结构与写作口径规范 | — |
+| [development-workflow.md](spec/development-workflow.md) | 代码构建前读文档、构建后对齐文档的标准化工程流程 | `pnpm check:workflow-sync` |
 
 ## 3. RFC 专题索引（`docs/rfc/`）
 
