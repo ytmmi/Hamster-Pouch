@@ -13,9 +13,11 @@ use ts_rs::TS;
 ///
 /// **为什么单独成文件**：D264 加了按需扫描的类型之后，这个文件越过了 1200 行的
 /// 硬门禁（`tools/check-line-count.mjs`）。程序域自成一块，整块搬走。
+mod player;
 mod program;
 mod stats;
 
+pub use player::*;
 pub use program::*;
 pub use stats::*;
 

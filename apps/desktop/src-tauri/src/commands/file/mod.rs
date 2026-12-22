@@ -346,6 +346,41 @@ pub(crate) fn file_reverify(
     api_from_hp(outcome)
 }
 
+#[tauri::command]
+pub(crate) async fn file_reveal(
+    repo_id: String,
+    file_id: String,
+    state: State<'_, AppState>,
+) -> crate::commands::shared::ApiAsync<()> {
+    let st = state.inner().clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let path = with_repo(&st, &repo_id, |db| {
+            let file = db
+                .get_file(&file_id)?
+                .ok_or_else(|| HpError::NotFound(format!("文件不存在: {file_id}")))?;
+            resolve_file_path(db, &file)
+        })?;
+        if !path.exists() {
+            return Err(HpError::NotFound(format!(
+                "文件不存在或源已离线: {}",
+                path.display()
+            )));
+        }
+        let mut cmd = hp_media::hidden_command("explorer");
+        cmd.arg(format!("/select,{}", path.display()));
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        cmd.spawn()
+            .map_err(|e| HpError::Io(format!("打开资源管理器失败: {e}")))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| HpError::Io(format!("定位文件线程异常: {e}")))
+    .and_then(|r| r);
+    crate::commands::shared::api_async(api_from_hp(outcome))
+}
+
 #[cfg(test)]
 mod wire_shape_tests {
     //! 缺陷 0042 的回归钉子：**分页游标在 JSON 上必须是 `nextCursor`**。    //!

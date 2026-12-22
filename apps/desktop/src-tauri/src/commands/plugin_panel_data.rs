@@ -274,6 +274,7 @@ mod tests {
             // MCP 服务：本模块的用例不涉及，缺省（未运行）即可。
             mcp: Arc::new(crate::mcp::McpRuntime::new()),
             assistant: Arc::new(crate::assistant::AssistantRuntime::new()),
+            media_server: Arc::new(crate::media_server::MediaServer::disabled(None)),
         }
     }
 

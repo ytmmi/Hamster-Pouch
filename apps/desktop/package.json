@@ -18,6 +18,7 @@
     "@tauri-apps/plugin-dialog": "^2.8.3",
     "dockview": "^8.6.1",
     "dockview-react": "^8.6.1",
+    "jassub": "^2.5.38",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

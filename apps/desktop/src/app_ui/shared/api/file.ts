@@ -154,3 +154,14 @@ export function fileStartDrag(args: {
     fileIds: args.fileIds,
   });
 }
+
+/** 在系统资源管理器中定位并选中指定文件。 */
+export function fileReveal(args: {
+  repoId: string;
+  fileId: string;
+}): Promise<void> {
+  return invokeApi<void>("file_reveal", {
+    repoId: args.repoId,
+    fileId: args.fileId,
+  });
+}

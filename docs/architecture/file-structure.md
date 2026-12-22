@@ -201,6 +201,11 @@ crates/hp-dict/migrations/   # 迁移 SQL（forward-only，发布后禁止修改
                         #   非阻塞 accept + 20ms 轮询 + 15s 读写超时，请求体上限 8 MiB。
                         #   `Handler` trait 把传输层与 Tauri 解耦，端到端用例才测得到
                         #   "头部与请求体同包"这类只在真 socket 上现形的问题
+  media_server/         # 本地 HTTP CORS 媒体流服务（127.0.0.1:0 + 随机 token，纯 std TcpListener）
+    mod.rs              # MediaServer / MediaRegistry 生命周期、文件/字体/字幕/PGS PNG 注册与按 client_id 清理 FFmpeg 子进程
+    http.rs             # HTTP 请求解析、token 鉴权与 CORS 响应头（供 `<video crossOrigin="anonymous">` 与 Web Audio API 使用）
+    stream.rs           # 206 Range 直通、FFmpeg 零拷贝 fMP4 转封装（含 `-tag:v hvc1`、音轨映射与负向 `-itsoffset`）及硬解转码兜底
+  commands/player_video.rs # 播放器视频增强命令桥接（player.probeTracks / openSession / closeSession / loadSubtitle / saveFrame / captureFrame）
 
 apps/desktop/src/app_ui/
   core/               # 应用装配 / 上下文 / 面板注册表 / 单面板宿主 / 蓝图求值引擎
@@ -383,6 +388,7 @@ apps/desktop/src/app_ui/
                       #   色晕部分收在 `HazeSurface.tsx`（画布宿主，按 `mode` 隔离 `<canvas>` 上下文）、
                       #   `useHazeGpu.ts`（生命周期与 `prefers-reduced-motion` 停表）、`hazeGpu.ts` / `hazeShader.ts`
                       #   （WebGPU 一次烘焙周期噪声 + 低分辨率 30fps）、`hazeCanvas2d.ts`（默认档低分辨率 30fps Canvas2D）
+                      #   `playerCanvas.ts`（媒体播放器冻结帧/截图/PGS 位图的唯一 `<canvas>` 与 2D 绘图入口，`check:render` 规则 ⑧）
                       #   与 `hazeParams.ts`（纯几何与曲线参数）。
                       #   **每份内容自带几何**（D247）：`natural`（原图尺寸）与 `view`（视图变换）挂在**内容**上，
                       #   换图期间旧内容冻结在自己的几何上——不会被新图的尺寸/变换"拉"变形（"切图瞬间拉伸"）
@@ -643,6 +649,22 @@ apps/desktop/src/app_ui/
     mediaPreviewVirtualRows.tsx # 行虚拟化的共享钩子（定高 / 测量 / 变量行高 + 滚动窗口）
     mediaPreviewScroll.ts   # 滚动位置恢复的纯逻辑（与后台翻页的时序冲突，缺陷 0018 第 6 轮）
     MediaPlayerPanel.tsx    # 媒体播放器面板（**通用播放器**：视频 + 音频的基础播放；
+                            #   视频侧接入本地 HTTP CORS 流、MKV 多音轨/字幕、右上角「更多」与右侧可折叠参数侧栏、重构右键菜单与截图；
+    player/                 # 媒体播放器视频增强子模块（保持 MediaPlayerPanel < 1200 行）
+      playerSettings.ts     # 播放器参数类型、默认值、预设、几何与 GPU 滤镜纯函数（含 `playerSettings.test.ts`）
+      usePlayerSettings.ts  # 双向同步 `panel.player.*` 设置与 `localStorage` 侧栏折叠态
+      usePlayerAudioGraph.ts # 惰性 Web Audio API 图谱（10 段 EQ + 软限幅增益 + 正向延迟，默认旁路）
+      usePlayerStats.ts     # 实时 FPS / 丢帧数 / 解码统计采样（`requestVideoFrameCallback` + 兼容兜底）
+      useSubtitleLoader.ts  # 字幕加载、`partial: true` 后台升级轮询与 PGS 拖动窗口刷新
+      PlayerSubtitleOverlay.tsx # SRT/WebVTT DOM 层 + ASS `jassub`（WASM + MKV 内封字体）+ PGS Canvas 位图
+      TrackPopover.tsx      # 控制栏音量左侧「语言和字幕」按钮与向上浮层（接 `useDismissableLayer`）
+      PlayerOptionsRail.tsx # 复用图书阅读器 `.br-rail.br-rail-right` 的五分组可折叠参数侧栏
+      PlayerPerformanceOsd.tsx # 角落轻量实时性能 OSD
+      PlayerContextMenu.tsx # 分组自定义右键菜单（含快捷键提示、音轨/字幕/画面/截图/文件操作）
+      PlayerSvgFilter.tsx   # 内联 GPU SVG 滤镜定义（伽马 / 锐化）
+      playerFrameCapture.ts # 所见即所得当前帧 Canvas 截图与剪贴板复制（旋转/翻转 + 增强滤镜，不含字幕/OSD）
+      playerActions.ts      # 外挂字幕选择、复制文件路径与资源管理器定位封装
+      usePlayerFrameActions.ts # 截图/复制帧/文件定位操作 Hook（Canvas 优先 + FFmpeg 兜底）
                             #   2026-11-13 用户澄清"视频播放器可以播放音频，只是音频只有
                             #   基础功能"——音频在这里只有单击暂停 / 进度条 / 波形 / 音量
                             #   （波形**顶替视频区**：`.player-stage[data-stage="audio"]` 里
@@ -870,6 +892,7 @@ apps/desktop/src/app_ui/
                             #   查不到即占位符——**永不回落 repoId**，内部主键不是显示值）
   dialogs/            # 独立窗口对话框
   i18n/               # 多语言（zh-CN / zh-TW / en；键集一致，支持 {name} 插值）
+    playerKeys.ts     # 媒体播放器多音轨/字幕/参数侧栏/右键菜单/OSD 三语词条（由 zh-CN/zh-TW/en 引入）
                       #   **D264 起源域拆成三份**（`zh-CN.source.ts` / `zh-TW.source.ts` /
                       #   `en.source.ts`）：`zh-CN.ts` 在程序档的十条文案之后越过了 1200 行的
                       #   硬门禁，而源域的 60 个键**本来就自成一块**。键集一致性**仍由 TS 类型
@@ -991,6 +1014,10 @@ HamsterPouch/
     hp-plugin-host/           # 插件生命周期、权限、宿主 API
     hp-ai/                    # AI 打标接口抽象、任务队列、结果回写边界
     hp-media/                 # 媒体子进程管理、播放控制、ffprobe 元数据、ffmpeg 抽帧、**音频波形图**
+                              #   tracks.rs 异步多轨道与外挂字幕/MKV 字体附件探测（`probe_media_tracks`）
+                              #   subtitle.rs 内封文本/ASS 字幕窗口（`-copyts`）与全量抽取、字体附件提取、SRT→VTT
+                              #   pgs.rs 纯 Rust HDMV PGS (`.sup`) 解码器、PNG 编码与窗口/全量抽取
+                              #   hwaccel.rs 内置 FFmpeg 硬件解码后端探测与 FFmpeg 截图兜底（`detect_best_hwaccel` / `capture_video_frame_ffmpeg`）
                               #   decode.rs 图片解码层：进程内 `image` 优先；**进程内无解码器**的
                               #     格式（FFMPEG_ONLY_IMAGE_EXTS：JPEG 2000 / JPEG XL / PSD / PCX /
                               #     SGI / Sun Raster / DPX / FITS / WBMP / XBM / XPM / JPEG-LS / PFM /
@@ -1105,6 +1132,7 @@ HamsterPouch/
                               #   **与 hp-book 分开成 crate**：两者没有任何共用逻辑（一个是文本流白名单
                               #     转换、一个是光栅化器），合并只会让 hp-book 平白背上 hayro 那棵依赖树
     hp-dto/                   # 跨层 DTO（前端 shared-types 由这些类型生成；`src/lib.rs` 按域分组、
+                              #   `src/player.rs` 承载媒体播放器多轨道、流会话、字幕与截图 DTO
                               #   `src/bin/generate.rs` 负责导出）。桥接层必须直接用这里的类型
                               #   **D264 起程序域单独成文件**（`src/program.rs`）：`lib.rs` 在按需扫描的
                               #   五个类型之后越过了 1200 行的硬门禁，而程序域**自成一块**
@@ -1125,6 +1153,7 @@ HamsterPouch/
                               #   （marker：`// @generated by hp-dto (ts-rs) — DO NOT EDIT` + source + regenerate）
     config/                   # 前端共享配置、常量、面板注册表类型、布局类型
       panels.ts               # **面板注册表**（RFC 0010 决策 4：内置 17 个 + 插件可注册；`category` /
+      playerPanelSettings.ts  # 媒体播放器 `panel.player.*` 视觉/EQ/字幕/OSD 偏好项定义（由 `panels.ts` 引入）
                               #   `has_class` 有无类目 / `blueprint_node` / `settings` / `mount` / `origin`）
       settings.ts             # 应用设置键与默认值（「全部设置」设置注册表，`docs/spec/settings-standard.md`）
       blueprint.ts            # 蓝图图文档类型 / 分层工具 / 解析层校验 / 用户保存与旧默认识别（取值域再导出）

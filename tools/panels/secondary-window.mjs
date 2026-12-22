@@ -32,6 +32,8 @@ const WINDOW_FILES = [
   "apps/desktop/src/app_ui/panels/TagTablePanel.tsx",
   "apps/desktop/src/app_ui/panels/RepoPanel.tsx",
   "apps/desktop/src/app_ui/panels/MediaPlayerPanel.tsx",
+  "apps/desktop/src/app_ui/panels/player/TrackPopover.tsx",
+  "apps/desktop/src/app_ui/panels/player/PlayerContextMenu.tsx",
   "apps/desktop/src/app_ui/panels/BlueprintHelpView.tsx",
   "apps/desktop/src/app_ui/panels/mediaPreviewMenu.tsx",
   "apps/desktop/src/app_ui/panels/mediaPreviewDropdown.tsx",

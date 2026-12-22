@@ -1,0 +1,117 @@
+/**
+ * 媒体播放器面板设置项声明（从 `panels.ts` 拆出，守住单文件 1200 行上限）。
+ */
+
+import type { PanelSettingDecl } from "./panels";
+
+export const PLAYER_PANEL_SETTINGS: PanelSettingDecl[] = [
+  {
+    key: "autoPauseOnTabSwitch",
+    kind: "switch",
+    title_key: "player.settings.autoPauseOnTabSwitch",
+    default: true,
+  },
+  {
+    key: "volume",
+    kind: "slider",
+    title_key: "player.settings.volume",
+    default: 100,
+  },
+  {
+    key: "playbackRate",
+    kind: "numberInput",
+    title_key: "player.settings.playbackRate",
+    default: 1,
+  },
+  {
+    key: "aspectRatio",
+    kind: "select",
+    title_key: "player.settings.aspectRatio",
+    default: "contain",
+    divider_before: true,
+    options: [
+      { value: "contain", title_key: "player.aspect.contain" },
+      { value: "cover", title_key: "player.aspect.cover" },
+      { value: "fill", title_key: "player.aspect.fill" },
+      { value: "16:9", title_key: "player.aspect.16x9" },
+      { value: "4:3", title_key: "player.aspect.4x3" },
+      { value: "original", title_key: "player.aspect.original" },
+    ],
+  },
+  {
+    key: "videoEnhanceEnabled",
+    kind: "switch",
+    title_key: "player.settings.videoEnhanceEnabled",
+    default: false,
+  },
+  {
+    key: "videoEnhancePreset",
+    kind: "select",
+    title_key: "player.settings.videoEnhancePreset",
+    default: "default",
+    options: [
+      { value: "default", title_key: "player.enhance.preset.default" },
+      { value: "cinema", title_key: "player.enhance.preset.cinema" },
+      { value: "anime", title_key: "player.enhance.preset.anime" },
+      { value: "eyeCare", title_key: "player.enhance.preset.eyeCare" },
+    ],
+  },
+  { key: "brightness", kind: "numberInput", title_key: "player.settings.brightness", default: 100 },
+  { key: "contrast", kind: "numberInput", title_key: "player.settings.contrast", default: 100 },
+  { key: "saturation", kind: "numberInput", title_key: "player.settings.saturation", default: 100 },
+  { key: "hue", kind: "numberInput", title_key: "player.settings.hue", default: 0 },
+  { key: "gamma", kind: "numberInput", title_key: "player.settings.gamma", default: 100 },
+  { key: "sharpen", kind: "slider", title_key: "player.settings.sharpen", default: 0 },
+  {
+    key: "volumeGain",
+    kind: "numberInput",
+    title_key: "player.settings.volumeGain",
+    default: 100,
+    divider_before: true,
+  },
+  {
+    key: "eqEnabled",
+    kind: "switch",
+    title_key: "player.settings.eqEnabled",
+    default: false,
+  },
+  {
+    key: "eqPreset",
+    kind: "select",
+    title_key: "player.settings.eqPreset",
+    default: "default",
+    options: [
+      { value: "default", title_key: "player.eq.preset.default" },
+      { value: "vocal", title_key: "player.eq.preset.vocal" },
+      { value: "cinema", title_key: "player.eq.preset.cinema" },
+      { value: "bass", title_key: "player.eq.preset.bass" },
+      { value: "bright", title_key: "player.eq.preset.bright" },
+    ],
+  },
+  { key: "eqBand31", kind: "numberInput", title_key: "player.settings.eqBand31", default: 0 },
+  { key: "eqBand62", kind: "numberInput", title_key: "player.settings.eqBand62", default: 0 },
+  { key: "eqBand125", kind: "numberInput", title_key: "player.settings.eqBand125", default: 0 },
+  { key: "eqBand250", kind: "numberInput", title_key: "player.settings.eqBand250", default: 0 },
+  { key: "eqBand500", kind: "numberInput", title_key: "player.settings.eqBand500", default: 0 },
+  { key: "eqBand1k", kind: "numberInput", title_key: "player.settings.eqBand1k", default: 0 },
+  { key: "eqBand2k", kind: "numberInput", title_key: "player.settings.eqBand2k", default: 0 },
+  { key: "eqBand4k", kind: "numberInput", title_key: "player.settings.eqBand4k", default: 0 },
+  { key: "eqBand8k", kind: "numberInput", title_key: "player.settings.eqBand8k", default: 0 },
+  { key: "eqBand16k", kind: "numberInput", title_key: "player.settings.eqBand16k", default: 0 },
+  {
+    key: "subtitleScale",
+    kind: "numberInput",
+    title_key: "player.settings.subtitleScale",
+    default: 100,
+    divider_before: true,
+  },
+  { key: "subtitleOffsetY", kind: "numberInput", title_key: "player.settings.subtitleOffsetY", default: 0 },
+  { key: "subtitleOpacity", kind: "slider", title_key: "player.settings.subtitleOpacity", default: 100 },
+  { key: "subtitleBgOpacity", kind: "slider", title_key: "player.settings.subtitleBgOpacity", default: 60 },
+  {
+    key: "showPerformanceOsd",
+    kind: "switch",
+    title_key: "player.settings.showPerformanceOsd",
+    default: false,
+  },
+];

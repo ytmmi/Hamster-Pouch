@@ -3,10 +3,9 @@ import { zhCNSource } from "./zh-CN.source";
 import { zhCNProgram } from "./zh-CN.program";
 import { zhCNMediaColor } from "./zh-CN.mediaColor";
 import { zhCNAi } from "./zh-CN.ai";
-import { statsZhCN } from "./stats";
-
+import { statsZhCN } from "./stats"; import { playerZhCN } from "./playerKeys";
 export const zhCN = {
-  ...zhCNSource, ...zhCNProgram, ...zhCNMediaColor, ...zhCNAi,
+  ...zhCNSource, ...zhCNProgram, ...zhCNMediaColor, ...zhCNAi, ...playerZhCN,
 
   "app.name": "仓鼠颊",
 

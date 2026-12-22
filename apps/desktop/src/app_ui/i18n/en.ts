@@ -13,6 +13,7 @@ import type { DictZhCN } from "./zh-CN";
 import { enSource } from "./en.source";
 import { enProgram } from "./en.program";
 import { enMediaColor } from "./en.mediaColor";
+import { playerEn } from "./playerKeys";
 import { enAi } from "./en.ai";
 import { statsEn } from "./stats";
 
@@ -21,6 +22,7 @@ export const en: Record<keyof DictZhCN, string> = {
   ...enProgram,
   ...enMediaColor,
   ...enAi,
+  ...playerEn,
 
   "app.name": "Hamster Pouch",
 

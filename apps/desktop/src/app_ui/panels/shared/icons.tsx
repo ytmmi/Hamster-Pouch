@@ -164,3 +164,50 @@ export function VolumeIcon({
     </svg>
   );
 }
+
+/**
+ * 「更多」图标（2×2 四个圆角方块，图书阅读器与媒体播放器共用）。
+ */
+export function MoreGridIcon(): JSX.Element {
+  return (
+    <svg
+      className="br-more-icon"
+      viewBox="0 0 16 16"
+      width="16"
+      height="16"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="1" y="1" width="6" height="6" rx="1.4" />
+      <rect x="9" y="1" width="6" height="6" rx="1.4" />
+      <rect x="1" y="9" width="6" height="6" rx="1.4" />
+      <rect x="9" y="9" width="6" height="6" rx="1.4" />
+    </svg>
+  );
+}
+
+/**
+ * 「语言和字幕」图标（圆角屏幕框 + 底部两行错落横条：上行左长右短、下行左短右长）。
+ */
+export function LanguageSubtitleIcon({ size = 18 }: { size?: number }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="2.5" y="4.5" width="19" height="15" rx="2.6" />
+      <line x1="6" y1="13.2" x2="13.8" y2="13.2" />
+      <line x1="16.2" y1="13.2" x2="18" y2="13.2" />
+      <line x1="6" y1="16.4" x2="8.8" y2="16.4" />
+      <line x1="11.2" y1="16.4" x2="18" y2="16.4" />
+    </svg>
+  );
+}

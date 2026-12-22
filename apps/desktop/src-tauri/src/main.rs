@@ -26,6 +26,8 @@ mod commands;
 mod file_drop_bridge;
 // 内置 MCP（模型上下文协议）服务（D119）：随应用启动的本机 HTTP 服务。
 mod mcp;
+// 本地 HTTP 媒体流服务（仅监听 127.0.0.1:0）：CORS 直通 Range + FFmpeg 零拷贝转封装。
+mod media_server;
 // 媒体源实时监听接线（D9）：挂载的源 → `file.changed|missing|restored` 事件。
 mod shutdown;
 mod source_watch;
@@ -72,6 +74,8 @@ pub(crate) struct AppState {
     pub(crate) tag_lib: Arc<Mutex<Option<TagLibSet>>>,
     /// 内置 MCP 服务的生命周期（D119）：默认不运行，由设置项 `mcp.*` 驱动。
     pub(crate) mcp: Arc<mcp::McpRuntime>,
+    /// 本地 HTTP 媒体流服务：Range 直通、零拷贝 fMP4 转封装、字幕/字体/PGS 静态服务。
+    pub(crate) media_server: Arc<media_server::MediaServer>,
     /// AI 助手运行时（流式取消、沙箱审批阻塞、会话权限）。
     pub(crate) assistant: Arc<assistant::AssistantRuntime>,
 }
@@ -97,13 +101,19 @@ fn make_state() -> AppState {
     let plugin_root = resolve_data_dir("plugins");
     let _ = std::fs::create_dir_all(&thumb_root);
     let _ = std::fs::create_dir_all(&plugin_root);
+    let ffmpeg_bin = Arc::new(external_bin("ffmpeg"));
+    let ffprobe_bin = Arc::new(external_bin("ffprobe"));
+    let media_srv = media_server::MediaServer::start((*ffmpeg_bin).clone()).unwrap_or_else(|e| {
+        eprintln!("[media_server] 启动失败（直通/转封装流不可用）: {e}");
+        media_server::MediaServer::disabled((*ffmpeg_bin).clone())
+    });
     AppState {
         global_db: Arc::new(Mutex::new(None)),
         repo: Arc::new(Mutex::new(None)),
         tasks: Arc::new(TaskRegistry::new()),
         scanner: Arc::new(Scanner::new()),
-        ffmpeg_bin: Arc::new(external_bin("ffmpeg")),
-        ffprobe_bin: Arc::new(external_bin("ffprobe")),
+        ffmpeg_bin,
+        ffprobe_bin,
         thumb_cache: Arc::new(ThumbnailCache::new(thumb_root)),
         plugin_root: Arc::new(plugin_root),
         panel_schema_cache: Arc::new(Mutex::new(hp_plugin_host::PanelSchemaCache::new())),
@@ -111,6 +121,7 @@ fn make_state() -> AppState {
         ai: Arc::new(Mutex::new(AiTaggingService::new())),
         tag_lib: Arc::new(Mutex::new(None)),
         mcp: Arc::new(mcp::McpRuntime::new()),
+        media_server: Arc::new(media_srv),
         assistant: Arc::new(assistant::AssistantRuntime::new()),
     }
 }
@@ -275,10 +286,18 @@ fn main() {
             commands::file::file_reverify,
             // 文件标记（D102）：可多值、与类目正交的用户标记；蓝图按它分派行为。
             commands::file::file_set_marks,
+            commands::file::file_reveal,
             commands::file::drag::file_start_drag,
             // 播放器面板的旁挂取料：内嵌封面（缓存在 `<hash>.audio-cover.jpg`）与
             // 同名 `.lrc` 歌词（编码自动判定）。无封面 / 无歌词返回 null，不是错误。
             commands::player::player_media,
+            // 媒体播放器视频增强：轨道探测、本地 HTTP 流会话、字幕/字体/PGS、截图。
+            commands::player_video::player_probe_tracks,
+            commands::player_video::player_open_session,
+            commands::player_video::player_close_session,
+            commands::player_video::player_load_subtitle,
+            commands::player_video::player_save_frame,
+            commands::player_video::player_capture_frame,
             // 图书预览面板的取数：EPUB 作者/简介/内嵌封面（磁盘缓存，按内容哈希失效）。
             commands::book::book_meta,
             // 查看器的正文取数：txt/md（判编码后按字符分页）与 epub（按章节分页，

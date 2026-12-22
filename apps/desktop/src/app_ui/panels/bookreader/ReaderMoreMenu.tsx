@@ -7,6 +7,9 @@
 
 import type { JSX } from "react";
 import type { Translate } from "../../i18n";
+import { MoreGridIcon } from "../shared/icons";
+
+export { MoreGridIcon };
 
 export interface ReaderMoreMenuProps {
   /** 当前左右两栏是否都已展开（用于按钮的 aria-expanded）。 */
@@ -15,29 +18,6 @@ export interface ReaderMoreMenuProps {
   anyActive: boolean;
   onToggle: () => void;
   t: Translate;
-}
-
-/**
- * 「更多」图标（四个圆角方块的 2×2 网格）。
- *
- * `aria-hidden`：图标本身不承载语义，可访问名由外层按钮的 `aria-label` 给。
- */
-export function MoreGridIcon(): JSX.Element {
-  return (
-    <svg
-      className="br-more-icon"
-      viewBox="0 0 16 16"
-      width="16"
-      height="16"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <rect x="1" y="1" width="6" height="6" rx="1.4" />
-      <rect x="9" y="1" width="6" height="6" rx="1.4" />
-      <rect x="1" y="9" width="6" height="6" rx="1.4" />
-      <rect x="9" y="9" width="6" height="6" rx="1.4" />
-    </svg>
-  );
 }
 
 export function ReaderMoreMenu({

@@ -674,14 +674,20 @@ check(
   })(),
 );
 
+const sharedIconsSrc = readFileSync(
+  join(ROOT, "apps/desktop/src/app_ui/panels/shared/icons.tsx"),
+  "utf8",
+);
+const moreGridIconMatch = sharedIconsSrc.match(/export function MoreGridIcon[\s\S]*?^}/m)?.[0] ?? "";
 check(
   "「更多」图标是**矢量**：`<svg>` + 四个 `<rect>`（不得用文字 / 图片 / 字体图标代替）",
-  /export function MoreGridIcon/.test(moreMenuSrc) &&
-    /<svg/.test(moreMenuSrc) &&
-    ([...moreMenuSrc.matchAll(/<rect\b/g)].length === 4) &&
+  /export \{ MoreGridIcon \}|export function MoreGridIcon/.test(moreMenuSrc) &&
+    /export function MoreGridIcon/.test(moreGridIconMatch) &&
+    /<svg/.test(moreGridIconMatch) &&
+    ([...moreGridIconMatch.matchAll(/<rect\b/g)].length === 4) &&
     // 颜色必须跟随主题（`currentColor`），否则深色主题下图标会消失。
     /currentColor/.test(readFileSync(join(ROOT, "apps/desktop/src/app_ui/shared/styles.css"), "utf8")),
-  `rect=${[...moreMenuSrc.matchAll(/<rect\b/g)].length}`,
+  `rect=${[...moreGridIconMatch.matchAll(/<rect\b/g)].length}`,
 );
 
 check(

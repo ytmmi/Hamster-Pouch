@@ -33,8 +33,9 @@ pub(crate) fn run(app: &tauri::AppHandle) {
         return;
     };
 
-    // ① 对外可见的服务先停：MCP 不再接受新连接。
+    // ① 对外可见的服务先停：MCP 不再接受新连接，媒体流服务终止全部活跃 FFmpeg 子进程。
     state.mcp.stop();
+    state.media_server.stop();
 
     // ② 后台监听与兜底调度：它们会在事件里读库，必须早于关库停下。
     crate::source_watch::service().stop_all();

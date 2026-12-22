@@ -14,15 +14,19 @@ mod cache;
 mod decode;
 mod dimensions;
 mod exif;
+mod hwaccel;
 mod lowres;
 mod palette;
+mod pgs;
 mod probe;
 mod process;
 mod program_icon;
+mod subtitle;
 mod svg;
 mod tags;
 mod thumb_decode;
 mod thumbnail;
+mod tracks;
 mod waveform;
 mod webp;
 
@@ -36,13 +40,22 @@ pub use dimensions::{
     apply_orientation, display_dimensions, header_dimensions, header_dimensions_and_orientation,
 };
 pub use exif::{ImageExif, extract_exif, orientation_of};
+pub use hwaccel::{capture_video_frame_ffmpeg, detect_best_hwaccel};
 pub use palette::{
     DEFAULT_PALETTE_SIZE, PALETTE_FORMAT_VERSION, Palette, dominant_colors_from_image,
     encode_palette_json, extract_palette, extract_palette_from_image, palette_is_locked,
 };
+pub use pgs::{
+    PaletteEntry, PgsCueFrame, PgsIndexedFrame, decode_pgs_rle, extract_pgs_sup, index_pgs_sup,
+    parse_pgs_sup, render_pgs_frame_png, render_pgs_indexed_png,
+};
 pub use probe::{MediaProbe, probe};
 pub use process::hidden_command;
 pub use program_icon::{encode_program_icon, open_dir_icon_image, program_icon_webp};
+pub use subtitle::{
+    extract_font_attachments, extract_text_subtitle_full, extract_text_subtitle_window,
+    read_external_subtitle_text, srt_to_webvtt,
+};
 pub use svg::{SVG_EXTS, is_svg, rasterize_svg};
 pub use tags::{AudioTags, read_audio_tags};
 pub use thumbnail::{
@@ -50,6 +63,11 @@ pub use thumbnail::{
     IMAGE_THUMB_WEBP_QUALITY, VIDEO_BLACK_SKIP_WINDOW, encode_image_thumbnail, extract_thumbnail,
     generate_image_preview, generate_image_thumbnail, generate_image_thumbnail_known,
     image_thumb_dim_for,
+};
+pub use tracks::{
+    ProbedAudioTrack, ProbedFontAttachment, ProbedMediaTracks, ProbedSubtitleTrack,
+    ProbedVideoTrack, SUBTITLE_EXTS, bit_depth_of_pix_fmt, find_sibling_subtitles,
+    parse_tracks_json, probe_media_tracks, subtitle_kind_of_codec,
 };
 pub use waveform::{WAVE_COLOR, WAVE_SIZE, generate_waveform};
 

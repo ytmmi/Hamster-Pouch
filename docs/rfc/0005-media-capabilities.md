@@ -528,3 +528,21 @@ Netpbm（`P1`–`P7` **且第 3 字节是空白**）、PFM（`PF\n` / `Pf\n`）�
 > `svg` 是**假阳性**（在解复用器清单里 → 误判"支持"）的来源，
 > 而按扩展名 grep 又会把 **JPEG XL（解码器名 `libjxl`）** 误判成"不支持"，
 > 唯一可靠的判据是**按本项目真实管线跑一遍**并检查产物。
+
+## 媒体播放器升级（2026-12）
+
+在保留 DOM `<video>` 内嵌播放模型与通用播放器定位的前提下，本轮针对 `.mkv` 多轨道、字幕、参数控制与高压/高画质视频完成以下增强（**不重复引入 FFmpeg 二进制，不恢复 libmpv**）：
+
+- **本地 HTTP CORS 流服务（`apps/desktop/src-tauri/src/media_server/`）**：纯 `std::net::TcpListener` 监听 `127.0.0.1:0`，每次启动生成随机 UUID token 并附带 CORS 头，支撑 `<video crossOrigin="anonymous">`、Web Audio API 与 Canvas 帧导出。原生可直播文件走 206 Range 直通；MKV/多音轨/不兼容音频走 FFmpeg 零拷贝 fMP4 转封装（HEVC 补 `-tag:v hvc1`，非 AAC 音频转 256k 立体声 AAC）；copy 模式报错自动回退 `detect_best_hwaccel` 探测的硬解后端转码兜底；按 `client_id` 在切源/关闭面板/退出应用时强制终止旧 FFmpeg 子进程。
+- **异步轨道与外挂字幕探测（`crates/hp-media/src/tracks.rs`）**：复用内置 `ffprobe` 异步读取视频轨、音轨、内封字幕轨及 MKV 字体附件，并自动识别同目录外挂字幕；切换音轨保持精确播放进度与播放/暂停态，切换期间通过冻结帧 Canvas 消除黑闪。
+- **三态字幕管线（`subtitle.rs` / `pgs.rs` / `PlayerSubtitleOverlay.tsx` / `useSubtitleLoader.ts`）**：
+  - SRT/WebVTT：DOM 字幕层（字号缩放、垂直偏移、透明度、背景不透明度全生效）。
+  - ASS/SSA：引入 `jassub`（libass WASM Worker）+ MKV 内封字体附件，完整保留 ASS 特效与字体。
+  - PGS/SUP：纯 Rust `.sup` 解析器与透明 PNG 位图 Canvas 叠加。
+  - 内封字幕均采用 `-ss`/`-copyts`/`-t` 快速返回当前窗口（`partial: true`）并后台全量抽取，前端非阻塞轮询无缝升级为全片字幕；PGS 在拖动超出当前窗口时按需刷新窗口。
+- **控制栏「语言和字幕」入口与右侧可折叠参数侧栏**：
+  - 底部控制栏音量图标左侧新增「语言和字幕」按钮及向上浮层（`TrackPopover.tsx`）。
+  - 右上角复用图书阅读器 `MoreGridIcon` 与 `.br-rail.br-rail-right` 侧栏布局/动效（`PlayerOptionsRail.tsx`），提供播放控制、画面与视频增强、音频与 10 段均衡器、字幕设置、媒体与性能信息五组可折叠手风琴参数。
+  - 20+ 视觉/EQ/字幕/OSD 偏好逐项注册为 `panel.player.*`（与「全部设置」双向同步），侧栏折叠状态存 `localStorage`，A-B 循环、音画/字幕同步微调与旋转/翻转按会话重置。
+  - 音画同步：正向延迟走 Web Audio `DelayNode` 实时调节，负向延迟在 remux 模式下防抖重载流并注入 `-itsoffset`。
+- **右键菜单重构与所见即所得截图（`PlayerContextMenu.tsx` / `playerFrameCapture.ts`）**：收口播放控制、倍速、A-B 循环、画面比例/旋转/翻转、音轨/字幕、侧栏/OSD 开关与文件操作（复制路径 / 资源管理器定位）；「当前帧截图」与「复制当前帧」优先使用 Canvas 导出（保留旋转/翻转与视频增强滤镜，不含性能 OSD 与字幕），异常时回退 `player.captureFrame`（FFmpeg）。
