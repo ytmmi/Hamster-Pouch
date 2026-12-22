@@ -1,0 +1,55 @@
+/**
+ * 媒体播放器底部进度条的纯逻辑助手（无 React / Tauri 依赖）。
+ *
+ * 集中在 `panels/shared/`，避免 `duration` 判据、定位夹紧与按键过滤散落在事件回调里，
+ * 也能被 `node --test` 直接断言。
+ */
+
+/** 把 `<video>/<audio>` 的 `duration`（秒）转成正整数毫秒；未知 / 非有限 / 非正返回 `null`。 */
+export function readMediaDurationMs(durationSeconds: number): number | null {
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+    return null;
+  }
+  return Math.round(durationSeconds * 1000);
+}
+
+/**
+ * 判断重新加载 / 预载 `nextUrl` 时是否应把已知时长重置为 0。
+ *
+ * 同一 URL 且元素已挂载时浏览器**不会**重新派发 `loadedmetadata`：此时清零会让
+ * `seekable` 永久落成 `false`，底部独立进度条随之变成禁用态（无法拖动）。
+ */
+export function shouldResetDurationForUrl(
+  nextUrl: string,
+  currentUrl: string | null,
+  hasElement: boolean,
+): boolean {
+  return !(hasElement && currentUrl !== null && nextUrl === currentUrl);
+}
+
+/** 把目标位置（毫秒）夹紧到 `[0, durationSeconds]`（秒）。时长不可用时返回 `null`。 */
+export function clampSeekSeconds(targetMs: number, durationSeconds: number): number | null {
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+    return null;
+  }
+  if (!Number.isFinite(targetMs)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(targetMs / 1000, durationSeconds));
+}
+
+const SEEK_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
+/** 判断按键是否会改变原生 `<input type="range">` 的位置（排除 `Tab` / `Shift` 等导航键）。 */
+export function isSeekKey(key: string): boolean {
+  return SEEK_KEYS.has(key);
+}

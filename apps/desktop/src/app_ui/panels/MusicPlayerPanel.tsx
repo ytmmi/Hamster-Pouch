@@ -57,6 +57,11 @@ import { MusicStage } from "./music/MusicStage";
 import { stageVars } from "./music/haze";
 import { normalizeHazeQuality } from "./music/hazeQuality";
 import { normalizeMusicStyle } from "./music/musicStyle";
+import {
+  clampSeekSeconds,
+  readMediaDurationMs,
+  shouldResetDurationForUrl,
+} from "./shared/playerProgress";
 import { parseLrc, type LrcDoc } from "./music/lrc";
 import { trackArtistOf, trackTitleOf } from "./music/trackInfo";
 import {
@@ -128,6 +133,8 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
    * 与媒体播放器同款时序（D234）。
    */
   const scrubbingRef = useRef(false);
+  /** 最近一次拖动目标（毫秒）：指针在进度条外松手时由窗口级监听据此提交。 */
+  const scrubValueRef = useRef<number | null>(null);
   const [scrubMs, setScrubMs] = useState<number | null>(null);
   /** 元素是否在播（唱片转动、播放/暂停图标用；来源是 DOM 真实事件）。 */
   const [playing, setPlaying] = useState(false);
@@ -268,23 +275,31 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
       const nextUrl = await resolveSourceUrl(ctx.repoId, fileId);
       autoPlayRef.current = autoplay;
       setPositionMs(0);
-      setDurationMs(0);
       // 换曲时清掉拖动残留：否则 scrubbingRef 一直为真，新曲的进度条永远不前进。
       scrubbingRef.current = false;
+      scrubValueRef.current = null;
       setScrubMs(null);
       // 切歌先落"暂停"这一态：图标由元素事件驱动，但换源到真正出声之间有一段
       // 异步间隙，不先落下来的话旧曲目的"||"会一直挂着（用户真机反馈的现象）。
       setPlaying(false);
-      if (nextUrl === sourceUrlRef.current && audioRef.current) {
-        // 同一首再播：源没换，直接回到开头（换源那次交给 `onLoadedMetadata`）。
+      if (!shouldResetDurationForUrl(nextUrl, sourceUrlRef.current, Boolean(audioRef.current))) {
+        // 同一首再播：源没换，元素不会重新派发 `loadedmetadata`——保留已知时长，
+        // 否则进度条会被清成 `disabled` 且无法拖动。
+        const existingDuration = readMediaDurationMs(audioRef.current?.duration ?? NaN);
+        if (existingDuration !== null) {
+          setDurationMs(existingDuration);
+        }
         autoPlayRef.current = false;
-        audioRef.current.currentTime = 0;
-        if (autoplay) {
-          void audioRef.current.play().catch(() => undefined);
-          ctx.status(ctx.t("music.playing"), "ok");
+        if (audioRef.current) {
+          audioRef.current.currentTime = 0;
+          if (autoplay) {
+            void audioRef.current.play().catch(() => undefined);
+            ctx.status(ctx.t("music.playing"), "ok");
+          }
         }
         return;
       }
+      setDurationMs(0);
       setSourceUrl(nextUrl);
       if (autoplay) {
         ctx.status(ctx.t("music.playing"), "ok");
@@ -387,11 +402,19 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
         if (cancelled) return;
         autoPlayRef.current = false;
         loadedFileIdRef.current = file.id;
-        setSourceUrl(url);
         setPositionMs(0);
-        setDurationMs(0);
         scrubbingRef.current = false;
+        scrubValueRef.current = null;
         setScrubMs(null);
+        if (!shouldResetDurationForUrl(url, sourceUrlRef.current, Boolean(audioRef.current))) {
+          const existingDuration = readMediaDurationMs(audioRef.current?.duration ?? NaN);
+          if (existingDuration !== null) {
+            setDurationMs(existingDuration);
+          }
+          return;
+        }
+        setSourceUrl(url);
+        setDurationMs(0);
       } catch {
         // 预载失败不弹错：等用户真的点播放时 `loadAndPlay` 会报出来。
       }
@@ -491,14 +514,24 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
    * Chromium 以 `AbortError: The play() request was interrupted by a call to load()`
    * 拒绝播放——真机表现就是"切了歌但不出声，图标还停在播放中"。
    */
+  /** 同步元素当前已知总时长（供 `loadedmetadata` 与 `durationchange` 共用）。 */
+  const syncDuration = () => {
+    const audio = audioRef.current;
+    if (!audio) {
+      return;
+    }
+    const nextDuration = readMediaDurationMs(audio.duration);
+    if (nextDuration !== null) {
+      setDurationMs(nextDuration);
+    }
+  };
+
   const onLoadedMetadata = () => {
     const audio = audioRef.current;
     if (!audio) {
       return;
     }
-    if (Number.isFinite(audio.duration)) {
-      setDurationMs(Math.round(audio.duration * 1000));
-    }
+    syncDuration();
     if (autoPlayRef.current) {
       autoPlayRef.current = false;
       audio.currentTime = 0;
@@ -573,24 +606,69 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
    */
   const commitSeek = useCallback((ms: number) => {
     const audio = audioRef.current;
-    if (!audio || !audio.duration) {
+    if (!audio) {
       return;
     }
-    audio.currentTime = Math.max(0, Math.min(ms / 1000, audio.duration));
+    const seconds = clampSeekSeconds(ms, audio.duration);
+    if (seconds === null) {
+      return;
+    }
+    audio.currentTime = seconds;
+    // 先把显示位置落到目标值，避免 `seeked` 异步返回前滑块短暂弹回旧位置。
+    setPositionMs(Math.round(seconds * 1000));
   }, []);
 
   /** 进度条拖动中：只更新本地显示值，不动元素。 */
   const onScrub = (ms: number) => {
     scrubbingRef.current = true;
+    scrubValueRef.current = ms;
     setScrubMs(ms);
   };
 
   /** 松手才真正定位：先松开"本地为准"，再交给唯一入口 `commitSeek`。 */
   const onScrubCommit = (ms: number) => {
     scrubbingRef.current = false;
+    scrubValueRef.current = null;
     setScrubMs(null);
     commitSeek(ms);
   };
+
+  // 在进度条外松手 / 指针被取消时兜底收尾：防止 `scrubbingRef` 卡在 true，
+  // 导致 seek 不提交、进度条此后不再跟随 `timeupdate`。
+  const commitSeekRef = useRef(commitSeek);
+  commitSeekRef.current = commitSeek;
+  useEffect(() => {
+    const finishScrub = () => {
+      if (!scrubbingRef.current) {
+        return;
+      }
+      const value = scrubValueRef.current;
+      scrubbingRef.current = false;
+      scrubValueRef.current = null;
+      setScrubMs(null);
+      if (value !== null) {
+        commitSeekRef.current(value);
+      }
+    };
+    const cancelScrub = () => {
+      if (!scrubbingRef.current) {
+        return;
+      }
+      scrubbingRef.current = false;
+      scrubValueRef.current = null;
+      setScrubMs(null);
+    };
+    window.addEventListener("pointerup", finishScrub);
+    window.addEventListener("mouseup", finishScrub);
+    window.addEventListener("touchend", finishScrub);
+    window.addEventListener("pointercancel", cancelScrub);
+    return () => {
+      window.removeEventListener("pointerup", finishScrub);
+      window.removeEventListener("mouseup", finishScrub);
+      window.removeEventListener("touchend", finishScrub);
+      window.removeEventListener("pointercancel", cancelScrub);
+    };
+  }, []);
 
   /** 进度条显示的播放头：拖动中取本地值，否则取元素推进出来的位置。 */
   const displayPosition = scrubMs ?? positionMs;
@@ -656,6 +734,7 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
             preload="metadata"
             playsInline
             onLoadedMetadata={onLoadedMetadata}
+            onDurationChange={syncDuration}
             onTimeUpdate={onTimeUpdate}
             onSeeked={onSeeked}
             onEnded={onEnded}

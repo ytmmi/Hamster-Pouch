@@ -65,6 +65,7 @@ import type { HazeGpuState, HazeSurfaceMode } from "../../render/useHazeGpu";
 import type { MusicStyle } from "./musicStyle";
 import type { RepeatMode } from "./queueView";
 import { formatClock, formatMs, formatRemaining } from "../shared/time";
+import { isSeekKey } from "../shared/playerProgress";
 import { VolumeIcon } from "../shared/icons";
 import {
   FavoriteIcon,
@@ -466,7 +467,11 @@ function SeekBar({
         onChange={(event) => onSeek(Number(event.target.value))}
         onMouseUp={(event) => onSeekCommit(Number((event.target as HTMLInputElement).value))}
         onTouchEnd={(event) => onSeekCommit(Number((event.target as HTMLInputElement).value))}
-        onKeyUp={(event) => onSeekCommit(Number((event.target as HTMLInputElement).value))}
+        onKeyUp={(event) => {
+          if (isSeekKey(event.key)) {
+            onSeekCommit(Number((event.target as HTMLInputElement).value));
+          }
+        }}
         aria-label={t("music.progress")}
       />
       {variant === "haze" ? (

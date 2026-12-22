@@ -60,6 +60,12 @@ import { errorTextOf } from "../shared/api/response";
 import { AudioWaveform } from "../shared/AudioWaveform";
 import { resolveSourceUrl } from "../shared/mediaUrl";
 import { VolumeIcon } from "./shared/icons";
+import {
+  clampSeekSeconds,
+  isSeekKey,
+  readMediaDurationMs,
+  shouldResetDurationForUrl,
+} from "./shared/playerProgress";
 import { formatClock, formatMs } from "./shared/time";
 import { clampVolume } from "./shared/volume";
 import { useDismissableLayer } from "../menu/useDismissableLayer";
@@ -121,6 +127,8 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
   const rootRef = useRef<HTMLDivElement>(null);
   /** 拖动进度条中：此时以本地值为准，不被 timeupdate 覆盖。 */
   const scrubbingRef = useRef(false);
+  /** 最近一次拖动目标（毫秒）：指针在进度条外松手时由窗口级监听据此提交。 */
+  const scrubValueRef = useRef<number | null>(null);
   const [scrubMs, setScrubMs] = useState<number | null>(null);
   const [durationMs, setDurationMs] = useState(0);
   const [positionMs, setPositionMs] = useState(0);
@@ -195,18 +203,26 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
       const nextUrl = await resolveSourceUrl(ctx.repoId, fileId);
       // 这条路径一定出声（双击 / 无源时单击画面 / 重播同一个文件）。
       autoPlayRef.current = true;
+      scrubbingRef.current = false;
+      scrubValueRef.current = null;
       setPositionMs(0);
       setScrubMs(null);
-      setDurationMs(0);
-      if (nextUrl === videoUrlRef.current && videoRef.current) {
-        // 同一个文件再播：源没换，元素不会重新加载——回到开头直接出声即可
-        // （换源那次不能这么做，见 `onLoadedMetadata`）。
+      if (!shouldResetDurationForUrl(nextUrl, videoUrlRef.current, Boolean(videoRef.current))) {
+        // 同一个文件再播：源没换，元素不会重新派发 `loadedmetadata`——不得把
+        // `durationMs` 清零（否则底部进度条会永久变成 `disabled` 无法拖动）。
+        const existingDuration = readMediaDurationMs(videoRef.current?.duration ?? NaN);
+        if (existingDuration !== null) {
+          setDurationMs(existingDuration);
+        }
         autoPlayRef.current = false;
-        videoRef.current.currentTime = 0;
-        void videoRef.current.play().catch(() => undefined);
+        if (videoRef.current) {
+          videoRef.current.currentTime = 0;
+          void videoRef.current.play().catch(() => undefined);
+        }
         ctx.status(ctx.t("player.playing"), "ok");
         return;
       }
+      setDurationMs(0);
       setVideoUrl(nextUrl);
       ctx.status(ctx.t("player.playing"), "ok");
     } catch (e) {
@@ -387,9 +403,18 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
         }
         autoPlayRef.current = false;
         loadedFileIdRef.current = file.id;
-        setVideoUrl(url);
+        scrubbingRef.current = false;
+        scrubValueRef.current = null;
         setPositionMs(0);
         setScrubMs(null);
+        if (!shouldResetDurationForUrl(url, videoUrlRef.current, Boolean(videoRef.current))) {
+          const existingDuration = readMediaDurationMs(videoRef.current?.duration ?? NaN);
+          if (existingDuration !== null) {
+            setDurationMs(existingDuration);
+          }
+          return;
+        }
+        setVideoUrl(url);
         setDurationMs(0);
       } catch {
         /* 预载失败不打扰用户：真要点播放时 `loadAndPlay` 会报错。 */
@@ -483,14 +508,24 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
    * 拒绝播放——音频的表现就是"切过去了但不出声，图标也不动"。等 `loadedmetadata`
    * 再播既没有竞态，也不会被自动播放策略拦下（请求本身来自点击 / 蓝图动作）。
    */
+  /** 同步元素当前已知总时长（供 `loadedmetadata` 与 `durationchange` 共用）。 */
+  const syncDuration = () => {
+    const video = videoRef.current;
+    if (!video) {
+      return;
+    }
+    const nextDuration = readMediaDurationMs(video.duration);
+    if (nextDuration !== null) {
+      setDurationMs(nextDuration);
+    }
+  };
+
   const onLoadedMetadata = () => {
     const video = videoRef.current;
     if (!video) {
       return;
     }
-    if (Number.isFinite(video.duration)) {
-      setDurationMs(Math.round(video.duration * 1000));
-    }
+    syncDuration();
     if (autoPlayRef.current) {
       autoPlayRef.current = false;
       video.currentTime = 0;
@@ -534,24 +569,69 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
    */
   const commitSeek = useCallback((ms: number) => {
     const video = videoRef.current;
-    if (!video || !video.duration) {
+    if (!video) {
       return;
     }
-    video.currentTime = Math.max(0, Math.min(ms / 1000, video.duration));
+    const seconds = clampSeekSeconds(ms, video.duration);
+    if (seconds === null) {
+      return;
+    }
+    video.currentTime = seconds;
+    // 先把显示位置落到目标值，避免 `seeked` 异步返回前滑块短暂弹回旧位置。
+    setPositionMs(Math.round(seconds * 1000));
   }, []);
 
   /** 进度条拖动中：只更新本地显示值。 */
   const onScrub = (value: number) => {
     scrubbingRef.current = true;
+    scrubValueRef.current = value;
     setScrubMs(value);
   };
 
   /** 松手才真正定位。 */
   const onScrubCommit = (value: number) => {
     scrubbingRef.current = false;
+    scrubValueRef.current = null;
     setScrubMs(null);
     commitSeek(value);
   };
+
+  // 在进度条外松手 / 指针被取消时兜底收尾：防止 `scrubbingRef` 永远停在 true，
+  // 导致 seek 不提交、进度条此后不再跟随 `timeupdate`。
+  const commitSeekRef = useRef(commitSeek);
+  commitSeekRef.current = commitSeek;
+  useEffect(() => {
+    const finishScrub = () => {
+      if (!scrubbingRef.current) {
+        return;
+      }
+      const value = scrubValueRef.current;
+      scrubbingRef.current = false;
+      scrubValueRef.current = null;
+      setScrubMs(null);
+      if (value !== null) {
+        commitSeekRef.current(value);
+      }
+    };
+    const cancelScrub = () => {
+      if (!scrubbingRef.current) {
+        return;
+      }
+      scrubbingRef.current = false;
+      scrubValueRef.current = null;
+      setScrubMs(null);
+    };
+    window.addEventListener("pointerup", finishScrub);
+    window.addEventListener("mouseup", finishScrub);
+    window.addEventListener("touchend", finishScrub);
+    window.addEventListener("pointercancel", cancelScrub);
+    return () => {
+      window.removeEventListener("pointerup", finishScrub);
+      window.removeEventListener("mouseup", finishScrub);
+      window.removeEventListener("touchend", finishScrub);
+      window.removeEventListener("pointercancel", cancelScrub);
+    };
+  }, []);
 
   const displayPosition = scrubMs ?? positionMs;
   const seekable = Boolean(videoUrl) && durationMs > 0;
@@ -605,6 +685,7 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
             preload="metadata"
             playsInline
             onLoadedMetadata={onLoadedMetadata}
+            onDurationChange={syncDuration}
             onTimeUpdate={onTimeUpdate}
             onSeeked={onSeeked}
             onEnded={onEnded}
@@ -644,9 +725,21 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
           value={Math.min(displayPosition, durationMs > 0 ? durationMs : 1)}
           disabled={!seekable}
           onChange={(e) => onScrub(Number(e.target.value))}
-          onMouseUp={(e) => onScrubCommit(Number((e.target as HTMLInputElement).value))}
-          onTouchEnd={(e) => onScrubCommit(Number((e.target as HTMLInputElement).value))}
-          onKeyUp={(e) => onScrubCommit(Number((e.target as HTMLInputElement).value))}
+          onMouseUp={(e) => {
+            if (scrubbingRef.current) {
+              onScrubCommit(Number((e.target as HTMLInputElement).value));
+            }
+          }}
+          onTouchEnd={(e) => {
+            if (scrubbingRef.current) {
+              onScrubCommit(Number((e.target as HTMLInputElement).value));
+            }
+          }}
+          onKeyUp={(e) => {
+            if (isSeekKey(e.key) && scrubbingRef.current) {
+              onScrubCommit(Number((e.target as HTMLInputElement).value));
+            }
+          }}
           aria-label={app.t("player.progress")}
         />
         <span className="player-time mono">{formatMs(durationMs)}</span>
