@@ -129,16 +129,19 @@
 > 断开**（既建不了类目、也到不了标记），这仍是"`has_class` 只管类目"的直接推论，
 > 不是新增的开关。
 >
-> **标记的上报方（v3 / D137 补齐第一层，2026-11-02 / D138 补齐第二层）**：标记要能命中，
-> 上报目标里就必须带 `marks` 集合（`BlueprintTargetRef.marks`）；**两套存储不合并，只在
-> `dispatch` 时刻投影**——
+> **标记的上报方与统一菜单（v3 / D137 / D138 / D139 / D277）**：标记要能命中，
+> 上报目标里就必须带**有效标记集合**（自身标记 ∪ 当前链路继承标记，`shared/markInheritance.ts`）；
+> **两套存储不合并，只在链路读取与 `dispatch` 时刻动态投影**——
 >
 > | 面板 | 目标对象 | 上报的 `mediaType` | 上报的 `marks` 来源 |
 > | --- | --- | --- | --- |
-> | 媒体预览 | 文件 | `file.media_type`（image / video / audio / …） | `file.marks`（`file_marks` 表） |
-> | 图书预览 | 文件 | `item.media_type` + `format` | `item.marks`（`file_marks` 表） |
-> | 相册 | 真实相册（行） | **字面量 `"album"`** | `effectiveMarksFor(marks, "albums", 相册 id)` = 该相册**已落库**的标记集合（用户标记 + 自动同步标记，D139 起两者同一张表） |
-> | 源 | 源根 / 源内目录（行） | **字面量 `"source"`** | `marksOf(marks, "sources", 节点 key)`（`src:<id>` / `dir:<sourceId>/<rel>`） |
+> | 媒体预览 | 文件 | `file.media_type`（image / video / audio / …） | `file.marks` ∪ 当前相册/源链继承标记 |
+> | 图书预览 | 文件 | `item.media_type` + `format` | `item.marks` ∪ 源链继承标记 |
+> | 程序预览 / 档案 | 已登记程序（文件夹对象） | `"program"` | `program.marks`（`file_marks`） ∪ 当前相册/源链继承标记 |
+> | 相册 | 真实相册（集合） | **字面量 `"album"`** | `effectiveMarksForAlbum`（自身标记 ∪ 父相册链继承标记） |
+> | 源 | 源根 / 普通目录（集合）或已登记程序目录（对象） | **字面量 `"source"`** | 普通节点：`effectiveMarksForSourceNode`；程序目录：`file_marks` ∪ 祖先源/普通目录继承标记 |
+>
+> 全部对象面板（媒体预览 / 图书预览 / 程序预览 / 程序档案 / 源内程序目录）统一使用 `ObjectMarkMenuTree`（系统标记树默认折叠 + 仓库级共享自定义标记 + 继承标记锁定不可取消）。
 >
 > **为什么相册/源的 `mediaType` 是字面量**：类目的类型分域是 `albums: ["unlimited","album","empty"]`
 > 与 `sources: ["unlimited","source","empty"]`（D135），而行里的真实媒体属性是

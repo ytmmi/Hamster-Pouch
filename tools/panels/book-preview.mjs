@@ -608,7 +608,7 @@ check(
     // 共享菜单把它渲染在标准动作之后、删除之前。
     /\{extraItems && \(/.test(mediaMenuSrc) &&
     // 两个图书特有的附加项都经同一个 `extraItems` 插槽（先标记开关、后更换封面）。
-    /extraItems=\{[\s\S]{0,200}?<BookMarkMenu[\s\S]{0,400}?<BookCoverMenu/.test(bookFamilySrc) &&
+    /extraItems=\{[\s\S]{0,200}?<BookMarkMenu[\s\S]{0,600}?<BookCoverMenu/.test(bookFamilySrc) &&
     // 反向：图书家族不得再 import portal 容器自己拼一份（缺陷 0013 的 portal 口径）。
     !/from "\.\.\/menu\/ContextMenu"/.test(bookFamilySrc),
 );

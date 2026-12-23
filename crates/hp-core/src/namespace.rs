@@ -70,9 +70,71 @@ pub fn is_id_in_plugin_namespace(id: &str, plugin_id: &str) -> bool {
         && is_plugin_namespaced_id(id)
 }
 
+/// 仓库级共享自定义标记的落库前缀（`custom:<名称>`）。
+pub const CUSTOM_MARK_PREFIX: &str = "custom:";
+
+/// 自定义标记名称的最大字符数（与前端 `normalizeCustomMarkName` 同口径）。
+pub const CUSTOM_MARK_NAME_MAX_CHARS: usize = 32;
+
+/// 该 token 是否为合法的自定义标记（`custom:<名称>`）。
+///
+/// 判据与前端 `normalizeCustomMarkName` 同口径：
+/// 1. 必须以 `custom:` 开头；
+/// 2. 名称非空、字符数 `1..=32`；
+/// 3. 无首尾空白、无控制字符、不含连续空白。
+pub fn is_valid_custom_mark_token(token: &str) -> bool {
+    let Some(name) = token.strip_prefix(CUSTOM_MARK_PREFIX) else {
+        return false;
+    };
+    if name.is_empty() || name.trim() != name {
+        return false;
+    }
+    if name.chars().count() > CUSTOM_MARK_NAME_MAX_CHARS {
+        return false;
+    }
+    let mut prev_ws = false;
+    for ch in name.chars() {
+        if ch.is_control() {
+            return false;
+        }
+        if ch.is_whitespace() {
+            if prev_ws || ch != ' ' {
+                return false;
+            }
+            prev_ws = true;
+        } else {
+            prev_ws = false;
+        }
+    }
+    true
+}
+
+/// 标记 token 是否合法：系统/插件命名空间 ID，或仓库级自定义标记 `custom:<名称>`。
+pub fn is_valid_mark_token(token: &str) -> bool {
+    is_valid_namespaced_id(token) || is_valid_custom_mark_token(token)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_and_mark_tokens() {
+        assert!(is_valid_mark_token("book"));
+        assert!(is_valid_mark_token("plugin.dev.hamsterpouch.demo.extra"));
+        assert!(is_valid_mark_token("custom:漫画"));
+        assert!(is_valid_mark_token("custom:My Mark 1"));
+        assert!(!is_valid_custom_mark_token("book"));
+        assert!(!is_valid_custom_mark_token("custom:"));
+        assert!(!is_valid_custom_mark_token("custom: 漫画"));
+        assert!(!is_valid_custom_mark_token("custom:漫画 "));
+        assert!(!is_valid_custom_mark_token("custom:a  b"));
+        assert!(!is_valid_custom_mark_token("custom:a\nb"));
+        let too_long = format!("custom:{}", "字".repeat(CUSTOM_MARK_NAME_MAX_CHARS + 1));
+        assert!(!is_valid_custom_mark_token(&too_long));
+        assert!(!is_valid_mark_token("custom:"));
+        assert!(!is_valid_mark_token("InvalidMark"));
+    }
 
     #[test]
     fn bare_and_plugin_ids() {

@@ -10,13 +10,19 @@ import { Fragment, useCallback, useEffect, useRef, useState, type JSX } from "re
 import * as api from "../shared/api";
 import { errorTextOf } from "../shared/api/response";
 import { useApp } from "../core/AppContext";
-import { useProgramStore } from "../core/programStore";
+import { patchProgramItem, useProgramStore } from "../core/programStore";
 import { getTask, setTask, useTask } from "../core/taskStore";
 import { useDismissableLayer } from "../menu/useDismissableLayer";
 import { usePanelMarks } from "../core/panelMarksStore";
 import { useClickScan, useSourceHealth } from "../core/useSourceHealth";
 import { sourceMenuKind } from "./sourceMenu";
-import { marksOf } from "../shared/panelMarks";
+import {
+  effectiveMarksForObject,
+  effectiveMarksForSourceNode,
+  inheritedMarksForObject,
+  inheritedMarksForSourceNode,
+  toProgramRootPrefixes,
+} from "../shared/markInheritance";
 import type { ProgramRootRef, SourceExclusionItem, SourceTreeNode } from "../shared/types";
 import { ChevronIcon, FolderIcon, ProgramBadgeIcon } from "./shared/icons";
 import { openProgramProfile, sourceBadgeTier } from "./sourceProgramBadge";
@@ -54,6 +60,32 @@ export function SourcePanel(): JSX.Element {
   const { marks, persist: persistMarks } = usePanelMarks(app.repoId);
   const programStore = useProgramStore(app.repoId, app.refreshKey);
   const programRoots = programStore.roots;
+  const programRootPrefixes = toProgramRootPrefixes(programRoots);
+  const programMarksById = new Map(programStore.items.map((item) => [item.file_id, item.marks]));
+
+  const toggleProgramDirMark = useCallback(
+    async (fileId: string, token: string, nextOn: boolean) => {
+      if (!app.repoId) return;
+      try {
+        await api.fileSetMarks({
+          repoId: app.repoId,
+          fileIds: [fileId],
+          add: nextOn ? [token] : [],
+          remove: nextOn ? [] : [token],
+        });
+        const prev = programMarksById.get(fileId) ?? [];
+        const nextMarks = nextOn
+          ? prev.includes(token)
+            ? prev
+            : [...prev, token]
+          : prev.filter((m) => m !== token);
+        patchProgramItem(fileId, { marks: nextMarks });
+      } catch (e) {
+        app.status(t("mark.toggleFailed", { err: errorTextOf(t, e) }), "error");
+      }
+    },
+    [app, programMarksById, t],
+  );
 
   const load = useCallback(async () => {
     if (!app.repoId) {
@@ -696,12 +728,30 @@ export function SourcePanel(): JSX.Element {
                     // 即可精确命中某个源/目录（RFC 0007 决策 1）。
                     // `marks` 取本面板 `sources` 域打在该节点上的标记；源面板不传派生
                     // （派生标记由相册的媒体属性推出，源没有该属性，D134）。
+                    const nodeMarks =
+                      node.is_program && node.program_file_id !== null
+                        ? effectiveMarksForObject(
+                            programMarksById.get(node.program_file_id) ?? [],
+                            inheritedMarksForObject(marks, {
+                              kind: "source",
+                              sourceId: ownerSourceId,
+                              relativePath: node.relative_path ?? "",
+                              isProgramDir: true,
+                              programRoots: programRootPrefixes,
+                            }),
+                          )
+                        : effectiveMarksForSourceNode(
+                            marks,
+                            ownerSourceId,
+                            node.relative_path,
+                            programRootPrefixes,
+                          );
                     app.dispatch({
                       trigger: "click",
                       target: {
                         mediaType: "source",
                         fileId: node.key,
-                        marks: marksOf(marks, "sources", node.key),
+                        marks: nodeMarks,
                       },
                     });
                     // **路径可疑时才自动扫描**（D258）：源根目录被删除（父目录还在）
@@ -860,6 +910,30 @@ export function SourcePanel(): JSX.Element {
               menuKind={menuKind}
               openMarkSub={openMarkSub}
               marks={marks}
+              inheritedMarks={
+                menu.isProgram && menu.programFileId !== null
+                  ? inheritedMarksForObject(marks, {
+                      kind: "source",
+                      sourceId: menu.sourceId,
+                      relativePath: menu.relativePath ?? "",
+                      isProgramDir: true,
+                      programRoots: programRootPrefixes,
+                    })
+                  : inheritedMarksForSourceNode(
+                      marks,
+                      menu.sourceId,
+                      menu.relativePath,
+                      programRootPrefixes,
+                    )
+              }
+              programOwnMarks={
+                menu.isProgram && menu.programFileId !== null
+                  ? (programMarksById.get(menu.programFileId) ?? [])
+                  : undefined
+              }
+              onToggleProgramMark={(fileId, token, nextOn) =>
+                void toggleProgramDirMark(fileId, token, nextOn)
+              }
               onToggleMarkSub={() => setOpenMarkSub((v) => !v)}
               markTargetKey={markTargetKey}
               onPersistMarks={persistMarks}

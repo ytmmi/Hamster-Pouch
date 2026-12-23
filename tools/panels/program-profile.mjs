@@ -142,9 +142,9 @@ export default async function run() {
     "tag 与标记是**两个独立区块**（各自 data-block，各自整块收起，不是合成一块）",
     /data-block="tags"/.test(tagBlockSrc) &&
       /data-block="marks"/.test(panelSrc) &&
-      // 各自的空态判据也各在自己的文件里（tag 块看 `tags`，标记块看 `detail.marks`）。
+      // 各自的空态判据也各在自己的文件里（tag 块看 `tags`，标记块看 `effectiveMarks`）。
       /tags\.length === 0/.test(tagBlockSrc) &&
-      /detail\.marks\.length === 0/.test(panelSrc),
+      /effectiveMarks\.length === 0/.test(panelSrc),
   );
   check(
     "两套**独立读写**：标记走 `file.setMarks`（`file_marks`），不在标记入口里写 tag 表",

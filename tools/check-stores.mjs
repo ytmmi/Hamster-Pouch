@@ -27,6 +27,7 @@ const STORES = [
   ["apps/desktop/src/app_ui/render/surfaceStatsStore.ts", "createStore"],
   // D207：视图文件里的两处「模块级 store / 版本号 + 通知表」也归位到骨架。
   ["apps/desktop/src/app_ui/core/panelMarksStore.ts", "createStore"],
+  ["apps/desktop/src/app_ui/core/albumStore.ts", "createStore"],
   ["apps/desktop/src/app_ui/core/programStore.ts", "createStore"],
   ["apps/desktop/src/app_ui/panels/bookpreview/bookCoverCache.ts", "createStore"],
 ];

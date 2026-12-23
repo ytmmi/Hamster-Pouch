@@ -14,8 +14,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX } from "react";
 
 import { useApp } from "../../core/AppContext";
+import { useAlbumStore } from "../../core/albumStore";
+import { useAllMarks } from "../../core/markStore";
+import { usePanelMarks } from "../../core/panelMarksStore";
 import type { PanelRenderCtx } from "../../core/panelRegistry";
 import { markProgramRunning, patchProgramItem, removeProgramItem, useProgramStore } from "../../core/programStore";
+import {
+  commonInheritedMarks,
+  effectiveMarksForObject,
+  inheritedMarksForObject,
+  toProgramRootPrefixes,
+} from "../../shared/markInheritance";
+import { ObjectMarkMenuTree } from "../markMenu";
 
 import {
   albumAddMember,
@@ -108,10 +118,18 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const [openAlbumSub, setOpenAlbumSub] = useState(false);
+  const [openMarkSub, setOpenMarkSub] = useState(false);
   const [albums, setAlbums] = useState<AlbumItem[]>([]);
   const [albumProgramIds, setAlbumProgramIds] = useState<ReadonlySet<string> | null>(null);
+  const albumStore = useAlbumStore(repoId, app.refreshKey);
+  const { marks: panelMarks, persist: persistPanelMarks } = usePanelMarks(repoId);
+  const allRegisteredMarks = useAllMarks();
   const albumTree = useMemo(() => buildAlbumTree(albums), [albums]);
   const albumById = useMemo(() => new Map(albums.map((a) => [a.id, a])), [albums]);
+  const programRootPrefixes = useMemo(
+    () => toProgramRootPrefixes(store.roots),
+    [store.roots],
+  );
   const container = useContainerRef();
   const containerRef = container.elementRef;
   const [containerWidth, setContainerWidth] = useState(0);
@@ -169,13 +187,44 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
     };
   }, [repoId, app.albumId, app.refreshKey]);
 
+  const inAlbumChain = Boolean(app.albumId && albumProgramIds && albumProgramIds.size > 0);
+  const inheritedMarksOfProgram = useCallback(
+    (row: ProgramItem): string[] => {
+      if (inAlbumChain && app.albumId) {
+        return inheritedMarksForObject(panelMarks, {
+          kind: "album",
+          albumId: app.albumId,
+          albumById: albumStore.albumById,
+        });
+      }
+      return inheritedMarksForObject(panelMarks, {
+        kind: "source",
+        sourceId: row.source_id,
+        relativePath: row.dir_relative_path,
+        isProgramDir: true,
+        programRoots: programRootPrefixes,
+      });
+    },
+    [inAlbumChain, app.albumId, panelMarks, albumStore.albumById, programRootPrefixes],
+  );
+  const ownById = useMemo(() => new Map(store.items.map((r) => [r.file_id, r])), [store.items]);
+  const effectiveItems = useMemo(
+    () =>
+      store.items.map((row) => {
+        const inherited = inheritedMarksOfProgram(row);
+        if (inherited.length === 0) return row;
+        return { ...row, marks: effectiveMarksForObject(row.marks, inherited) };
+      }),
+    [store.items, inheritedMarksOfProgram],
+  );
+
   // ── 派生管线：严格作用域过滤 → 标记/状态筛选 → 搜索 → 排序 ─────────────────────────
   const scoped = useMemo(() => {
-    if (app.albumId && albumProgramIds && albumProgramIds.size > 0) {
-      return store.items.filter((row) => albumProgramIds.has(row.file_id));
+    if (inAlbumChain) {
+      return effectiveItems.filter((row) => albumProgramIds!.has(row.file_id));
     }
-    return filterByLink(store.items, view.linkMode, context);
-  }, [store.items, view.linkMode, context, app.albumId, albumProgramIds]);
+    return filterByLink(effectiveItems, view.linkMode, context);
+  }, [effectiveItems, view.linkMode, context, inAlbumChain, albumProgramIds]);
   const filtered = useMemo(() => filterPrograms(scoped, view.filter), [scoped, view.filter]);
   const searched = useMemo(() => searchPrograms(filtered, searchQuery), [filtered, searchQuery]);
   const sorted = useMemo(
@@ -260,18 +309,20 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
 
   const onSelect = useCallback(
     (fileId: string, event: ProgramSelectModifiers) => {
-      const row = store.items.find((r) => r.file_id === fileId);
-      const marks = row?.marks ?? [];
+      const row = sorted.find((r) => r.file_id === fileId) ?? store.items.find((r) => r.file_id === fileId);
+      const effectiveMarks = row
+        ? effectiveMarksForObject(ownById.get(fileId)?.marks ?? row.marks, inheritedMarksOfProgram(row))
+        : [];
       const next = selectProgramIds(app.selectedIds, fileId, displayOrder, anchorRef.current, event);
       anchorRef.current = selectionAnchorAfter(anchorRef.current, fileId, event);
       app.setSelectedIds(next);
-      dispatchSelectionChange(fileId, marks);
+      dispatchSelectionChange(fileId, effectiveMarks);
       app.dispatch({
         trigger: "click",
-        target: { mediaType: "program", fileId, marks: [...marks] },
+        target: { mediaType: "program", fileId, marks: effectiveMarks },
       });
     },
-    [app, store.items, displayOrder, dispatchSelectionChange],
+    [app, sorted, store.items, ownById, inheritedMarksOfProgram, displayOrder, dispatchSelectionChange],
   );
 
   const onContextMenu = useCallback(
@@ -282,6 +333,7 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
       }
       setRenaming(false);
       setOpenAlbumSub(false);
+      setOpenMarkSub(false);
       setMenu({ fileId, x, y });
       if (repoId) {
         void albumList({ repoId }).then(setAlbums).catch(() => setAlbums([]));
@@ -310,12 +362,15 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   const onOpen = useCallback(
     (fileId: string) => {
       const row = store.items.find((r) => r.file_id === fileId);
+      const effectiveMarks = row
+        ? effectiveMarksForObject(row.marks, inheritedMarksOfProgram(row))
+        : [];
       app.setSelectedFile({
         id: fileId,
         source_id: row?.source_id ?? "",
         relative_path: row?.dir_relative_path ?? "",
         media_type: "program",
-        marks: [...(row?.marks ?? [])],
+        marks: effectiveMarks,
         size: row?.size ?? 0,
         mtime: "",
         width: null,
@@ -323,10 +378,10 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
       });
       app.dispatch({
         trigger: "double_click",
-        target: { mediaType: "program", fileId, marks: [...(row?.marks ?? [])] },
+        target: { mediaType: "program", fileId, marks: effectiveMarks },
       });
     },
-    [app, store.items],
+    [app, store.items, inheritedMarksOfProgram],
   );
 
   const onKeyNav = useCallback(
@@ -337,13 +392,16 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
       const next = new Set([target]);
       app.setSelectedIds(next);
       const row = store.items.find((r) => r.file_id === target);
-      dispatchSelectionChange(target, row?.marks ?? []);
+      const effectiveMarks = row
+        ? effectiveMarksForObject(row.marks, inheritedMarksOfProgram(row))
+        : [];
+      dispatchSelectionChange(target, effectiveMarks);
       const el = containerRef.current?.querySelector<HTMLElement>(
         `[data-program-id="${CSS.escape(target)}"]`,
       );
       el?.focus();
     },
-    [app, displayOrder, store.items, dispatchSelectionChange],
+    [app, displayOrder, store.items, inheritedMarksOfProgram, dispatchSelectionChange],
   );
 
   // ── 右键菜单动作 ──────────────────────────────────────────────────────────────
@@ -394,32 +452,29 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   );
 
   const toggleMark = useCallback(
-    async (rows: readonly ProgramItem[], markId: "game" | "tool") => {
+    async (rows: readonly ProgramItem[], markId: string, nextOn: boolean) => {
       if (!repoId || busy || rows.length === 0) return;
-      setMenu(null);
-      const allHave = rows.every((r) => r.marks.includes(markId));
-      const add = allHave ? [] : [markId];
-      const remove = allHave ? [markId] : [];
       try {
         await fileSetMarks({
           repoId,
           fileIds: rows.map((r) => r.file_id),
-          add,
-          remove,
+          add: nextOn ? [markId] : [],
+          remove: nextOn ? [] : [markId],
         });
         for (const row of rows) {
-          const nextMarks = allHave
-            ? row.marks.filter((m) => m !== markId)
-            : row.marks.includes(markId)
-              ? row.marks
-              : [...row.marks, markId];
+          const own = ownById.get(row.file_id)?.marks ?? row.marks;
+          const nextMarks = nextOn
+            ? own.includes(markId)
+              ? own
+              : [...own, markId]
+            : own.filter((m) => m !== markId);
           patchProgramItem(row.file_id, { marks: nextMarks });
         }
       } catch (e) {
         setActionError(e instanceof Error ? e.message : String(e));
       }
     },
-    [repoId, busy],
+    [repoId, busy, ownById],
   );
 
   const revealProgram = useCallback(
@@ -487,6 +542,7 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
     setMenu(null);
     setRenaming(false);
     setOpenAlbumSub(false);
+    setOpenMarkSub(false);
   }, []);
 
   const addProgramsToAlbum = useCallback(
@@ -546,13 +602,30 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
     () => selectedMenuRows.map((r) => r.file_id),
     [selectedMenuRows],
   );
-  const markPrefix = (markId: "game" | "tool"): string => {
-    if (selectedMenuRows.length === 0) return "";
-    const count = selectedMenuRows.filter((r) => r.marks.includes(markId)).length;
-    if (count === selectedMenuRows.length) return "✓ ";
-    if (count > 0) return "− ";
-    return "";
-  };
+  const { menuOwnMarks, menuPartialMarks, menuInheritedMarks } = useMemo(() => {
+    if (selectedMenuRows.length === 0) {
+      return {
+        menuOwnMarks: [] as string[],
+        menuPartialMarks: [] as string[],
+        menuInheritedMarks: [] as string[],
+      };
+    }
+    const rawTargets = selectedMenuRows.map((r) => ownById.get(r.file_id) ?? r);
+    const counts = new Map<string, number>();
+    for (const row of rawTargets) {
+      for (const m of row.marks) {
+        counts.set(m, (counts.get(m) ?? 0) + 1);
+      }
+    }
+    const own: string[] = [];
+    const partial: string[] = [];
+    for (const [m, count] of counts) {
+      if (count === rawTargets.length) own.push(m);
+      else partial.push(m);
+    }
+    const inherited = commonInheritedMarks(rawTargets.map((r) => inheritedMarksOfProgram(r)));
+    return { menuOwnMarks: own, menuPartialMarks: partial, menuInheritedMarks: inherited };
+  }, [selectedMenuRows, ownById, inheritedMarksOfProgram]);
 
   const submitRename = useCallback(async () => {
     if (!repoId || !menuRow || busy) return;
@@ -874,12 +947,29 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
                   </div>
                 )}
                 <div className="menu-sep" />
-                <button type="button" className="menu-item" onClick={() => void toggleMark(selectedMenuRows, "game")}>
-                  {markPrefix("game")}{t("program.filter.game")}
+                <button
+                  type="button"
+                  className="menu-item has-sub"
+                  onClick={() => setOpenMarkSub((v) => !v)}
+                >
+                  {t("mark.add")} <span className="sub-arrow">{openMarkSub ? "▾" : "▸"}</span>
                 </button>
-                <button type="button" className="menu-item" onClick={() => void toggleMark(selectedMenuRows, "tool")}>
-                  {markPrefix("tool")}{t("program.filter.tool")}
-                </button>
+                {openMarkSub && (
+                  <div className="menu-sub">
+                    <ObjectMarkMenuTree
+                      ownMarks={menuOwnMarks}
+                      partialMarks={menuPartialMarks}
+                      inheritedMarks={menuInheritedMarks}
+                      extraMarks={allRegisteredMarks}
+                      marks={panelMarks}
+                      onPersistMarks={persistPanelMarks}
+                      onToggleObjectMark={(token, nextOn) =>
+                        void toggleMark(selectedMenuRows, token, nextOn)
+                      }
+                      onClose={closeMenu}
+                    />
+                  </div>
+                )}
                 <div className="menu-sep" />
                 <button type="button" className="menu-item" onClick={() => refreshIcons(menuSelectedIds)}>
                   {t("program.menu.refreshIcon")}

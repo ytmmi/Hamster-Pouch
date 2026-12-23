@@ -293,9 +293,9 @@ pub(crate) fn file_set_marks(
     let outcome = with_repo_mut(&state, &repo_id, |db| {
         let add = add.unwrap_or_default();
         let remove = remove.unwrap_or_default();
-        // 标记 id 必须命名合法（不合规则的才拒绝；未注册的允许写入，见命令文档）。
+        // 标记 id 必须命名合法（系统/插件命名空间 id 或 `custom:<名称>`；未注册的允许写入）。
         for mark in add.iter().chain(remove.iter()) {
-            if !hp_core::is_valid_namespaced_id(mark) {
+            if !hp_core::is_valid_mark_token(mark) {
                 return Err(HpError::InvalidArgument(format!(
                     "标记命名不合规则: {mark}"
                 )));
@@ -308,6 +308,24 @@ pub(crate) fn file_set_marks(
             .collect();
         let changed = db.set_file_marks(&existing, &add, &remove)?;
         Ok(changed as u32)
+    });
+    api_from_hp(outcome)
+}
+
+/// file.purgeMark：从仓库内所有对象（文件/程序）上级联移除指定标记（删除仓库级自定义标记用）。
+#[tauri::command]
+pub(crate) fn file_purge_mark(
+    repo_id: String,
+    mark: String,
+    state: State<AppState>,
+) -> ApiResponse<u64> {
+    let outcome = with_repo_mut(&state, &repo_id, |db| {
+        if !hp_core::is_valid_mark_token(&mark) {
+            return Err(HpError::InvalidArgument(format!(
+                "标记命名不合规则: {mark}"
+            )));
+        }
+        db.purge_file_mark(&mark)
     });
     api_from_hp(outcome)
 }

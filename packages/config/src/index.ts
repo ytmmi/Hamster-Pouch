@@ -15,3 +15,4 @@ export * from "./layoutDefault";
 export * from "./controlKinds";
 export * from "./controlRegistry";
 export * from "./control";
+export * from "./namespace";

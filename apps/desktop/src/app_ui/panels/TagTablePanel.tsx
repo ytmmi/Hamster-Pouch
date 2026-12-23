@@ -350,9 +350,13 @@ export function TagTablePanel(): JSX.Element {
                 setDropTargetId(null);
                 return;
               }
+              // 仅允许 tag 自身拖拽重排；相册/源等对象集合拖拽不得显示可投放光标。
+              if (!dragId) {
+                return;
+              }
               e.preventDefault();
               e.stopPropagation();
-              if (dragId && dragId !== node.id) setDropTargetId(node.id);
+              if (dragId !== node.id) setDropTargetId(node.id);
             }}
             onDragLeave={(e) => {
               // 仅当真正离开整行（含子元素）时才清除，避免子元素间抖动。

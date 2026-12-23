@@ -13,7 +13,12 @@
  * 与 Rust `crates/hp-core/src/blueprint_types.rs` 的枚举逐项对齐。
  */
 
-import { isIdInPluginNamespace, isPluginNamespacedId, isValidNamespacedId } from "./namespace";
+import {
+  isIdInPluginNamespace,
+  isPluginNamespacedId,
+  isValidMarkToken,
+  isValidNamespacedId,
+} from "./namespace";
 import { OVERLAY_ANCHORS, TOKEN_LEVELS } from "./blueprintOverlay";
 
 /** 蓝图 schema 版本（与 hp-core `BLUEPRINT_SCHEMA_VERSION` 同源）。 */
@@ -576,7 +581,8 @@ export function enumAllows(field: string, value: string): boolean {
       // 同口径）——未注册的标记按「未接通」软告警处理、**允许保存**，清单恢复后自动生效。
       // 因此**不**在这里按 `isMarkRegistered` 拒绝，否则用户装过又卸载的标记会把自己的
       // 蓝图变成读不出来（数据被清单绑架）。
-      return isValidNamespacedId(value);
+      // 支持系统/插件命名空间 id 与仓库级自定义标记 `custom:<名称>`。
+      return isValidMarkToken(value);
     case "anchor":
       return inList(OVERLAY_ANCHORS, value);
     case "shadow":

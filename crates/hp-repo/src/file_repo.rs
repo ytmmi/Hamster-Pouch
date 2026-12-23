@@ -831,6 +831,17 @@ impl RepoDb {
         Ok(changed)
     }
 
+    /// 级联删除仓库内所有对象（文件/程序）上的指定标记，返回移除的关联行数。
+    ///
+    /// 用于删除仓库级自定义标记（`custom:<名称>`）时同步清理 `file_marks`。
+    pub fn purge_file_mark(&mut self, mark: &str) -> HpResult<u64> {
+        let n = self
+            .conn()
+            .execute("DELETE FROM file_marks WHERE mark = ?1", params![mark])
+            .map_err(|e| store_err("清理文件标记", e))?;
+        Ok(n as u64)
+    }
+
     /// 按 `(源, 相对路径)` 查一行索引（实时监听用：把磁盘路径换算成库内文件）。
     ///
     /// 同一源内 `relative_path` 唯一（`0018`/D11 的全量索引口径），因此最多一行。

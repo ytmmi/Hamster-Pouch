@@ -4,7 +4,7 @@ import { needsRelocateHint } from "../../core/sourceHealthStore";
 import { ContextMenu } from "../../menu/ContextMenu";
 import type { PanelMarksState } from "../../shared/panelMarks";
 import type { SourceTreeNode } from "../../shared/types";
-import { MarkMenuTree } from "../markMenu";
+import { MarkMenuTree, ObjectMarkMenuTree } from "../markMenu";
 import type { ProgramScanScope, SourceMenuKind } from "../sourceMenu";
 import { ProgramMenuItems } from "../sourceMenuItems";
 import type { SourceContextMenuState } from "./sourceHelpers";
@@ -16,6 +16,9 @@ export interface SourceContextMenuProps {
   menuKind: SourceMenuKind;
   openMarkSub: boolean;
   marks: PanelMarksState;
+  inheritedMarks: readonly string[];
+  programOwnMarks?: readonly string[];
+  onToggleProgramMark: (fileId: string, token: string, nextOn: boolean) => void;
   onToggleMarkSub: () => void;
   markTargetKey: (sourceId: string, relativePath: string | null) => string;
   onPersistMarks: (next: PanelMarksState) => void;
@@ -43,6 +46,9 @@ export function SourceContextMenu({
   menuKind,
   openMarkSub,
   marks,
+  inheritedMarks,
+  programOwnMarks,
+  onToggleProgramMark,
   onToggleMarkSub,
   markTargetKey,
   onPersistMarks,
@@ -111,13 +117,27 @@ export function SourceContextMenu({
       </button>
       {openMarkSub && (
         <div className="menu-sub">
-          <MarkMenuTree
-            scope="sources"
-            targetKey={markTargetKey(menu.sourceId, menu.relativePath)}
-            marks={marks}
-            onPersist={onPersistMarks}
-            onClose={onClose}
-          />
+          {menu.isProgram && menu.programFileId !== null ? (
+            <ObjectMarkMenuTree
+              ownMarks={programOwnMarks ?? []}
+              inheritedMarks={inheritedMarks}
+              marks={marks}
+              onPersistMarks={onPersistMarks}
+              onToggleObjectMark={(token, nextOn) =>
+                onToggleProgramMark(menu.programFileId!, token, nextOn)
+              }
+              onClose={onClose}
+            />
+          ) : (
+            <MarkMenuTree
+              scope="sources"
+              targetKey={markTargetKey(menu.sourceId, menu.relativePath)}
+              inheritedMarks={inheritedMarks}
+              marks={marks}
+              onPersist={onPersistMarks}
+              onClose={onClose}
+            />
+          )}
         </div>
       )}
       {menu.relativePath === null ? (

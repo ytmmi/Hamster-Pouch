@@ -45,7 +45,15 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { useApp } from "../../core/AppContext";
 import { useAllMarks } from "../../core/markStore";
+import { usePanelMarks } from "../../core/panelMarksStore";
+import { useProgramStore } from "../../core/programStore";
 import type { PanelRenderCtx } from "../../core/panelRegistry";
+import {
+  commonInheritedMarks,
+  effectiveMarksForObject,
+  inheritedMarksForObject,
+  toProgramRootPrefixes,
+} from "../../shared/markInheritance";
 import * as api from "../../shared/api";
 import { errorTextOf } from "../../shared/api/response";
 import { usePanelForeground } from "../../shared/panelForeground";
@@ -103,7 +111,34 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
   }, [settingCoverSize]);
   const coverSize = clampCoverSize(sessionCoverSize ?? settingCoverSize);
 
-  const { items, loading } = useBookPreviewData();
+  const { items: rawItems, loading } = useBookPreviewData();
+  const { marks: panelMarks, persist: persistPanelMarks } = usePanelMarks(app.repoId);
+  const programStore = useProgramStore(app.repoId, app.refreshKey);
+  const programRootPrefixes = useMemo(
+    () => toProgramRootPrefixes(programStore.roots),
+    [programStore.roots],
+  );
+  const inheritedMarksForBook = useCallback(
+    (file: FileItem): string[] =>
+      inheritedMarksForObject(panelMarks, {
+        kind: "source",
+        sourceId: file.source_id,
+        relativePath: file.relative_path,
+        isProgramDir: false,
+        programRoots: programRootPrefixes,
+      }),
+    [panelMarks, programRootPrefixes],
+  );
+  const items = useMemo(
+    () =>
+      rawItems.map((file) => {
+        const inherited = inheritedMarksForBook(file);
+        if (inherited.length === 0) return file;
+        return { ...file, marks: effectiveMarksForObject(file.marks, inherited) };
+      }),
+    [rawItems, inheritedMarksForBook],
+  );
+  const rawById = useMemo(() => new Map(rawItems.map((f) => [f.id, f])), [rawItems]);
   // 后台标签冻结：dockview 把非激活标签留在 DOM 里，不冻结就会为看不见的书取封面。
   const foreground = usePanelForeground(panelApi);
 
@@ -302,15 +337,28 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
     ? coverOverrideOf(app.repoId, menu.target.file.id)
     : null;
 
-  /** 菜单里"标记"区：单选看当前书；多选统计全部共有（all）与部分共有（partial）。 */
-  const { menuAllMarks, menuPartialMarks } = useMemo(() => {
-    if (!menu.target) return { menuAllMarks: [] as string[], menuPartialMarks: [] as string[] };
-    const targets = selectedBooks.length > 0 ? selectedBooks : [menu.target.file];
-    if (targets.length === 1) {
-      return { menuAllMarks: fileMarks(targets[0]), menuPartialMarks: [] as string[] };
+  /** 菜单里"标记"区：单选看当前书；多选统计全部共有（all）、部分共有（partial）与共同继承标记。 */
+  const { menuAllMarks, menuPartialMarks, menuInheritedMarks } = useMemo(() => {
+    if (!menu.target) {
+      return {
+        menuAllMarks: [] as string[],
+        menuPartialMarks: [] as string[],
+        menuInheritedMarks: [] as string[],
+      };
+    }
+    const rawTargets = (selectedBooks.length > 0 ? selectedBooks : [menu.target.file]).map(
+      (b) => rawById.get(b.id) ?? b,
+    );
+    const inherited = commonInheritedMarks(rawTargets.map((b) => inheritedMarksForBook(b)));
+    if (rawTargets.length === 1) {
+      return {
+        menuAllMarks: fileMarks(rawTargets[0]),
+        menuPartialMarks: [] as string[],
+        menuInheritedMarks: inherited,
+      };
     }
     const counts = new Map<string, number>();
-    for (const book of targets) {
+    for (const book of rawTargets) {
       for (const m of fileMarks(book)) {
         counts.set(m, (counts.get(m) ?? 0) + 1);
       }
@@ -318,11 +366,11 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
     const all: string[] = [];
     const partial: string[] = [];
     for (const [m, count] of counts) {
-      if (count === targets.length) all.push(m);
+      if (count === rawTargets.length) all.push(m);
       else partial.push(m);
     }
-    return { menuAllMarks: all, menuPartialMarks: partial };
-  }, [menu.target, selectedBooks]);
+    return { menuAllMarks: all, menuPartialMarks: partial, menuInheritedMarks: inherited };
+  }, [menu.target, selectedBooks, rawById, inheritedMarksForBook]);
   const allMarks = useAllMarks();
 
   /**
@@ -463,7 +511,10 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
               <BookMarkMenu
                 marks={menuAllMarks}
                 partialMarks={menuPartialMarks}
+                inheritedMarks={menuInheritedMarks}
                 available={allMarks}
+                panelMarks={panelMarks}
+                onPersistPanelMarks={persistPanelMarks}
                 onToggle={(mark, on) => void toggleBookMark(mark, on)}
                 onClose={menu.close}
                 t={app.t}

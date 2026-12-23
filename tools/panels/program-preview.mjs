@@ -921,12 +921,12 @@ export default async function run() {
       (panelSrc.match(/mediaType: "program"/g) ?? []).length >= 3,
   );
   check(
-    "§15.4 三处上报都带 `marks`（v3 起「标记挂在对象之下」，缺它时那条分支恒不命中）",
-    // 三处各自都要有 marks：不是"文件里出现过一次 marks"就算数。
-    /trigger: "click",\s*target: \{ mediaType: "program", fileId, marks: \[\.\.\.marks\] \}/.test(
-      panelSrc,
-    ) &&
-      /trigger: "double_click",\s*target: \{ mediaType: "program", fileId, marks: \[\.\.\.\(row\?\.marks \?\? \[\]\)\] \}/.test(
+    "§15.4 三处上报都带 `marks`（v3 起「标记挂在对象之下」，D277 并入链路继承的有效标记）",
+    /effectiveMarksForObject\(/.test(panelSrc) &&
+      /trigger: "click",\s*target: \{ mediaType: "program", fileId, marks: effectiveMarks \}/.test(
+        panelSrc,
+      ) &&
+      /trigger: "double_click",\s*target: \{ mediaType: "program", fileId, marks: effectiveMarks \}/.test(
         panelSrc,
       ) &&
       /trigger: "selection_change",\s*target: \{ mediaType: "program", fileId, marks: \[\.\.\.marks\] \}/.test(

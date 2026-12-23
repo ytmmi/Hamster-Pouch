@@ -446,11 +446,12 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "mark.menu.customPlaceholder": "自訂標記名稱",
   "mark.menu.system": "系統標記",
   "mark.menu.customRemove": "刪除此自訂標記",
-  "mark.menu.customRemoveConfirm": "刪除自訂標記「{name}」？它在所有物件上的標記會一起移除，無法復原。",
+  "mark.menu.customRemoveConfirm": "刪除自訂標記「{name}」？它在所有物件與物件集合上的標記會一起移除，無法復原。",
   "mark.menu.customRemoved": "已刪除自訂標記「{name}」",
   "mark.menu.orphan": "其它已打標記",
   "mark.toggleFailed": "標記儲存失敗：{err}",
   "mark.auto": "由相簿屬性自動同步（可取消）",
+  "mark.inherited": "繼承自所屬物件集合（不可在此取消）",
 
   "media.loadFailed": "媒體預覽載入失敗：{err}",
   "media.removedFromAlbum": "已移出相簿（{count}）",

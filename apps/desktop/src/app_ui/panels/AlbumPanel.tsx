@@ -21,7 +21,8 @@ import { usePanelMarks } from "../core/panelMarksStore";
 import { suspectSourcesOfAlbum, useClickScan } from "../core/useSourceHealth";
 import { syncAlbumAutoMark } from "./markMenu";
 import { AlbumContextMenu, type AlbumContextMenuState } from "./album/AlbumContextMenu";
-import { autoMarksOf, effectiveMarksFor } from "../shared/panelMarks";
+import { autoMarksOf } from "../shared/panelMarks";
+import { effectiveMarksForAlbum, inheritedMarksForAlbum } from "../shared/markInheritance";
 import type { AlbumItem } from "../shared/types";
 import { ChevronIcon, FolderIcon, ProgramBadgeIcon } from "./shared/icons";
 import {
@@ -98,6 +99,10 @@ export function AlbumPanel(): JSX.Element {
     if (!menu) return [];
     return autoMarksOf(marks, "albums", menu.albumId);
   }, [marks, menu]);
+  const menuInheritedMarks = useMemo(() => {
+    if (!menu) return [];
+    return inheritedMarksForAlbum(marks, menu.albumId, albumById);
+  }, [marks, menu, albumById]);
   /**
    * 自动标记与相册属性对齐（D139）：首次进入、旧数据补写、属性在别处改过都在这里收敛。
    *
@@ -569,7 +574,7 @@ export function AlbumPanel(): JSX.Element {
               target: {
                 mediaType: "album",
                 fileId: node.id,
-                marks: effectiveMarksFor(marks, "albums", node.id),
+                marks: effectiveMarksForAlbum(marks, node.id, albumById),
               },
             });
             // 路径可疑的源才扫（D258）：这一扫把陈旧索引置位，让相册里那排
@@ -815,6 +820,7 @@ export function AlbumPanel(): JSX.Element {
               openMarkSub={openMarkSub}
               openMediaTypeSub={openMediaTypeSub}
               menuAutoMarks={menuAutoMarks}
+              menuInheritedMarks={menuInheritedMarks}
               marks={marks}
               onRenameValueChange={setRenameValue}
               onStartRename={() => setRenaming(true)}

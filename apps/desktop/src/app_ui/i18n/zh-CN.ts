@@ -442,12 +442,13 @@ export const zhCN = {
   "mark.menu.customAdd": "＋ 新建自定义标记",
   "mark.menu.customPlaceholder": "自定义标记名",
   "mark.menu.customRemove": "删除此自定义标记",
-  "mark.menu.customRemoveConfirm": "删除自定义标记「{name}」？它在所有对象上的打标会一起移除，无法撤销。",
+  "mark.menu.customRemoveConfirm": "删除自定义标记「{name}」？它在所有对象与对象集合上的打标会一起移除，无法撤销。",
   "mark.menu.customRemoved": "已删除自定义标记「{name}」",
   "mark.menu.system": "系统标记",
   "mark.menu.orphan": "其它已打标记",
   "mark.toggleFailed": "标记保存失败：{err}",
   "mark.auto": "由相册属性自动同步（可取消）",
+  "mark.inherited": "继承自所属对象集合（不可在此取消）",
 
   // 媒体预览
   "media.loadFailed": "媒体预览加载失败：{err}",

@@ -222,7 +222,8 @@ apps/desktop/src/app_ui/
                         #   媒体预览与图像查看器胶片栏消费同一份；模块加载即订阅
                         #   settingChangeStore——「全部设置」显式改排序即放弃覆盖，
                         #   不依赖哪个面板恰好挂载着
-    panelMarksStore.ts  # 面板本地打标状态的**模块级 store**（D207 从 `panels/markMenu.tsx` 搬来）：
+    panelMarksStore.ts  # 仓库级集合标记状态的**模块级 store**（D207；v3 起 `custom` 仓库级共享）
+    albumStore.ts       # 相册列表模块级共享 store（D277：供媒体/程序/档案计算相册父链继承标记，基于 `createStore`）
                         #   两个面板共用同一份整包状态（落库值是一整个仓库的 JSON，各持一份
                         #   整包写回会抹掉对方 scope 的标记），订阅表交给 `core/createStore`；
                         #   读写失败口径（读失败当没设置过、写失败报状态栏不弹框）随 store 一起搬来，
@@ -359,8 +360,11 @@ apps/desktop/src/app_ui/
                           #   （`scope-trigger-mismatch`：click↔clicked / double_click↔double_clicked
                           #   / selection_change↔selected；图合法但该链运行时永不命中）——与 hp-core
                           #   `blueprint_warnings.rs` **两侧同口径**，由 check:blueprint-nodes 比对
-    panelMarks.ts         # 源 / 相册面板「添加标记」的**纯逻辑**（2026-11-01，D134；2026-11-05，D139
-                          #   改为 v2 四表模型）：状态模型（自定义标记清单 + 目标键 → 标记 token +
+    panelMarks.ts         # 源 / 相册「添加标记」的**纯逻辑**（D134 / D139 / D277 v3）：`custom: string[]`
+                          #   升级为仓库级共享自定义标记（解析自动无损合并 v1/v2），`removeCustomMark` 级联清理
+                          #   `albums` 与 `sources` 两域（对象侧由 `file.purgeMark` 清理）；零 React / Tauri 依赖
+    markInheritance.ts    # 标记链路继承纯逻辑（D277）：按当前链路（相册链 vs 源/普通目录链，遇程序根截断）
+                          #   动态计算继承与有效标记、锁定判定与多选交集；零 React / Tauri 依赖
                           #   `auto` 自动同步来源表 + `dismissed` 用户亲手取消表）+ 容错解析（任何脏
                           #   数据 / 更高版本都落回空状态，绝不抛异常，v1 旧值按"全为手工标记"兼容）
                           #   + 序列化 + 打标/取消 + 自定义标记增删（D229 补 `removeCustomMark`：
@@ -395,8 +399,10 @@ apps/desktop/src/app_ui/
                       #   **每份内容自带几何**（D247）：`natural`（原图尺寸）与 `view`（视图变换）挂在**内容**上，
                       #   换图期间旧内容冻结在自己的几何上——不会被新图的尺寸/变换"拉"变形（"切图瞬间拉伸"）
   panels/             # 各功能面板（同类组件，平铺即可；含 PluginPanel、TagTablePanel、BlueprintPanel）
-    markMenu.tsx      # 源 / 相册面板右键「添加标记」的**共享组件**（2026-11-01，D134；2026-11-05，D139
-                      #   修订交互）：`MarkMenuTree`（系统标记树状排列、默认折叠；自定义标记区只剩
+    markMenu.tsx      # 集合与对象共用的**统一「添加标记」树菜单组件**（D134 / D139 / D229 / D277）：
+                      #   同时导出 `MarkMenuTree`（集合模式）与 `ObjectMarkMenuTree`（对象模式），
+                      #   共享系统标记树（默认折叠 + 限高）、仓库级自定义标记（删除级联 `file.purgeMark`）
+                      #   与继承标记锁定态（`.is-inherited`，不可取消）
                       #   「＋ 新建自定义标记」一件入口，已建的自定义标记列在它**下面**——旧的
                       #   「自定义标记」标题与「暂无自定义标记」空态已删；树区给 max-height +
                       #   overflow，避免 `ContextMenu` 按 scrollHeight 整体翻转后展开即跳位）

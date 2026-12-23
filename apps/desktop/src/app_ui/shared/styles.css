@@ -10342,3 +10342,38 @@ button.danger {
 .mark-menu-row.is-auto .mark-menu-item[aria-pressed="true"] .mark-menu-check {
   color: color-mix(in srgb, var(--fg) 55%, var(--fg-dim));
 }
+
+.mark-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mark-menu-lock {
+  flex: none;
+  font-size: 10px;
+  line-height: 1;
+  opacity: 0.72;
+  margin-left: 4px;
+}
+
+/* 继承自上级对象集合的标记：已勾选且锁定不可在此取消（A5）。 */
+.mark-menu-row.is-inherited .mark-menu-item {
+  color: var(--fg-dim);
+  cursor: not-allowed;
+}
+
+.mark-menu-row.is-inherited .mark-menu-item:hover {
+  background: transparent;
+}
+
+.mark-menu-row.is-inherited .mark-menu-item[aria-pressed="true"] .mark-menu-check {
+  color: var(--fg-dim);
+}
+
+.pf-chip-mark.is-inherited {
+  opacity: 0.8;
+  border-style: dashed;
+}

@@ -74,3 +74,34 @@ export function isIdInPluginNamespace(id: string, pluginId: string): boolean {
 export function pluginScopedId(pluginId: string, localId: string): string {
   return `plugin.${pluginId}.${localId}`;
 }
+
+/** 仓库级共享自定义标记的落库前缀（`custom:<名称>`）。 */
+export const CUSTOM_MARK_PREFIX = "custom:";
+
+/** 自定义标记名称的最大字符数（与 Rust `CUSTOM_MARK_NAME_MAX_CHARS` 同口径）。 */
+export const CUSTOM_MARK_NAME_MAX = 32;
+
+/** 该 token 是否为合法的自定义标记（`custom:<名称>`）。 */
+export function isValidCustomMarkToken(token: string): boolean {
+  if (!token.startsWith(CUSTOM_MARK_PREFIX)) return false;
+  const name = token.slice(CUSTOM_MARK_PREFIX.length);
+  if (name.length === 0 || name.trim() !== name) return false;
+  if ([...name].length > CUSTOM_MARK_NAME_MAX) return false;
+  let prevSpace = false;
+  for (const ch of name) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return false;
+    if (/\s/u.test(ch)) {
+      if (prevSpace || ch !== " ") return false;
+      prevSpace = true;
+    } else {
+      prevSpace = false;
+    }
+  }
+  return true;
+}
+
+/** 标记 token 是否合法：系统/插件命名空间 ID，或仓库级自定义标记 `custom:<名称>`。 */
+export function isValidMarkToken(token: string): boolean {
+  return isValidNamespacedId(token) || isValidCustomMarkToken(token);
+}

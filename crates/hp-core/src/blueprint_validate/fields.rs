@@ -238,7 +238,7 @@ fn validate_node_fields(
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                && !crate::namespace::is_valid_namespaced_id(m)
+                && !crate::namespace::is_valid_mark_token(m)
             {
                 errors.push(format!("标记节点 {key} 的 mark 命名不合规则: {m}"));
             }

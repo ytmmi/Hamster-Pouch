@@ -185,8 +185,8 @@ check(
     '相册行的真实 media_type 是 multimedia/image/空，透传会与类目的 "album" 精确比较失败',
   );
   check(
-    'D138/D139：相册上报的 `marks` 是**已落库的有效标记**（`effectiveMarksFor(…, "albums", 相册 id)`），不再恒为 `[]`',
-    /effectiveMarksFor\(\s*marks,\s*"albums",\s*node\.id\s*\)/.test(albumSrc) &&
+    'D138/D139/D277：相册上报的 `marks` 是**已落库的有效标记**（含父相册链继承，`effectiveMarksForAlbum`），不再恒为 `[]`',
+    /effectiveMarksForAlbum\(\s*marks,\s*node\.id,\s*albumById\s*\)/.test(albumSrc) &&
       // 反面：旧实现那句 `marks: []` 不得复活（否则标记轴对相册天然不可命中）。
       !/marks:\s*\[\s*\]/.test(albumSrc),
   );
@@ -198,8 +198,10 @@ check(
     "源面板此前只有 setSourceId/setDirPath/setAlbumId，没有任何 dispatch",
   );
   check(
-    "D138：源面板 `marks` 取 `sources` 域并按节点 key 取（与右键菜单 `markTargetKey()` 同口径）",
-    /marks:\s*marksOf\(\s*marks,\s*"sources",\s*node\.key\s*\)/.test(sourceSrc),
+    "D138/D277：源面板 `marks` 对普通节点走 `effectiveMarksForSourceNode`、对已登记程序目录走对象 `file_marks` + 继承",
+    /effectiveMarksForSourceNode\(/.test(sourceSrc) &&
+      /inheritedMarksForObject\(/.test(sourceSrc) &&
+      /node\.is_program && node\.program_file_id !== null/.test(sourceSrc),
   );
 
   // 行为断言：`effectiveMarksFor` 只做集合合并，不改匹配语义
@@ -387,57 +389,49 @@ check(
   const i18nSrc = (f) => readFileSync(join(ROOT, "apps/desktop/src/app_ui/i18n/" + f), "utf8");
 
   const base = marks.emptyPanelMarksState();
-  const added = marks.addCustomMark(base, "albums", "  临时标记  ");
+  const added = marks.addCustomMark(base, "  临时标记  ");
   const token = marks.customMarkToken(added.name);
-  // 同一个名字打到两个目标上（其中一个还记成自动标记，另一个在 dismissed 里）。
+  // 同一个名字打到两个 scope 的目标上（其中一个还记成自动标记，另一个在 dismissed 里）。
   const onTwo = marks.setMark(
     marks.setMark(added.state, "albums", "a1", token, true),
-    "albums",
-    "a2",
+    "sources",
+    "src:s1",
     token,
     true,
   );
   const withSources = {
     ...onTwo,
     auto: { ...onTwo.auto, albums: { a1: [token] } },
-    dismissed: { ...onTwo.dismissed, albums: { a2: [token] } },
+    dismissed: { ...onTwo.dismissed, sources: { "dir:s1/sub": [token] } },
   };
-  const removed = marks.removeCustomMark(withSources, "albums", added.name);
+  const removed = marks.removeCustomMark(withSources, added.name);
   const onlyOther = marks.setMark(added.state, "albums", "a2", "manga", true);
   const keptOthers = marks.removeCustomMark(
     marks.setMark(onlyOther, "albums", "a2", token, true),
-    "albums",
     added.name,
   );
   check(
-    "D229：removeCustomMark 同时摘掉名字与它打出去的全部 token（marks / auto / dismissed 三张表级联）",
-    // ① 名字真的没了，且表单被清空（空表条目一并删掉，不留 `a1: []`）。
-    JSON.stringify(removed.custom.albums) === "[]" &&
+    "D229/D277：removeCustomMark 仓库级摘掉名字，并同时级联清理 albums 与 sources 的 marks / auto / dismissed",
+    JSON.stringify(removed.custom) === "[]" &&
       JSON.stringify(removed.marks.albums) === "{}" &&
+      JSON.stringify(removed.marks.sources) === "{}" &&
       JSON.stringify(removed.auto.albums) === "{}" &&
-      JSON.stringify(removed.dismissed.albums) === "{}" &&
-      // ② 同一目标上的**别的**标记不受牵连（只摘这一个 token）。
+      JSON.stringify(removed.dismissed.sources) === "{}" &&
       JSON.stringify(marks.marksOf(keptOthers, "albums", "a2")) === JSON.stringify(["manga"]) &&
-      // ③ 另一个 scope 完全不动（相册与源各存一份）。
-      JSON.stringify(removed.custom.sources) === "[]" &&
-      // ④ 名字不在清单里 ⇒ 原状态原引用（useSyncExternalStore 靠它判重）。
-      marks.removeCustomMark(removed, "albums", added.name) === removed &&
-      // ⑤ 空名/纯空白不改变任何状态。
-      marks.removeCustomMark(added.state, "albums", "   ") === added.state,
+      marks.removeCustomMark(removed, added.name) === removed &&
+      marks.removeCustomMark(added.state, "   ") === added.state,
   );
   check(
-    "D229：菜单给自定义标记行单独一个删除按钮，先 window.confirm 再 removeCustomMark（系统标记行没有）",
+    "D229/D277：菜单给自定义标记行单独一个删除按钮，先 window.confirm 再 removeCustomMark + filePurgeMark（系统标记行没有）",
     /import \{[^}]*removeCustomMark/s.test(markMenuSrc) &&
-      // 确认框在写回之前（顺序反了就是"问完已经删完了"）。
       markMenuSrc.indexOf("window.confirm(t(\"mark.menu.customRemoveConfirm\"") <
-        markMenuSrc.indexOf("onPersist(removeCustomMark(") &&
-      /onPersist\(removeCustomMark\(marks, scope, name\)\)/.test(markMenuSrc) &&
-      // 删除按钮只由 onRemove 控制，而 onRemove 只在自定义标记行传（系统标记树那三处不传）。
+        markMenuSrc.indexOf("onPersistMarks(removeCustomMark(") &&
+      /onPersistMarks\(removeCustomMark\(marks, name\)\)/.test(markMenuSrc) &&
+      /\.filePurgeMark\(app\.repoId, token\)/.test(markMenuSrc) &&
       /\{onRemove \? \(/.test(markMenuSrc) &&
       /renderRow\(customMarkToken\(name\), name, 0, null, \(\) => removeCustom\(name\)\)/.test(
         markMenuSrc,
       ) &&
-      // 反面：树里的系统标记行不得带第 5 个参数（系统标记属于蓝图清单，不该在菜单里被删）。
       !/renderRow\(node\.id, markLabel\(node\.id, t\), depth, childIds,/.test(markMenuSrc),
   );
   check(

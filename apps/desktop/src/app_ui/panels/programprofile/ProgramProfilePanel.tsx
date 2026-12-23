@@ -15,9 +15,18 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { BLUEPRINT_MARK_TREE } from "@hamster-pouch/config";
 
 import { useApp } from "../../core/AppContext";
+import { useAlbumStore } from "../../core/albumStore";
+import { useAllMarks } from "../../core/markStore";
+import { usePanelMarks } from "../../core/panelMarksStore";
 import type { PanelRenderCtx } from "../../core/panelRegistry";
 import { markProgramRunning, patchProgramItem, removeProgramItem, useProgramStore } from "../../core/programStore";
-import type { TranslationKey } from "../../i18n";
+import {
+  effectiveMarksForObject,
+  inheritedMarksForObject,
+  toProgramRootPrefixes,
+} from "../../shared/markInheritance";
+import { markLabel } from "../blueprintLabels";
+import { ObjectMarkMenuTree } from "../markMenu";
 
 import {
   fileSetMarks,
@@ -62,6 +71,13 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
   const style = normalizeProgramStyle(settingStyle);
   const showStats = usePanelSwitch(PROGRAM_PROFILE_PANEL_ID, "showStats", { api, fallback: true });
   const store = useProgramStore(repoId, app.refreshKey);
+  const albumStore = useAlbumStore(repoId, app.refreshKey);
+  const { marks: panelMarks, persist: persistPanelMarks } = usePanelMarks(repoId);
+  const allRegisteredMarks = useAllMarks();
+  const programRootPrefixes = useMemo(
+    () => toProgramRootPrefixes(store.roots),
+    [store.roots],
+  );
 
   const fileId = app.selectedFile?.media_type === "program" ? app.selectedFile.id : null;
   const running = fileId !== null && store.runningIds.has(fileId);
@@ -347,25 +363,47 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
     }
   }, [busy, t, applyCustomCover]);
 
-  const markChoices = useMemo(() => programMarkChoices(), []);
+  const inheritedMarks = useMemo(() => {
+    if (!detail) return [] as string[];
+    if (app.albumId) {
+      return inheritedMarksForObject(panelMarks, {
+        kind: "album",
+        albumId: app.albumId,
+        albumById: albumStore.albumById,
+      });
+    }
+    return inheritedMarksForObject(panelMarks, {
+      kind: "source",
+      sourceId: detail.item.source_id,
+      relativePath: detail.item.dir_relative_path,
+      isProgramDir: true,
+      programRoots: programRootPrefixes,
+    });
+  }, [detail, app.albumId, panelMarks, albumStore.albumById, programRootPrefixes]);
+
+  const effectiveMarks = useMemo(
+    () => (detail ? effectiveMarksForObject(detail.marks, inheritedMarks) : []),
+    [detail, inheritedMarks],
+  );
+
   const toggleMark = useCallback(
-    async (mark: string) => {
+    async (mark: string, nextOn: boolean) => {
       if (!repoId || !fileId || !detail) return;
-      const has = detail.marks.includes(mark);
+      if (!nextOn && inheritedMarks.includes(mark)) return;
       try {
-        await writeProgramMark({ fileSetMarks }, { repoId, fileId }, mark, !has);
-        const nextMarks = has
-          ? detail.marks.filter((m) => m !== mark)
-          : [...detail.marks, mark];
+        await writeProgramMark({ fileSetMarks }, { repoId, fileId }, mark, nextOn);
+        const nextMarks = nextOn
+          ? detail.marks.includes(mark)
+            ? detail.marks
+            : [...detail.marks, mark]
+          : detail.marks.filter((m) => m !== mark);
         patchProgramItem(fileId, { marks: nextMarks });
         await reload();
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
-      } finally {
-        setMenu(null);
       }
     },
-    [repoId, fileId, detail, reload],
+    [repoId, fileId, detail, inheritedMarks, reload],
   );
 
   const promoteParent = useCallback(async () => {
@@ -549,25 +587,36 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
 
         <section className="pf-block" data-block="marks">
           <h2 className="pf-block-title">{t("program.profile.marks")}</h2>
-          {detail.marks.length === 0 ? (
+          {effectiveMarks.length === 0 ? (
             <span className="pf-collapsed">{t("program.profile.marksEmpty")}</span>
           ) : (
             <div className="pf-chips">
-              {detail.marks.map((mark) => (
-                <span key={mark} className="pf-chip pf-chip-mark">
-                  {t(`blueprint.mark.${mark}` as TranslationKey)}
-                  <button
-                    type="button"
-                    className="tag-pill-x"
-                    title={t("tag.removeTitle")}
-                    aria-label={t("tag.removeTitle")}
-                    disabled={busy}
-                    onClick={() => void toggleMark(mark)}
+              {effectiveMarks.map((mark) => {
+                const locked = inheritedMarks.includes(mark);
+                return (
+                  <span
+                    key={mark}
+                    className={`pf-chip pf-chip-mark${locked ? " is-inherited" : ""}`}
+                    title={locked ? t("mark.inherited") : undefined}
                   >
-                    ✕
-                  </button>
-                </span>
-              ))}
+                    {markLabel(mark, t)}
+                    {locked ? (
+                      <span className="mark-menu-lock" aria-hidden="true">🔒</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="tag-pill-x"
+                        title={t("tag.removeTitle")}
+                        aria-label={t("tag.removeTitle")}
+                        disabled={busy}
+                        onClick={() => void toggleMark(mark, false)}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
             </div>
           )}
           <div className="pf-block-actions">
@@ -590,17 +639,15 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
       {menu !== null && menuKind === "marks" && (
         <div ref={menuRef}>
           <ContextMenu x={menu.x} y={menu.y}>
-            {markChoices.map((mark) => (
-              <button
-                key={mark}
-                type="button"
-                className="menu-item"
-                onClick={() => void toggleMark(mark)}
-              >
-                {detail.marks.includes(mark) ? "✓ " : ""}
-                {t(`blueprint.mark.${mark}` as TranslationKey)}
-              </button>
-            ))}
+            <ObjectMarkMenuTree
+              ownMarks={detail.marks}
+              inheritedMarks={inheritedMarks}
+              extraMarks={allRegisteredMarks}
+              marks={panelMarks}
+              onPersistMarks={persistPanelMarks}
+              onToggleObjectMark={(token, nextOn) => void toggleMark(token, nextOn)}
+              onClose={closeMenu}
+            />
           </ContextMenu>
         </div>
       )}

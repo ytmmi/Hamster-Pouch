@@ -331,7 +331,7 @@ pub(crate) fn list() -> Vec<ToolSpec> {
         ToolSpec {
             name: "file_set_marks",
             title: "设置文件标记",
-            description: "批量增删文件标记（标记是命名空间字符串，如 hp.favorite）。返回实际改动的文件数。",
+            description: "批量增删对象（文件或程序）自身标记（支持系统标记、插件命名空间标记与 custom:<名称> 仓库级自定义标记）。返回实际改动的文件数。",
             write: true,
             schema: object(
                 json!({
@@ -373,7 +373,7 @@ pub(crate) fn list() -> Vec<ToolSpec> {
         ToolSpec {
             name: "tag_add",
             title: "给文件打 tag",
-            description: "给一批文件打上指定名称的人工 tag（同名 tag 不存在时自动创建）。",
+            description: "给一批对象（文件或程序；不接受相册/源/普通目录等集合 ID）打上指定名称的人工 tag（同名 tag 不存在时自动创建）。",
             write: true,
             schema: object(
                 json!({

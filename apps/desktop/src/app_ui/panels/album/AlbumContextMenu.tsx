@@ -32,6 +32,7 @@ export interface AlbumContextMenuProps {
   openMarkSub: boolean;
   openMediaTypeSub: boolean;
   menuAutoMarks: readonly string[];
+  menuInheritedMarks: readonly string[];
   marks: PanelMarksState;
   onRenameValueChange: (value: string) => void;
   onStartRename: () => void;
@@ -61,6 +62,7 @@ export function AlbumContextMenu({
   openMarkSub,
   openMediaTypeSub,
   menuAutoMarks,
+  menuInheritedMarks,
   marks,
   onRenameValueChange,
   onStartRename,
@@ -185,6 +187,7 @@ export function AlbumContextMenu({
             scope="albums"
             targetKey={menu.albumId}
             autoMarks={menuAutoMarks}
+            inheritedMarks={menuInheritedMarks}
             marks={marks}
             onPersist={onPersistMarks}
             onClose={onClose}

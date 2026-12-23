@@ -44,6 +44,8 @@ import {
 import type { Translate, TranslationKey } from "../i18n";
 import { useAllPanels } from "../core/panelStore";
 import { useAllMarks } from "../core/markStore";
+import { usePanelMarks } from "../core/panelMarksStore";
+import { customMarkToken } from "../shared/panelMarks";
 import {
   hideDirLabel,
   markLabel,
@@ -203,9 +205,17 @@ function panelIdOptions(
   // 面板注册表（React 订阅版）：必须在任何提前返回之前调用（hooks 规则）。
   const panels = useAllPanels();
   /** 标记清单（React 订阅版，D102）：同样是 hooks 规则，必须在提前返回之前调用。 */
-  const marks = useAllMarks();
+  const systemMarks = useAllMarks();
   /** 当前主题：胶囊开关（布尔字段）按 token 表取色。 */
-  const { theme } = useApp();
+  const { repoId, theme } = useApp();
+  /** 仓库级自定义标记（v3：对象与对象集合共享，蓝图标记节点同样可选）。 */
+  const { marks: panelMarksState } = usePanelMarks(repoId);
+  const marks = [
+    ...systemMarks,
+    ...panelMarksState.custom
+      .map((name) => customMarkToken(name))
+      .filter((token) => !systemMarks.includes(token)),
+  ];
   if (!node) {
     return (
       <div className="bp-inspector">

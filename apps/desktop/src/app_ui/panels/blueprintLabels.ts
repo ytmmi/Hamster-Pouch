@@ -165,6 +165,10 @@ export function subclassFormatLabel(value: string, t: Translate): string {
  * 而不是"这是 book 格式"。
  */
 export function markLabel(value: string, t: Translate): string {
+  if (value.startsWith("custom:")) {
+    const customName = value.slice("custom:".length).trim();
+    if (customName) return customName;
+  }
   const key = `blueprint.mark.${value}`;
   const resolved = t(key as TranslationKey);
   // 未登记的标记（清单可注册）：不暴露裸键，退回显示 id 本身。

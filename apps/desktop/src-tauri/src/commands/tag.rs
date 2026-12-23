@@ -66,7 +66,10 @@ fn tag_to_file_item(t: Tag, confidence: Option<f64>) -> FileTagItem {
     }
 }
 
-/// tag.add：给文件批量添加人工 tag（仓库内，不存在则创建）。
+/// tag.add：给文件或程序对象批量添加人工 tag（仓库内，不存在则创建）。
+///
+/// tag 只能作用在对象（`files` 表中的单文件对象或已登记程序对象）上，
+/// 严禁作用在相册 / 源 / 普通子目录等对象集合上。
 #[tauri::command]
 pub(crate) fn tag_add(
     repo_id: String,
@@ -77,6 +80,13 @@ pub(crate) fn tag_add(
     api_from_hp(with_repo_mut(&state, &repo_id, |db| {
         if tag_name.trim().is_empty() {
             return Err(HpError::InvalidArgument("tag 名不能为空".into()));
+        }
+        for file_id in &file_ids {
+            if db.get_file(file_id)?.is_none() {
+                return Err(HpError::InvalidArgument(format!(
+                    "tag 只能作用在对象（文件或程序）上，目标不存在: {file_id}"
+                )));
+            }
         }
         let tag = db.create_tag(&repo_id, &tag_name, None)?;
         for file_id in &file_ids {

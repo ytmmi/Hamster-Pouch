@@ -111,6 +111,14 @@ export function fileSetMarks(args: FileSetMarksArgs): Promise<number> {
   });
 }
 
+/** 级联清理仓库内所有对象（文件/程序）上的指定标记（删除仓库级自定义标记时调用）。 */
+export function filePurgeMark(repoId: string, mark: string): Promise<number> {
+  return invokeApi<number>("file_purge_mark", {
+    repoId,
+    mark,
+  });
+}
+
 /**
  * 重新分析单个文件（重算哈希 / 缩略图 / 媒体信息 / **调色板**）。
  *

@@ -20,7 +20,8 @@ import { useState, type JSX } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import type { Translate } from "../../i18n";
-import { markLabel } from "../blueprintLabels";
+import type { PanelMarksState } from "../../shared/panelMarks";
+import { ObjectMarkMenuTree } from "../markMenu";
 
 /**
  * 预设色板（与文字封面的观感一致：中低明度的深色，白字压得住）。
@@ -62,13 +63,19 @@ export interface BookCoverMenuProps {
  * 与「更换封面」同款：挂在共享菜单的 `extraItems` 插槽里，不另起一份菜单。
  */
 export interface BookMarkMenuProps {
-  /** 当前选中书全部都已带的标记（集合）。 */
+  /** 当前选中书全部都已自带的标记（来自 `file_marks`）。 */
   marks: readonly string[];
-  /** 多选时仅部分书已带的标记（混合态）。 */
+  /** 多选时仅部分书已自带的标记（混合态）。 */
   partialMarks?: readonly string[];
-  /** 全部可用标记 id（可注册清单：内置 + 登记项）。 */
+  /** 当前链路中上级集合赋予的标记（锁定不可取消）。 */
+  inheritedMarks?: readonly string[];
+  /** 全部可用注册标记 id（内置 + 插件登记项）。 */
   available: readonly string[];
-  /** 切换某个标记（`on = true` 打上，`false` 移除）。 */
+  /** 仓库级自定义标记状态（来自 `usePanelMarks`）。 */
+  panelMarks: PanelMarksState;
+  /** 写回仓库级自定义标记状态。 */
+  onPersistPanelMarks: (next: PanelMarksState) => void;
+  /** 切换某个对象自身标记（`on = true` 打上，`false` 移除）。 */
   onToggle: (mark: string, on: boolean) => void;
   /** 关闭菜单（动作发起前）。 */
   onClose: () => void;
@@ -78,38 +85,38 @@ export interface BookMarkMenuProps {
 export function BookMarkMenu({
   marks,
   partialMarks = [],
+  inheritedMarks = [],
   available,
+  panelMarks,
+  onPersistPanelMarks,
   onToggle,
   onClose,
   t,
 }: BookMarkMenuProps): JSX.Element {
-  // 已带但当前**不在清单**里的标记（清单可注册，未注册不等于非法）也要显示出来，
-  // 否则用户看不到自己打过的标记、也就无从取消（与"插件缺失的节点类型"同口径）。
-  const extra = [...new Set([...marks, ...partialMarks])].filter((m) => !available.includes(m));
-  const all = [...available, ...extra];
+  const [expanded, setExpanded] = useState(false);
   return (
     <>
-      <div className="menu-label dim">{t("book.mark.title")}</div>
-      {all.map((mark) => {
-        const on = marks.includes(mark);
-        const partial = !on && partialMarks.includes(mark);
-        return (
-          <button
-            key={mark}
-            className="menu-item bp-mark-item"
-            aria-pressed={partial ? "mixed" : on}
-            title={t("book.mark.hint")}
-            onClick={() => {
-              onClose();
-              onToggle(mark, !on);
-            }}
-          >
-            {/* 勾选态用符号表达（与菜单其它项的纯文字风格一致，不引入图标集）。 */}
-            <span className="bp-mark-check">{on ? "✓" : partial ? "−" : "\u00a0"}</span>
-            {markLabel(mark, t)}
-          </button>
-        );
-      })}
+      <button
+        type="button"
+        className="menu-item has-sub"
+        onClick={() => setExpanded((v) => !v)}
+      >
+        {t("mark.add")} <span className="sub-arrow">{expanded ? "▾" : "▸"}</span>
+      </button>
+      {expanded && (
+        <div className="menu-sub">
+          <ObjectMarkMenuTree
+            ownMarks={marks}
+            partialMarks={partialMarks}
+            inheritedMarks={inheritedMarks}
+            extraMarks={available}
+            marks={panelMarks}
+            onPersistMarks={onPersistPanelMarks}
+            onToggleObjectMark={onToggle}
+            onClose={onClose}
+          />
+        </div>
+      )}
     </>
   );
 }

@@ -114,8 +114,9 @@ pub use file::{
     FileId, FileIndexRow, FileMark, ThumbStatus, VerifyStatus, default_book_mark_for_ext,
 };
 pub use namespace::{
-    is_bare_id, is_id_in_plugin_namespace, is_plugin_namespaced_id, is_valid_namespaced_id,
-    is_valid_plugin_id,
+    CUSTOM_MARK_NAME_MAX_CHARS, CUSTOM_MARK_PREFIX, is_bare_id, is_id_in_plugin_namespace,
+    is_plugin_namespaced_id, is_valid_custom_mark_token, is_valid_mark_token,
+    is_valid_namespaced_id, is_valid_plugin_id,
 };
 pub use panel_types::{
     PANEL_ICON_WHITELIST, PANEL_MAX_SIZE, PanelCategory, PanelDecl, PanelDeclCtx, PanelDefaultSize,

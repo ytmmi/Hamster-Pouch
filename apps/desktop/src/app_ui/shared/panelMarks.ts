@@ -1,28 +1,29 @@
 /**
- * 源面板 / 相册面板「添加标记」的**纯逻辑**（D134 / D139）：状态模型、容错解析、序列化与增删改。
+ * 源面板 / 相册面板「添加标记」的**纯逻辑**（D134 / D139 / v3 仓库级共享自定义标记）：
+ * 状态模型、容错解析、序列化与增删改。
  *
  * 为什么单独成文件、且不含任何 React / Tauri 依赖：
- * 1. 打标是**面板本地状态**，不是蓝图语义——它不能写进 `blueprints` 表，否则"给相册
- *    打个漫画标记"就要过 Rust 蓝图校验与 schema 版本闸门；而系统标记清单本身仍由
- *    蓝图侧（`packages/config`）定义，这里只认**标记 id 字符串**，不 import 蓝图类型。
+ * 1. 集合打标结果保存在仓库级 `app_settings` 的 `panelMarks.<repoId>`，对象打标结果
+ *    保存在 `file_marks` 表；而系统标记清单由蓝图侧（`packages/config`）定义，
+ *    这里只认**标记 id 字符串**，不 import 蓝图类型。
  * 2. `app_settings` 里的值可能来自旧版本、被外部工具改坏，甚至是一段不相关字符串——
  *    **任何输入都必须落回一个可用状态**，不能让右键菜单白屏（同 `interfacePages.ts`）。
  *
- * 四个口径（用户裁决，D134 / D139）：
- * - **自定义标记只在面板内共享**：相册面板一份、源面板一份，互不可见、不同步蓝图；
- *   落库值是 `custom:<名称>`，所以"哪些名字算自定义标记"由前缀判定，不需要另一张表。
- * - **打标结果挂在目标对象上**：相册用 `albumId`，源用节点 key（`src:<id>` /
+ * 四个核心口径：
+ * - **自定义标记仓库级共享（v3）**：对象（文件 / 程序）与对象集合（相册 / 源 / 普通目录）
+ *   共用同一份 `custom: string[]` 清单；落库 token 统一为 `custom:<名称>`。
+ * - **打标结果挂在目标上**：相册用 `albumId`，源/普通目录用节点 key（`src:<id>` /
  *   `dir:<sourceId>/<relativePath>`，与后端 `commands/source.rs` 生成 key 的口径一致）。
- * - **自动标记落库、且可取消**（D139，2026-11-05 用户口径）：相册设了媒体属性后，
- *   系统自动给它打上同名标记（`image→image`、`video→video`、`audio→audio`、
- *   `multimedia→media`）。它是**普通的已打标记**——和用户自己点的完全一样：可以取消，
- *   取消后再点回来就是用户标记（菜单里由灰黑色变黑）。"哪些是自动打上的"记在
- *   `auto` 里（配色用），"用户亲手取消过哪些"记在 `dismissed` 里（同步时不再加回）。
+ *   已登记程序目录视为对象，走 `file_marks` 而不是本状态。
+ * - **自动标记落库、且可取消**（D139）：相册设了媒体属性后，系统自动给该相册自身打上
+ *   同名标记（`image→image`、`video→video`、`audio→audio`、`multimedia→media`、
+ *   `document→document`、`program→program`）。在相册自身可取消（记 `dismissed`），
+ *   取消后再点回来就是用户标记（灰黑 → 黑）。
  * - **`unlimited`（无限制）不派生任何标记**：它的语义就是"没有限制条件"，
  *   给它打一个标记等于凭空多出一条恒真条件（{@link autoMarksForMediaType} 返回空）。
  */
 
-/** 面板 scope：两个面板各一份自定义标记清单与打标结果（互不可见）。 */
+/** 集合面板 scope：相册与源的**打标结果**各存一份；自定义标记清单 `custom` 为仓库级共享。 */
 export type PanelMarkScope = "albums" | "sources";
 
 /** 全部 scope（渲染与解析都按这个顺序遍历，保证序列化结果稳定）。 */
@@ -41,9 +42,10 @@ const MARK_TOKEN_MAX = 64;
 type MarksByTarget = Record<PanelMarkScope, Record<string, string[]>>;
 
 /**
- * 面板标记状态（按仓库持久化在 `app_settings` 的 `panelMarks.<repoId>`）。
+ * 集合标记状态（按仓库持久化在 `app_settings` 的 `panelMarks.<repoId>`）。
  *
- * - `custom`：每个 scope 的自定义标记**名称**（数组顺序即菜单里的展示顺序）；
+ * - `custom`：仓库级共享的自定义标记**名称**清单（数组顺序即菜单里的展示顺序，
+ *   对象与对象集合共用这一份）；
  * - `marks`：每个 scope 的打标结果，`目标键 → 标记 token 数组`。**自动标记也在这里**，
  *   因为对用户来说它与手动打上的没有任何行为差别（可取消、可重新打上）；
  * - `auto`：`marks` 的子集，只记"这条是系统按属性同步打上的"——菜单据此画灰黑色；
@@ -51,7 +53,7 @@ type MarksByTarget = Record<PanelMarkScope, Record<string, string[]>>;
  *   这是"取消"这个动作唯一的持久后果（否则每次设属性都会把用户取消的标记复活）。
  */
 export interface PanelMarksState {
-  custom: Record<PanelMarkScope, string[]>;
+  custom: string[];
   marks: MarksByTarget;
   auto: MarksByTarget;
   dismissed: MarksByTarget;
@@ -60,15 +62,16 @@ export interface PanelMarksState {
 /**
  * 落库格式版本。读到更高版本时按"不认识"处理并回落空状态（同 D52 的版本闸门口径）。
  *
- * v2（D139）：新增 `auto` / `dismissed` 两个来源表；v1 只有 `custom` / `marks`，
- * 解析时按"没有自动标记来源记录"读入即可（{@link parsePanelMarksState} 兼容 v1）。
+ * - v2（D139）：新增 `auto` / `dismissed` 两个来源表；
+ * - v3：`custom` 由 `{ albums, sources }` 升级为仓库级共享 `string[]`
+ *   （对象与对象集合共享，解析时自动无损合并 v1/v2 旧数据）。
  */
-export const PANEL_MARKS_VERSION = 2;
+export const PANEL_MARKS_VERSION = 3;
 
 /** 空状态：没有自定义标记，也没有任何打标结果。 */
 export function emptyPanelMarksState(): PanelMarksState {
   return {
-    custom: { albums: [], sources: [] },
+    custom: [],
     marks: { albums: {}, sources: {} },
     auto: { albums: {}, sources: {} },
     dismissed: { albums: {}, sources: {} },
@@ -384,54 +387,59 @@ export interface AddCustomMarkResult {
 }
 
 /**
- * 新建一个自定义标记（只加名字，**不打到目标上**——打标由调用方紧接着 `setMark`）。
+ * 新建一个仓库级共享的自定义标记（只加名字，**不打到目标上**——打标由调用方紧接着执行）。
  *
  * 返回 `null` 表示输入不可用（归一化后为空）。名字已存在时返回**原状态**与同一个
  * 归一化名字：新建入口与"再点一次同名"应当得到同一个 token，重复条目没有意义。
  */
 export function addCustomMark(
   state: PanelMarksState,
-  scope: PanelMarkScope,
   rawName: string,
 ): AddCustomMarkResult | null {
   const name = normalizeCustomMarkName(rawName);
   if (!name) return null;
-  if (state.custom[scope].includes(name)) {
+  if (state.custom.includes(name)) {
     return { state, name };
   }
   return {
     state: {
       ...state,
-      custom: { ...state.custom, [scope]: [...state.custom[scope], name] },
+      custom: [...state.custom, name],
     },
     name,
   };
 }
 
 /**
- * 删掉一个自定义标记名（D229）：名字从菜单清单里摘掉，**并把它从所有目标上一起摘掉**。
+ * 删掉一个仓库级自定义标记名（v3）：名字从菜单清单里摘掉，**并同时级联清理
+ * `albums` 与 `sources` 两个 scope 的 `marks` / `auto` / `dismissed` 三张表**。
  *
- * 为什么必须级联：`custom.<scope>` 是"工具清单"，`marks` 里的 `custom:<名>` 是"已经用它打过
- * 的对象"。只删清单会留下一批认不出来的 token（菜单只能靠 `orphan` 兜底显示，用户得逐个取消，
- * 而名字已不在清单里 ⇒ 再也建不回同一个语义）；反过来只取消打标，清单里的名字就永远留着，
- * 建错一个名字便永久多出一行、没有任何入口能清掉它（与 D225 之前 tag 建错只能改名同一个病）。
+ * 对象侧（`file_marks`）的级联清理由调用方另行调 `file.purgeMark` 完成。
  *
  * 纯函数、不可变；名字不在清单里时返回**原状态**（`useSyncExternalStore` 据此判重，不致重渲染）。
  */
 export function removeCustomMark(
   state: PanelMarksState,
-  scope: PanelMarkScope,
   rawName: string,
 ): PanelMarksState {
   const name = normalizeCustomMarkName(rawName);
-  if (!name || !state.custom[scope].includes(name)) return state;
+  if (!name || !state.custom.includes(name)) return state;
   const token = customMarkToken(name);
   return {
     ...state,
-    custom: { ...state.custom, [scope]: state.custom[scope].filter((item) => item !== name) },
-    marks: { ...state.marks, [scope]: removeTokenFromTable(state.marks[scope], token) },
-    auto: { ...state.auto, [scope]: removeTokenFromTable(state.auto[scope], token) },
-    dismissed: { ...state.dismissed, [scope]: removeTokenFromTable(state.dismissed[scope], token) },
+    custom: state.custom.filter((item) => item !== name),
+    marks: {
+      albums: removeTokenFromTable(state.marks.albums, token),
+      sources: removeTokenFromTable(state.marks.sources, token),
+    },
+    auto: {
+      albums: removeTokenFromTable(state.auto.albums, token),
+      sources: removeTokenFromTable(state.auto.sources, token),
+    },
+    dismissed: {
+      albums: removeTokenFromTable(state.dismissed.albums, token),
+      sources: removeTokenFromTable(state.dismissed.sources, token),
+    },
   };
 }
 
@@ -496,18 +504,24 @@ export function parsePanelMarksState(raw: string | null | undefined): PanelMarks
 
   const state = emptyPanelMarksState();
 
-  const rawCustom = isRecord(parsed.custom) ? parsed.custom : {};
-  for (const scope of PANEL_MARK_SCOPES) {
-    const list = Array.isArray(rawCustom[scope]) ? rawCustom[scope] : [];
-    const names: string[] = [];
-    for (const item of list) {
-      if (typeof item !== "string") continue;
-      const name = normalizeCustomMarkName(item);
-      if (!name || names.includes(name)) continue;
-      names.push(name);
+  const names: string[] = [];
+  const pushName = (item: unknown) => {
+    if (typeof item !== "string") return;
+    const name = normalizeCustomMarkName(item);
+    if (!name || names.includes(name)) return;
+    names.push(name);
+  };
+  if (Array.isArray(parsed.custom)) {
+    // v3：仓库级共享清单。
+    for (const item of parsed.custom) pushName(item);
+  } else if (isRecord(parsed.custom)) {
+    // v1 / v2 兼容：把按面板隔离的 `{ albums, sources }` 无损合并为仓库级清单。
+    for (const scope of PANEL_MARK_SCOPES) {
+      const list = Array.isArray(parsed.custom[scope]) ? parsed.custom[scope] : [];
+      for (const item of list) pushName(item);
     }
-    state.custom[scope] = names;
   }
+  state.custom = names;
 
   const rawMarks = isRecord(parsed.marks) ? parsed.marks : {};
   const rawAuto = isRecord(parsed.auto) ? parsed.auto : {};
@@ -538,10 +552,7 @@ export function parsePanelMarksState(raw: string | null | undefined): PanelMarks
 export function serializePanelMarksState(state: PanelMarksState): string {
   return JSON.stringify({
     version: PANEL_MARKS_VERSION,
-    custom: {
-      albums: [...state.custom.albums],
-      sources: [...state.custom.sources],
-    },
+    custom: [...state.custom],
     marks: {
       albums: { ...state.marks.albums },
       sources: { ...state.marks.sources },

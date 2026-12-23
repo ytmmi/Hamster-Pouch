@@ -60,7 +60,17 @@ import { useHostSettingValue } from "../shared/settingValue";
 import { useStableCallback } from "../shared/stableCallback";
 import { THUMB_DIM_BASE } from "../shared/thumbSize";
 import { useApp } from "../core/AppContext";
+import { useAlbumStore } from "../core/albumStore";
+import { useAllMarks } from "../core/markStore";
+import { usePanelMarks } from "../core/panelMarksStore";
 import type { PanelRenderCtx } from "../core/panelRegistry";
+import {
+  commonInheritedMarks,
+  effectiveMarksForObject,
+  inheritedMarksForObject,
+  toProgramRootPrefixes,
+} from "../shared/markInheritance";
+import { ObjectMarkMenuTree } from "./markMenu";
 import type { FileItem } from "../shared/types";
 import { ThumbCell, getRatioCacheVersion, subscribeRatioChange } from "./mediaPreviewCell";
 import { getCachedRatio } from "../shared/ratioCache";
@@ -272,6 +282,41 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
    */
   const programStore = useProgramStore(app.repoId, app.refreshKey);
   const programRoots = folderScope ? programStore.roots : [];
+  const programRootPrefixes = useMemo(
+    () => toProgramRootPrefixes(programStore.roots),
+    [programStore.roots],
+  );
+  const albumStore = useAlbumStore(app.repoId, app.refreshKey);
+  const { marks: panelMarks, persist: persistPanelMarks } = usePanelMarks(app.repoId);
+  const allRegisteredMarks = useAllMarks();
+  const [openMarkSub, setOpenMarkSub] = useState(false);
+
+  const inheritedMarksForFile = useCallback(
+    (file: FileItem): string[] => {
+      if (app.albumId) {
+        return inheritedMarksForObject(panelMarks, {
+          kind: "album",
+          albumId: app.albumId,
+          leafAlbumId: file.album_id,
+          albumById: albumStore.albumById,
+        });
+      }
+      return inheritedMarksForObject(panelMarks, {
+        kind: "source",
+        sourceId: file.source_id,
+        relativePath: file.relative_path,
+        isProgramDir: false,
+        programRoots: programRootPrefixes,
+      });
+    },
+    [app.albumId, panelMarks, albumStore.albumById, programRootPrefixes],
+  );
+
+  const effectiveMarksForFile = useCallback(
+    (file: FileItem): string[] =>
+      effectiveMarksForObject(file.marks, inheritedMarksForFile(file)),
+    [inheritedMarksForFile],
+  );
 
   /**
    * 这张目录卡片该画哪一档角标（`root` 实心 / `inner` 半透明 / `none` 不画）。
@@ -431,7 +476,7 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
     ensureSelected,
     selectAll,
     clear,
-  } = useMediaSelection(items, selectedExtensions);
+  } = useMediaSelection(items, selectedExtensions, effectiveMarksForFile);
 
   // 四类文件操作（删除选中 / 重命名 / 复制路径 / 重新分析，见 `mediaPreviewActions.ts`）。
   const actions = useMediaFileActions();
@@ -612,9 +657,62 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
   const handleContextMenu = useCallback(
     (file: FileItem, e: ReactMouseEvent) => {
       ensureSelected(file);
+      setOpenMarkSub(false);
       menu.open(file, e);
     },
     [ensureSelected, menu],
+  );
+
+  const menuTargetFiles = useMemo(() => {
+    if (!menu.target) return [] as FileItem[];
+    const selected = items
+      .filter((it) => app.selectedIds.has(it.file.id))
+      .map((it) => it.file);
+    return selected.length > 0 ? selected : [menu.target.file];
+  }, [menu.target, items, app.selectedIds]);
+
+  const { menuOwnMarks, menuPartialMarks, menuInheritedMarks } = useMemo(() => {
+    if (menuTargetFiles.length === 0) {
+      return {
+        menuOwnMarks: [] as string[],
+        menuPartialMarks: [] as string[],
+        menuInheritedMarks: [] as string[],
+      };
+    }
+    const counts = new Map<string, number>();
+    for (const file of menuTargetFiles) {
+      for (const m of file.marks) {
+        counts.set(m, (counts.get(m) ?? 0) + 1);
+      }
+    }
+    const own: string[] = [];
+    const partial: string[] = [];
+    for (const [m, count] of counts) {
+      if (count === menuTargetFiles.length) own.push(m);
+      else partial.push(m);
+    }
+    const inherited = commonInheritedMarks(
+      menuTargetFiles.map((file) => inheritedMarksForFile(file)),
+    );
+    return { menuOwnMarks: own, menuPartialMarks: partial, menuInheritedMarks: inherited };
+  }, [menuTargetFiles, inheritedMarksForFile]);
+
+  const toggleMediaMark = useCallback(
+    async (mark: string, nextOn: boolean) => {
+      if (!app.repoId || menuTargetFiles.length === 0) return;
+      try {
+        await api.fileSetMarks({
+          repoId: app.repoId,
+          fileIds: menuTargetFiles.map((f) => f.id),
+          add: nextOn ? [mark] : [],
+          remove: nextOn ? [] : [mark],
+        });
+        app.refresh();
+      } catch (e) {
+        app.status(app.t("mark.toggleFailed", { err: errorTextOf(app.t, e) }), "error");
+      }
+    },
+    [app, menuTargetFiles],
   );
 
   /**
@@ -933,6 +1031,31 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
           actions={actions}
           onClose={menu.close}
           t={app.t}
+          extraItems={
+            <>
+              <button
+                type="button"
+                className="menu-item has-sub"
+                onClick={() => setOpenMarkSub((v) => !v)}
+              >
+                {app.t("mark.add")} <span className="sub-arrow">{openMarkSub ? "▾" : "▸"}</span>
+              </button>
+              {openMarkSub && (
+                <div className="menu-sub">
+                  <ObjectMarkMenuTree
+                    ownMarks={menuOwnMarks}
+                    partialMarks={menuPartialMarks}
+                    inheritedMarks={menuInheritedMarks}
+                    extraMarks={allRegisteredMarks}
+                    marks={panelMarks}
+                    onPersistMarks={persistPanelMarks}
+                    onToggleObjectMark={(token, nextOn) => void toggleMediaMark(token, nextOn)}
+                    onClose={menu.close}
+                  />
+                </div>
+              )}
+            </>
+          }
         />
       )}
     </div>
