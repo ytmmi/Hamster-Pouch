@@ -48,9 +48,12 @@ export interface BlueprintDocuments {
   items: BlueprintItem[];
   /** 全局蓝图模板列表（读不到时为空）。 */
   templates: BlueprintTemplateItem[];
+  /** 当前选中蓝图是否为只读的「默认」（seeded）蓝图。 */
+  isReadOnly: boolean;
   load: () => Promise<void>;
   select: (id: string) => Promise<void>;
   save: () => Promise<void>;
+  saveAsNew: () => Promise<void>;
   create: () => Promise<void>;
   createFromTemplate: (tplId: string) => Promise<void>;
   remove: () => Promise<void>;
@@ -84,6 +87,10 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
   } = state;
 
   const repoId = app.repoId;
+  const selectedItem = items.find((i) => i.id === selectedId) ?? null;
+  const isReadOnly =
+    selectedItem !== null &&
+    (selectedItem.origin === "seeded" || selectedItem.name.trim() === "默认");
 
   const load = useCallback(async () => {
     if (!repoId) {
@@ -124,17 +131,17 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
         // 保证"保存后热更新到布局"与"画布可读"对旧文档同样成立。
         const normalized = normalizePositions(parsed);
         if (normalized !== parsed) {
-          // 自动补齐坐标属于**装载期归一化**，不是用户编辑：必须保留内置默认标记
-          // （`default_version`），否则"打开一次编辑器"就会把库存默认蓝图变成用户图、
-          // 从而永久失去自动升级（RFC 0007：只有用户保存才移除该标记）。
-          void api
-            .blueprintSave({
-              repoId,
-              blueprintId: id,
-              name: items.find((i) => i.id === id)?.name,
-              blueprintJson: JSON.stringify(normalizeLayersForSave(normalized)),
-            })
-            .catch(() => undefined);
+          const targetItem = items.find((i) => i.id === id);
+          if (targetItem?.origin !== "seeded" && targetItem?.name.trim() !== "默认") {
+            void api
+              .blueprintSave({
+                repoId,
+                blueprintId: id,
+                name: targetItem?.name,
+                blueprintJson: JSON.stringify(normalizeLayersForSave(normalized)),
+              })
+              .catch(() => undefined);
+          }
         }
         setDoc(normalized);
         setJsonText(JSON.stringify(normalized, null, 2));
@@ -172,6 +179,10 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
   /** 校验并保存整文档（显式保存）。 */
   const save = useCallback(async () => {
     if (!repoId || !selectedId) {
+      return;
+    }
+    if (isReadOnly || name.trim() === "默认") {
+      app.status(app.t("blueprint.protectedHint"), "info");
       return;
     }
     setBusy(true);
@@ -221,6 +232,7 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
   }, [
     repoId,
     selectedId,
+    isReadOnly,
     doc,
     name,
     app,
@@ -229,6 +241,50 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
     setBusy,
     setErrors,
   ]);
+
+  /** 将当前画布另存为新的用户蓝图（用于修改只读「默认」蓝图后保存）。 */
+  const saveAsNew = useCallback(async () => {
+    if (!repoId) return;
+    const raw = window.prompt(app.t("blueprint.saveAsPrompt"), "");
+    const nextName = (raw ?? "").trim();
+    if (!nextName) return;
+    if (nextName === "默认" || nextName === "預設" || nextName === "Default") {
+      app.status(app.t("blueprint.protectedHint"), "info");
+      return;
+    }
+    setBusy(true);
+    try {
+      const prepared = normalizeLayersForSave(doc);
+      const result = await api.blueprintValidate({
+        repoId,
+        blueprintJson: JSON.stringify(prepared),
+      });
+      if (result.errors.length > 0) {
+        setErrors(result.errors);
+        app.status(
+          app.t("blueprint.invalidNotSaved", { err: result.errors.join("；") }),
+          "error",
+        );
+        return;
+      }
+      const created = await api.blueprintCreate({
+        repoId,
+        name: nextName,
+        blueprintJson: JSON.stringify(forUserSave(prepared)),
+      });
+      setErrors([]);
+      app.status(app.t("blueprint.created", { name: nextName }), "ok");
+      notifyBlueprintChangedLocally({ id: created.id, graph: prepared });
+      await load();
+      setSelectedId(created.id);
+      setName(created.name);
+      app.refresh();
+    } catch (e) {
+      app.status(app.t("blueprint.saveFailed", { err: errorTextOf(app.t, e) }), "error");
+    } finally {
+      setBusy(false);
+    }
+  }, [repoId, doc, app, load, setBusy, setErrors, setName, setSelectedId]);
 
   /**
    * 新建蓝图：默认带上**当前布局的结构骨架**（布局块 → 标签组 → 控件），
@@ -417,7 +473,7 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
   /** 静默持久化整文档（节点位置拖拽结束/一键整理后自动保存，不打扰用户）。 */
   const persistDoc = useCallback(
     (next: BlueprintGraph) => {
-      if (!repoId || !selectedId) {
+      if (!repoId || !selectedId || isReadOnly) {
         return;
       }
       void api
@@ -430,15 +486,17 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
         })
         .catch(() => undefined);
     },
-    [repoId, selectedId, name],
+    [repoId, selectedId, isReadOnly, name],
   );
 
   return {
     items,
     templates,
+    isReadOnly,
     load,
     select,
     save,
+    saveAsNew,
     create,
     createFromTemplate,
     remove,

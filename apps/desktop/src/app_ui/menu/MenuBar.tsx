@@ -61,6 +61,15 @@ export function MenuBar({
   const [open, setOpen] = useState<string | null>(null);
   const [submenu, setSubmenu] = useState<string | null>(null);
   const [layouts, setLayouts] = useState<string[]>([]);
+  const [seededLayouts, setSeededLayouts] = useState<Set<string>>(new Set());
+  const isProtectedLayoutName = useCallback(
+    (name: string) =>
+      seededLayouts.has(name) ||
+      name === "默认" ||
+      name === "預設" ||
+      name === "Default",
+    [seededLayouts],
+  );
   /** 「扩展」菜单的**已安装插件目录**（含未启用的，每个插件一行）。 */
   const [catalog, setCatalog] = useState<api.PluginCatalogItem[]>([]);
   const [extBusy, setExtBusy] = useState(false);
@@ -165,6 +174,9 @@ export function MenuBar({
         repoId ? api.layoutGetDefault({ repoId }).catch(() => null) : Promise.resolve(null),
       ]);
       setLayouts(items.map((item) => item.name));
+      setSeededLayouts(
+        new Set(items.filter((item) => item.origin === "seeded").map((item) => item.name)),
+      );
       setDefaultLayoutName(def);
       setRepoBinding(bound);
     } catch {
@@ -240,6 +252,10 @@ export function MenuBar({
     const dv = apiRef.current;
     const name = layoutName.trim();
     if (!dv || !name) {
+      return;
+    }
+    if (isProtectedLayoutName(name)) {
+      app.status(t("menubar.layout.protectedHint"), "info");
       return;
     }
     try {
@@ -749,6 +765,8 @@ export function MenuBar({
         <ContextMenu x={layoutMenu.x} y={layoutMenu.y}>
           <button
             className="menu-item"
+            disabled={isProtectedLayoutName(layoutMenu.name)}
+            title={isProtectedLayoutName(layoutMenu.name) ? t("menubar.layout.protectedHint") : undefined}
             onClick={() => {
               setRenamingLayout(layoutMenu.name);
               setRenameLayoutValue(layoutMenu.name);
@@ -759,12 +777,16 @@ export function MenuBar({
           </button>
           <button
             className="menu-item"
+            disabled={isProtectedLayoutName(layoutMenu.name)}
+            title={isProtectedLayoutName(layoutMenu.name) ? t("menubar.layout.protectedHint") : undefined}
             onClick={() => void deleteLayout(layoutMenu.name)}
           >
             {t("menubar.layout.delete")}
           </button>
           <button
             className="menu-item"
+            disabled={isProtectedLayoutName(layoutMenu.name)}
+            title={isProtectedLayoutName(layoutMenu.name) ? t("menubar.layout.protectedHint") : undefined}
             onClick={() => void updateLayout(layoutMenu.name)}
           >
             {t("menubar.layout.update")}

@@ -84,6 +84,15 @@ pub const SYSTEM_SETTING_DECLS: &[SettingDeclFact] = &[
         requires_capability: None,
     },
     SettingDeclFact {
+        id: "ui.shortcut.backInterface",
+        owner_kind: "system",
+        owner_id: None,
+        kind: "textInput",
+        scope: SettingScope::App,
+        options: &[],
+        requires_capability: None,
+    },
+    SettingDeclFact {
         id: "ui.language",
         owner_kind: "system",
         owner_id: None,

@@ -415,7 +415,9 @@ pub fn layout_import(
         with_global_mut(&state, |g| {
             let mut name = base_name.to_string();
             let mut suffix = 2;
-            while g.get_layout_preset(&name)?.is_some() {
+            while hp_global::is_reserved_default_layout_name(&name)
+                || g.get_layout_preset(&name)?.is_some()
+            {
                 name = format!("{base_name}-{suffix}");
                 suffix += 1;
             }

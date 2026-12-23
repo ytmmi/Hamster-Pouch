@@ -409,6 +409,7 @@ fn main() {
             commands::blueprint::blueprint_get,
             commands::blueprint::blueprint_get_default,
             commands::blueprint::blueprint_create,
+            commands::blueprint::blueprint_ensure_seeded,
             commands::blueprint::blueprint_save,
             commands::blueprint::blueprint_delete,
             commands::blueprint::blueprint_set_default,

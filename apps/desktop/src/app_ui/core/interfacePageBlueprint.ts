@@ -63,6 +63,11 @@ export async function saveInterfacePageBlueprint(
   targetId: string,
   doc: BlueprintGraph,
 ): Promise<void> {
+  const list = await api.blueprintList({ repoId });
+  const target = list.find((item) => item.id === targetId);
+  if (target && (target.origin === "seeded" || target.name === "默认")) {
+    throw new Error("「默认」蓝图禁止修改，请先另存为新蓝图后再编辑界面页");
+  }
   const prepared = normalizeLayersForSave(doc);
   const check = await api.blueprintValidate({
     repoId,

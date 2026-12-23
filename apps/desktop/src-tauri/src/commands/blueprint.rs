@@ -41,6 +41,7 @@ fn to_item(row: BlueprintRow) -> BlueprintItem {
         id: row.id,
         name: row.name,
         is_default: row.is_default,
+        origin: row.origin,
         schema_version: row.schema_version,
         updated_at: row.updated_at,
     }
@@ -196,6 +197,24 @@ pub(crate) fn blueprint_create(
         parse_valid(&template_json, &blueprint_registry(&state, &repo_id))?;
 
         let row = db.create_blueprint(&repo_id, name.trim(), &template_json)?;
+        emit_changed(&app, &repo_id, Some(&row.id));
+        Ok(to_item(row))
+    });
+    api_from_hp(outcome)
+}
+
+/// blueprint.ensureSeeded：系统播种或内置默认蓝图升级专用（创建/更新 `origin = 'seeded'` 的「默认」蓝图）。
+#[tauri::command]
+pub(crate) fn blueprint_ensure_seeded(
+    repo_id: String,
+    name: String,
+    blueprint_json: String,
+    state: State<AppState>,
+    app: tauri::AppHandle,
+) -> ApiResponse<BlueprintItem> {
+    let outcome = with_repo_mut(&state, &repo_id, |db| {
+        parse_valid(&blueprint_json, &blueprint_registry(&state, &repo_id))?;
+        let row = db.ensure_seeded_blueprint(&repo_id, name.trim(), &blueprint_json)?;
         emit_changed(&app, &repo_id, Some(&row.id));
         Ok(to_item(row))
     });

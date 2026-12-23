@@ -59,6 +59,8 @@ export const SETTING_KEYS = {
   aiDisplayLevel: "ai.displayLevel",
   /** AI 助手回复完成与沙箱审批提示音（默认开）。 */
   aiNotificationSound: "ai.notificationSound",
+  /** 「返回上一界面」快捷键（默认 `Escape`，可自定义）。 */
+  backInterfaceShortcut: "ui.shortcut.backInterface",
   /** 打开「关于」页时自动检查一次 GitHub 新版本（D140，默认开）。 */
   autoCheckUpdate: "ui.autoCheckUpdate",
 } as const;
@@ -459,6 +461,16 @@ export const SYSTEM_SETTING_DECLS: readonly SettingDecl[] = [
     default: DEFAULT_IMAGE_UPLOAD_BUDGET_MB,
     keywords: ["image", "upload", "budget", "memory", "上传", "预算", "显存"],
     section_key: "settings.section.performance",
+  },
+  {
+    id: SETTING_KEYS.backInterfaceShortcut,
+    category: "interface",
+    owner: { kind: "system" },
+    title_key: "settings.interface.backInterfaceShortcut",
+    kind: "textInput",
+    default: "Escape",
+    keywords: ["shortcut", "hotkey", "back", "escape", "esc", "快捷键", "返回", "上一界面"],
+    section_key: "settings.section.shortcuts",
   },
   {
     id: SETTING_KEYS.language,

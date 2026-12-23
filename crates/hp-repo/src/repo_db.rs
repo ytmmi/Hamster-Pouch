@@ -40,6 +40,8 @@ const REPO_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/repo/0020_reset_program_icons.sql"),
     // 数据统计：files.imported_at + media_play_sessions。
     include_str!("../migrations/repo/0021_stats_and_playback.sql"),
+    // 默认蓝图 origin 字段（'user' | 'seeded'）与只读保护。
+    include_str!("../migrations/repo/0022_default_blueprint_origin.sql"),
 ];
 
 /// `repo_meta` 里「某源派生参数版本」的键名前缀。

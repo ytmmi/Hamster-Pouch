@@ -267,6 +267,8 @@ pub struct BlueprintItem {
     pub id: String,
     pub name: String,
     pub is_default: bool,
+    /// `'user'` | `'seeded'`（出厂「默认」蓝图只读）。
+    pub origin: String,
     #[ts(type = "number")]
     pub schema_version: i64,
     pub updated_at: String,

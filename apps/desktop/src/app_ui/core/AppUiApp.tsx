@@ -25,7 +25,8 @@ import "dockview-react/dist/styles/dockview.css";
 import { listenHp } from "../shared/events";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PANEL_MIN_SIZE, SETTING_KEYS, resolveInterfacePagesPosition } from "@hamster-pouch/config";
-import { reconcileActiveBlueprint } from "../shared/blueprintRuntime";
+import { navigateBackLayer, reconcileActiveBlueprint } from "../shared/blueprintRuntime";
+import { matchesShortcut } from "../shared/shortcut";
 import {
   publishStructure,
   snapshotFromDockview,
@@ -123,6 +124,9 @@ export function AppUiApp(): JSX.Element {
   const interfacePagesPosition = resolveInterfacePagesPosition(
     useHostSettingValue(SETTING_KEYS.interfacePagesPosition),
   );
+  // 「返回上一界面」自定义快捷键（默认 `Escape`）。
+  const rawBackShortcut = useHostSettingValue(SETTING_KEYS.backInterfaceShortcut);
+  const backShortcut = typeof rawBackShortcut === "string" ? rawBackShortcut : "Escape";
 
   /** 当前 dockview 实例（只读用途：执行器、蓝图对账、结构快照、上下文）。 */
   const getDockview = useCallback(() => apiRef.current, []);
@@ -254,6 +258,36 @@ export function AppUiApp(): JSX.Element {
 
   // 危险操作确认弹窗
   const { confirm, askConfirm, resolveConfirm } = useConfirm();
+
+  // 全局「返回上一界面」快捷键监听（默认 Escape，可自定义）。
+  // 严格让步优先级：全屏 → 模态对话框/设置/确认框 → 已被内层消费（浮层/菜单/阅读器两栏）→ 输入框/编辑态。
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      if (document.fullscreenElement) return;
+      if (settingsOpen || confirm !== null) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (!matchesShortcut(e, backShortcut)) return;
+      if (!repoId) return;
+      void navigateBackLayer(repoId, apiRef.current).then((wentBack) => {
+        if (wentBack) {
+          e.preventDefault();
+        }
+      });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [backShortcut, confirm, repoId, settingsOpen]);
 
   const ctxValue: AppContextValue = useMemo(
     () => ({

@@ -17,9 +17,23 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::repo_db::RepoDb;
 use hp_db::{now_iso, require_nonempty, store_err, uuid};
 
-/// `blueprints` 表列清单（与迁移 0006 顺序一致）。
+/// `blueprints` 表列清单（与迁移 0006 + 0022 顺序一致）。
 const BLUEPRINT_COLUMNS: &str =
-    "id, repo_id, name, is_default, schema_version, blueprint_json, created_at, updated_at";
+    "id, repo_id, name, is_default, origin, schema_version, blueprint_json, created_at, updated_at";
+
+/// 受保护的「默认」蓝图保留名（三语）。
+pub const PROTECTED_DEFAULT_BLUEPRINT_NAMES: &[&str] = &["默认", "預設", "Default"];
+
+/// 判断名称是否命中受保护的「默认」保留名。
+pub fn is_reserved_default_blueprint_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    PROTECTED_DEFAULT_BLUEPRINT_NAMES.contains(&trimmed)
+}
+
+/// 判断蓝图行是否为受保护的出厂「默认」蓝图。
+pub fn is_protected_blueprint(row: &BlueprintRow) -> bool {
+    row.origin == "seeded" || is_reserved_default_blueprint_name(&row.name)
+}
 
 /// 归一化到当前 schema 版本（低版本文档走迁移，D52/D58）。
 fn normalize_blueprint_json(json: &str) -> HpResult<(String, i64)> {
@@ -73,6 +87,11 @@ impl RepoDb {
         require_nonempty(repo_id, "仓库 ID")?;
         require_nonempty(name, "蓝图名")?;
         require_nonempty(blueprint_json, "蓝图内容")?;
+        if is_reserved_default_blueprint_name(name) {
+            return Err(HpError::InvalidArgument(
+                "「默认」为系统保留名，请使用其他名称".into(),
+            ));
+        }
         let (blueprint_json, schema_version) = normalize_blueprint_json(blueprint_json)?;
         let now = now_iso();
         let row = BlueprintRow {
@@ -80,6 +99,7 @@ impl RepoDb {
             repo_id: repo_id.to_string(),
             name: name.to_string(),
             is_default: false,
+            origin: "user".to_string(),
             schema_version,
             blueprint_json,
             created_at: now.clone(),
@@ -88,13 +108,14 @@ impl RepoDb {
         self.conn()
             .execute(
                 "INSERT INTO blueprints
-                     (id, repo_id, name, is_default, schema_version, blueprint_json, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                     (id, repo_id, name, is_default, origin, schema_version, blueprint_json, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     row.id,
                     row.repo_id,
                     row.name,
                     row.is_default as i64,
+                    row.origin,
                     row.schema_version,
                     row.blueprint_json,
                     row.created_at,
@@ -102,6 +123,71 @@ impl RepoDb {
                 ],
             )
             .map_err(|e| store_err("写入蓝图", e))?;
+        Ok(row)
+    }
+
+    /// 系统播种 / 版本升级专用：创建或更新 `origin = 'seeded'` 的「默认」蓝图。
+    pub fn ensure_seeded_blueprint(
+        &mut self,
+        repo_id: &str,
+        name: &str,
+        blueprint_json: &str,
+    ) -> HpResult<BlueprintRow> {
+        require_nonempty(repo_id, "仓库 ID")?;
+        require_nonempty(name, "蓝图名")?;
+        require_nonempty(blueprint_json, "蓝图内容")?;
+        let (blueprint_json, schema_version) = normalize_blueprint_json(blueprint_json)?;
+        let existing_seeded = self
+            .list_blueprints(repo_id)?
+            .into_iter()
+            .find(|r| r.origin == "seeded" || is_reserved_default_blueprint_name(&r.name));
+        if let Some(mut row) = existing_seeded {
+            row.name = name.to_string();
+            row.origin = "seeded".to_string();
+            row.schema_version = schema_version;
+            row.blueprint_json = blueprint_json;
+            row.updated_at = now_iso();
+            self.conn()
+                .execute(
+                    "UPDATE blueprints
+                     SET name = ?2, origin = 'seeded', schema_version = ?3, blueprint_json = ?4, updated_at = ?5
+                     WHERE id = ?1",
+                    params![row.id, row.name, row.schema_version, row.blueprint_json, row.updated_at],
+                )
+                .map_err(|e| store_err("更新播种蓝图", e))?;
+            return Ok(row);
+        }
+        let now = now_iso();
+        let has_default = self.get_default_blueprint(repo_id)?.is_some();
+        let row = BlueprintRow {
+            id: uuid(),
+            repo_id: repo_id.to_string(),
+            name: name.to_string(),
+            is_default: !has_default,
+            origin: "seeded".to_string(),
+            schema_version,
+            blueprint_json,
+            created_at: now.clone(),
+            updated_at: now,
+        };
+        self.conn()
+            .execute(
+                "INSERT INTO blueprints
+                     (id, repo_id, name, is_default, origin, schema_version, blueprint_json, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    row.id,
+                    row.repo_id,
+                    row.name,
+                    row.is_default as i64,
+                    row.origin,
+                    row.schema_version,
+                    row.blueprint_json,
+                    row.created_at,
+                    row.updated_at,
+                ],
+            )
+            .map_err(|e| store_err("写入播种蓝图", e))?;
         Ok(row)
     }
 
@@ -154,6 +240,16 @@ impl RepoDb {
         if row.repo_id != repo_id {
             return Err(HpError::NotFound(format!("蓝图不存在: {id}")));
         }
+        if is_protected_blueprint(&row) {
+            return Err(HpError::InvalidArgument(
+                "「默认」蓝图禁止修改，请另存为新蓝图".into(),
+            ));
+        }
+        if is_reserved_default_blueprint_name(name) {
+            return Err(HpError::InvalidArgument(
+                "「默认」为系统保留名，请使用其他名称".into(),
+            ));
+        }
         row.name = name.to_string();
         row.blueprint_json = blueprint_json;
         row.schema_version = schema_version;
@@ -175,6 +271,11 @@ impl RepoDb {
     /// 删除蓝图；删除默认蓝图后 `get_default_blueprint` 返回 `None`（消费层回退内置默认）。
     pub fn delete_blueprint(&mut self, id: &str) -> HpResult<()> {
         require_nonempty(id, "蓝图 ID")?;
+        if let Some(row) = self.get_blueprint(id)?
+            && is_protected_blueprint(&row)
+        {
+            return Err(HpError::InvalidArgument("「默认」蓝图禁止删除".into()));
+        }
         let n = self
             .conn()
             .execute("DELETE FROM blueprints WHERE id = ?1", params![id])
@@ -247,10 +348,11 @@ fn row_to_blueprint(row: &Row) -> rusqlite::Result<BlueprintRow> {
         repo_id: row.get(1)?,
         name: row.get(2)?,
         is_default: is_default != 0,
-        schema_version: row.get(4)?,
-        blueprint_json: row.get(5)?,
-        created_at: row.get(6)?,
-        updated_at: row.get(7)?,
+        origin: row.get(4)?,
+        schema_version: row.get(5)?,
+        blueprint_json: row.get(6)?,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
     })
 }
 

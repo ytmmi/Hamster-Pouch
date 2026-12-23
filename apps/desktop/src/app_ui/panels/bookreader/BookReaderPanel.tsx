@@ -199,6 +199,7 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
     if (!railsOpen) return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape" && !document.fullscreenElement) {
+        e.preventDefault();
         setRailsOpen(false);
       }
     };

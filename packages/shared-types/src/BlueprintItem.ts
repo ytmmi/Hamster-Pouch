@@ -3,4 +3,8 @@
 /**
  * blueprint.list 返回元素（RFC 0007 / D30）。
  */
-export type BlueprintItem = { id: string, name: string, is_default: boolean, schema_version: number, updated_at: string, };
+export type BlueprintItem = { id: string, name: string, is_default: boolean, 
+/**
+ * `'user'` | `'seeded'`（出厂「默认」蓝图只读）。
+ */
+origin: string, schema_version: number, updated_at: string, };

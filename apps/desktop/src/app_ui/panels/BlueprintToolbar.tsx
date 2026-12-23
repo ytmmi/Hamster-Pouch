@@ -14,9 +14,11 @@ import type { BlueprintViewMode } from "./useBlueprintEditorState";
 export interface BlueprintToolbarProps {
   name: string;
   busy: boolean;
+  readOnly?: boolean;
   viewMode: BlueprintViewMode;
   onNameChange: (value: string) => void;
   onSave: () => Promise<void>;
+  onSaveAsNew?: () => Promise<void>;
   /** 一键整理：以选中节点为起始节点树状展开（起始节点位置不变）。 */
   onArrange: () => void;
   /**
@@ -41,9 +43,11 @@ export interface BlueprintToolbarProps {
 export function BlueprintToolbar({
   name,
   busy,
+  readOnly = false,
   viewMode,
   onNameChange,
   onSave,
+  onSaveAsNew,
   onArrange,
   onSyncLayout,
   onRefresh,
@@ -56,12 +60,23 @@ export function BlueprintToolbar({
     <div className="row bp-toolbar">
       <input
         value={name}
+        disabled={readOnly}
         placeholder={t("blueprint.namePlaceholder")}
         onChange={(e) => onNameChange(e.target.value)}
       />
-      <button disabled={busy} onClick={() => void onSave()}>
+      {readOnly && <span className="dim">{t("blueprint.readOnlyBadge")}</span>}
+      <button
+        disabled={busy || readOnly}
+        title={readOnly ? t("blueprint.protectedHint") : undefined}
+        onClick={() => void onSave()}
+      >
         {t("common.confirm")}
       </button>
+      {onSaveAsNew && (
+        <button disabled={busy} onClick={() => void onSaveAsNew()}>
+          {t("blueprint.saveAsNew")}
+        </button>
+      )}
       <button
         title={t("blueprint.arrangeHint")}
         onClick={onArrange}
@@ -75,13 +90,18 @@ export function BlueprintToolbar({
         {t("blueprint.refresh")}
       </button>
       <button
-        title={t("blueprint.restoreHint")}
-        disabled={busy}
+        title={readOnly ? t("blueprint.protectedHint") : t("blueprint.restoreHint")}
+        disabled={busy || readOnly}
         onClick={() => void onRestore()}
       >
         {t("blueprint.restore")}
       </button>
-      <button className="danger" onClick={() => void onRemove()}>
+      <button
+        className="danger"
+        disabled={readOnly}
+        title={readOnly ? t("blueprint.protectedHint") : undefined}
+        onClick={() => void onRemove()}
+      >
         {t("blueprint.removeNode")}
       </button>
       <button onClick={onToggleView}>

@@ -105,8 +105,8 @@ fn file_upsert_get_and_media_info_migration() {
         Some(r#"{"format":{"duration":"1.5"}}"#)
     );
 
-    // 迁移 0021 已生效：schema_version 应为 21（0001..0021）
-    assert_eq!(db.schema_version().expect("读版本失败"), 21);
+    // 迁移 0022 已生效：schema_version 应为 22（0001..0022）
+    assert_eq!(db.schema_version().expect("读版本失败"), 22);
 
     db.close().expect("关闭失败");
 }

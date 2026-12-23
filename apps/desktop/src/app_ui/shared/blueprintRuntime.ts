@@ -35,8 +35,13 @@ import {
   subscribeBlueprintRevision,
 } from "./blueprintRevision";
 
-/** 内置默认蓝图在仓库中的名称（种子时使用；与 i18n「默认蓝图」一致）。 */
-const DEFAULT_BLUEPRINT_NAME = "默认蓝图";
+import {
+  pushLayerHistory,
+  popLayerHistory,
+} from "./layerHistory";
+
+/** 内置默认蓝图在仓库中的名称（种子时使用；与 i18n「默认」一致，且只读保护）。 */
+const DEFAULT_BLUEPRINT_NAME = "默认";
 
 /** 生效蓝图装载结果：`loaded=false` 表示指定蓝图不可用（消费层可回退默认）。 */
 export interface LoadedBlueprint {
@@ -56,6 +61,11 @@ export interface BlueprintLoadApi {
     repoId: string;
     name: string;
     blueprintJson?: string;
+  }): Promise<{ id: string; name: string; is_default: boolean }>;
+  blueprintEnsureSeeded?(args: {
+    repoId: string;
+    name: string;
+    blueprintJson: string;
   }): Promise<{ id: string; name: string; is_default: boolean }>;
   blueprintSave(args: {
     repoId: string;
@@ -224,13 +234,21 @@ async function loadActiveBlueprintInner(
       `[blueprint] load repo=${repoId} requested=${blueprintId ?? "(default)"} doc=${doc ? doc.length : "null"}`,
     );
     if (!doc && !blueprintId) {
-      // 无默认蓝图：以内置默认补种（默认蓝图是运行时行为来源，必须存在）。
-      const created = await client.blueprintCreate({
-        repoId,
-        name: DEFAULT_BLUEPRINT_NAME,
-        blueprintJson: JSON.stringify(DEFAULT_BLUEPRINT),
-      });
-      await client.blueprintSetDefault({ repoId, blueprintId: created.id });
+      // 无默认蓝图：以内置默认补种（默认蓝图是运行时行为来源，必须存在且只读保护）。
+      const created = client.blueprintEnsureSeeded
+        ? await client.blueprintEnsureSeeded({
+            repoId,
+            name: DEFAULT_BLUEPRINT_NAME,
+            blueprintJson: JSON.stringify(DEFAULT_BLUEPRINT),
+          })
+        : await client.blueprintCreate({
+            repoId,
+            name: DEFAULT_BLUEPRINT_NAME,
+            blueprintJson: JSON.stringify(DEFAULT_BLUEPRINT),
+          });
+      if (!created.is_default) {
+        await client.blueprintSetDefault({ repoId, blueprintId: created.id });
+      }
       doc = await client.blueprintGetDefault({ repoId });
       if (isStale()) {
         return { graph: activeGraph ?? DEFAULT_BLUEPRINT, loaded: false };
@@ -263,21 +281,37 @@ async function loadActiveBlueprintInner(
         `[blueprint] obsolete v${parsed.default_version} → upgrade; list=${list.length} default=${def?.id ?? "none"}`,
       );
       if (def) {
-        await client.blueprintSave({
-          repoId,
-          blueprintId: def.id,
-          name: def.name,
-          blueprintJson: upgradedJson,
-        });
+        if (client.blueprintEnsureSeeded) {
+          await client.blueprintEnsureSeeded({
+            repoId,
+            name: DEFAULT_BLUEPRINT_NAME,
+            blueprintJson: upgradedJson,
+          });
+        } else {
+          await client.blueprintSave({
+            repoId,
+            blueprintId: def.id,
+            name: def.name,
+            blueprintJson: upgradedJson,
+          });
+        }
         trace(`[blueprint] upgraded default persisted id=${def.id}`);
       } else if (!blueprintId) {
         // 默认标记缺失（异常库存）：补种内置默认并设为默认，保证运行时行为来源存在。
-        const created = await client.blueprintCreate({
-          repoId,
-          name: DEFAULT_BLUEPRINT_NAME,
-          blueprintJson: upgradedJson,
-        });
-        await client.blueprintSetDefault({ repoId, blueprintId: created.id });
+        const created = client.blueprintEnsureSeeded
+          ? await client.blueprintEnsureSeeded({
+              repoId,
+              name: DEFAULT_BLUEPRINT_NAME,
+              blueprintJson: upgradedJson,
+            })
+          : await client.blueprintCreate({
+              repoId,
+              name: DEFAULT_BLUEPRINT_NAME,
+              blueprintJson: upgradedJson,
+            });
+        if (!created.is_default) {
+          await client.blueprintSetDefault({ repoId, blueprintId: created.id });
+        }
         trace(`[blueprint] re-seeded default id=${created.id}`);
       }
       if (isStale()) {
@@ -458,8 +492,13 @@ export async function switchLayer(
   repoId: string,
   layerKey: string,
   dv: DockviewApi | null,
+  options?: { recordHistory?: boolean },
 ): Promise<boolean> {
-  const same = activeLayer === layerKey;
+  const prevLayer = activeLayer;
+  const same = prevLayer === layerKey;
+  if (!same && options?.recordHistory !== false && prevLayer) {
+    pushLayerHistory(repoId, prevLayer, layerKey);
+  }
   setCurrentLayerKey(layerKey);
   try {
     await api.blueprintCurrentLayerSet(repoId, layerKey);
@@ -473,6 +512,20 @@ export async function switchLayer(
     reconcileActiveBlueprint(dv);
   }
   return applied;
+}
+
+/** 返回上一界面（由自定义快捷键 `ui.shortcut.backInterface` 触发，默认 `Escape`）。 */
+export async function navigateBackLayer(
+  repoId: string,
+  dv: DockviewApi | null,
+): Promise<boolean> {
+  const validKeys = currentLayers().map((l) => l.key);
+  const prev = popLayerHistory(repoId, activeLayer, validKeys);
+  if (!prev) {
+    return false;
+  }
+  await switchLayer(repoId, prev, dv, { recordHistory: false });
+  return true;
 }
 
 /**

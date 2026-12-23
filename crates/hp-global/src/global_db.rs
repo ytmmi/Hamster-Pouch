@@ -19,7 +19,22 @@ const GLOBAL_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/global/0004_layout_layers.sql"),
     include_str!("../migrations/global/0005_layout_presets.sql"),
     include_str!("../migrations/global/0006_ai_assistant.sql"),
+    include_str!("../migrations/global/0007_default_layout_protection.sql"),
 ];
+
+/// 受保护的「默认」布局保留名（三语）。
+pub const PROTECTED_DEFAULT_LAYOUT_NAMES: &[&str] = &["默认", "預設", "Default"];
+
+/// 判断名称是否命中受保护的「默认」保留名。
+pub fn is_reserved_default_layout_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    PROTECTED_DEFAULT_LAYOUT_NAMES.contains(&trimmed)
+}
+
+/// 判断预设行是否为受保护的出厂「默认」布局。
+pub fn is_protected_layout(preset: &LayoutPresetRow) -> bool {
+    preset.origin == "seeded" || is_reserved_default_layout_name(&preset.name)
+}
 
 /// 仓库注册表行。
 #[derive(Debug, Clone, PartialEq)]
@@ -260,8 +275,21 @@ impl GlobalDb {
             return Err(HpError::InvalidArgument("布局内容必须是 JSON 对象".into()));
         }
 
+        if is_reserved_default_layout_name(name) {
+            return Err(HpError::InvalidArgument(
+                "「默认」布局禁止修改，请另存为新布局".into(),
+            ));
+        }
+
         let mut preset = match self.get_layout_preset(name)? {
-            Some(existing) => existing,
+            Some(existing) => {
+                if is_protected_layout(&existing) {
+                    return Err(HpError::InvalidArgument(
+                        "「默认」布局禁止修改，请另存为新布局".into(),
+                    ));
+                }
+                existing
+            }
             None => LayoutPresetRow {
                 id: uuid(),
                 name: name.to_string(),
@@ -344,6 +372,13 @@ impl GlobalDb {
     /// 设置（覆盖）某预设绑定的蓝图 ID 列表（预设级，作用于全部层）。
     pub fn set_layout_blueprints(&mut self, name: &str, blueprint_ids: &[String]) -> HpResult<()> {
         require_nonempty(name, "布局名")?;
+        if let Some(existing) = self.get_layout_preset(name)?
+            && is_protected_layout(&existing)
+        {
+            return Err(HpError::InvalidArgument(
+                "「默认」布局禁止修改，请另存为新布局".into(),
+            ));
+        }
         let json = serde_json::to_string(blueprint_ids)
             .map_err(|e| HpError::Store(format!("序列化蓝图绑定失败: {e}")))?;
         let n = self
@@ -402,6 +437,18 @@ impl GlobalDb {
     pub fn rename_layout_preset(&mut self, name: &str, new_name: &str) -> HpResult<()> {
         require_nonempty(name, "布局名")?;
         require_nonempty(new_name, "新布局名")?;
+        if let Some(existing) = self.get_layout_preset(name)?
+            && is_protected_layout(&existing)
+        {
+            return Err(HpError::InvalidArgument(
+                "「默认」布局禁止修改，请另存为新布局".into(),
+            ));
+        }
+        if new_name != name && is_reserved_default_layout_name(new_name) {
+            return Err(HpError::InvalidArgument(
+                "「默认」为系统保留名，请使用其他名称".into(),
+            ));
+        }
         if new_name != name && self.get_layout_preset(new_name)?.is_some() {
             return Err(HpError::AlreadyExists(format!("布局已存在: {new_name}")));
         }
@@ -424,6 +471,9 @@ impl GlobalDb {
         let preset = self
             .get_layout_preset(name)?
             .ok_or_else(|| HpError::NotFound(format!("布局不存在: {name}")))?;
+        if is_protected_layout(&preset) {
+            return Err(HpError::InvalidArgument("「默认」布局禁止删除".into()));
+        }
         if self.default_layout_id()?.as_deref() == Some(preset.id.as_str()) {
             return Err(HpError::InvalidArgument(format!(
                 "布局「{name}」是应用级默认，先设为其他默认再删除"
@@ -456,6 +506,9 @@ impl GlobalDb {
         let preset = self
             .get_layout_preset(name)?
             .ok_or_else(|| HpError::NotFound(format!("布局不存在: {name}")))?;
+        if is_protected_layout(&preset) {
+            return Err(HpError::InvalidArgument("「默认」布局禁止删除".into()));
+        }
         self.conn
             .execute(
                 "INSERT INTO app_settings (key, value) VALUES ('layout.default', ?1)
@@ -609,15 +662,15 @@ impl GlobalDb {
             )
             .map_err(|e| store_err("读取播种布局", e))?;
         let mut replaced = false;
-        if current != canonical {
+        if current != canonical || seeded_name != name {
             let bindings = serde_json::to_string(blueprint_ids)
                 .map_err(|e| HpError::Store(format!("序列化蓝图绑定失败: {e}")))?;
             self.conn
                 .execute(
                     "UPDATE layout_presets
-                        SET layers_json = ?2, blueprint_ids_json = ?3, updated_at = ?4
+                        SET name = ?2, layers_json = ?3, blueprint_ids_json = ?4, updated_at = ?5
                       WHERE id = ?1",
-                    params![id, canonical, bindings, now_iso()],
+                    params![id, name, canonical, bindings, now_iso()],
                 )
                 .map_err(|e| store_err("替换播种布局", e))?;
             replaced = true;
@@ -635,7 +688,7 @@ impl GlobalDb {
         Ok(SeedOutcome {
             seeded: false,
             replaced,
-            name: Some(seeded_name),
+            name: Some(name.to_string()),
         })
     }
 

@@ -57,6 +57,19 @@ export function blueprintCreate(args: BlueprintCreateArgs): Promise<BlueprintIte
   });
 }
 
+/** 系统播种 / 升级内置「默认」蓝图（`origin = 'seeded'`）。 */
+export function blueprintEnsureSeeded(args: {
+  repoId: string;
+  name: string;
+  blueprintJson: string;
+}): Promise<BlueprintItem> {
+  return invokeApi<BlueprintItem>("blueprint_ensure_seeded", {
+    repoId: args.repoId,
+    name: args.name,
+    blueprintJson: args.blueprintJson,
+  });
+}
+
 /** 整文档保存（校验后，可改名）。 */
 export function blueprintSave(args: BlueprintSaveArgs): Promise<BlueprintItem> {
   return invokeApi<BlueprintItem>("blueprint_save", {

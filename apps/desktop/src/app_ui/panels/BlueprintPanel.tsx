@@ -101,9 +101,11 @@ export function BlueprintPanel({ api: panelApi }: BlueprintPanelProps = {}): JSX
               <BlueprintToolbar
                 name={state.name}
                 busy={state.busy}
+                readOnly={docs.isReadOnly}
                 viewMode={state.viewMode}
                 onNameChange={state.setName}
                 onSave={docs.save}
+                onSaveAsNew={docs.saveAsNew}
                 onArrange={edits.onArrange}
                 onSyncLayout={edits.onSyncLayout}
                 onRefresh={onRefresh}

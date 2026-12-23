@@ -219,16 +219,26 @@ fn seed_is_created_once_and_only_unmodified_seed_is_replaced() {
         r#"{"v":2}"#
     );
 
-    // 用户保存后 origin 转为 user，不再被新版本覆盖。
-    g.save_layout_layer("默认布局", "", r#"{"v":"user"}"#)
-        .expect("用户保存失败");
-    let untouched = g
-        .ensure_seeded_layout("默认布局", r#"{"":{"v":3}}"#, &[])
-        .expect("播种检查失败");
-    assert!(!untouched.replaced);
+    // 新契约：「默认」/ seeded 布局只读保护，用户禁止修改、重命名、删除。
+    assert_code(
+        g.save_layout_layer("默认布局", "", r#"{"v":"user"}"#),
+        "validation",
+    );
+    assert_code(
+        g.save_layout_layer("默认", "", r#"{"v":"user"}"#),
+        "validation",
+    );
+    assert_code(g.rename_layout_preset("默认布局", "改名"), "validation");
+    assert_code(g.delete_layout_preset("默认布局"), "validation");
+    // 系统播种入口仍可将其规范更名为「默认」并升级内容。
+    let upgraded = g
+        .ensure_seeded_layout("默认", r#"{"":{"v":3}}"#, &[])
+        .expect("系统升级播种失败");
+    assert!(upgraded.replaced);
+    assert_eq!(g.default_layout_name().unwrap().as_deref(), Some("默认"));
     assert_eq!(
-        g.get_layout_layer("默认布局", "").unwrap().unwrap(),
-        r#"{"v":"user"}"#
+        g.get_layout_layer("默认", "").unwrap().unwrap(),
+        r#"{"v":3}"#
     );
 }
 

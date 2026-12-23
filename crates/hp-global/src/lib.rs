@@ -7,4 +7,7 @@ mod global_db;
 mod plugin_repo;
 
 pub use ai_assistant_repo::{AiCheckpointRow, AiMessageRow, AiSessionRow, NewAiMessage};
-pub use global_db::{GlobalDb, LayoutPresetRow, RepoRow, SeedOutcome};
+pub use global_db::{
+    GlobalDb, LayoutPresetRow, RepoRow, SeedOutcome, is_protected_layout,
+    is_reserved_default_layout_name,
+};

@@ -160,10 +160,10 @@ export async function syncBlueprintFromLayout(
       (i) => i.is_default,
     );
     if (!defaultItem) {
-      // 无默认蓝图 → 先种子内置默认再同步。
-      const created = await api.blueprintCreate({
+      // 无默认蓝图 → 先播种内置「默认」再同步到用户克隆。
+      const created = await api.blueprintEnsureSeeded({
         repoId,
-        name: "默认蓝图",
+        name: "默认",
         blueprintJson: JSON.stringify(makeEmptyBlueprint()),
       });
       await api.blueprintSetDefault({ repoId, blueprintId: created.id });
@@ -174,6 +174,18 @@ export async function syncBlueprintFromLayout(
         return null;
       }
       doc = diffLayoutIntoBlueprint(dv, doc, layerKey);
+    }
+    // 只读保护：禁止直接修改「默认」（seeded）蓝图；若默认蓝图受保护，则克隆一份新的用户蓝图。
+    if (defaultItem.origin === "seeded" || defaultItem.name === "默认") {
+      const cloneName = `${defaultItem.name}-自定义-${Date.now().toString(36).slice(-4)}`;
+      const cloned = await api.blueprintCreate({
+        repoId,
+        name: cloneName,
+        blueprintJson: JSON.stringify(
+          forUserSave(normalizeLayersForSave(doc)),
+        ),
+      });
+      return cloned.id;
     }
     await api.blueprintSave({
       repoId,

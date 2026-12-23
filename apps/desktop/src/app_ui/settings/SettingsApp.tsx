@@ -28,6 +28,7 @@ import {
 import * as api from "../shared/api";
 import { errorTextOf } from "../shared/api/response";
 import { SwitchToggle } from "../shared/SwitchToggle";
+import { shortcutFromEvent } from "../shared/shortcut";
 import { useApp } from "../core/AppContext";
 import { publishSettingChanged } from "../core/settingChangeStore";
 import type { Translate, TranslationKey } from "../i18n";
@@ -445,6 +446,27 @@ function SettingRow({
           </select>
         );
       default:
+        if (decl.id.startsWith("ui.shortcut.")) {
+          return (
+            <input
+              type="text"
+              readOnly
+              disabled={locked}
+              value={typeof value === "string" ? value : ""}
+              placeholder={t("settings.interface.shortcutRecordHint")}
+              title={t("settings.interface.shortcutRecordHint")}
+              onKeyDown={(e) => {
+                if (e.key === "Tab") return;
+                e.preventDefault();
+                e.stopPropagation();
+                const recorded = shortcutFromEvent(e.nativeEvent);
+                if (recorded) {
+                  onWrite(decl, recorded);
+                }
+              }}
+            />
+          );
+        }
         return (
           <input
             type="text"

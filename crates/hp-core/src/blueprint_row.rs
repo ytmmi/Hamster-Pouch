@@ -12,6 +12,8 @@ pub struct BlueprintRow {
     pub repo_id: String,
     pub name: String,
     pub is_default: bool,
+    /// `'user'` | `'seeded'`（出厂内置「默认」蓝图禁止用户修改/删除）。
+    pub origin: String,
     pub schema_version: i64,
     pub blueprint_json: String,
     pub created_at: String,
