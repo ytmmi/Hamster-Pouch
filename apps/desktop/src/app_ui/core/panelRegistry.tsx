@@ -27,6 +27,8 @@ import { BookPreviewPanel } from "../panels/bookpreview/BookPreviewPanel";
 import { BookReaderPanel } from "../panels/bookreader/BookReaderPanel";
 import { ColorPanel } from "../panels/ColorPanel";
 import { ImageViewerPanel } from "../panels/imageviewer/ImageViewerPanel";
+import { MangaPreviewPanel } from "../panels/mangapreview/MangaPreviewPanel";
+import { MangaReaderPanel } from "../panels/mangareader/MangaReaderPanel";
 import { MediaPlayerPanel } from "../panels/MediaPlayerPanel";
 import { MusicPlayerPanel } from "../panels/MusicPlayerPanel";
 import { MediaPreviewPanel } from "../panels/MediaPreviewPanel";
@@ -103,9 +105,9 @@ const RENDERERS: Record<BuiltinPanelId, (ctx: PanelRenderCtx) => JSX.Element> = 
   programpreview: (ctx) => <ProgramPreviewPanel api={ctx.api} />,
   // 程序档案（D262）：持有面板设置（样式 / 统计开关），同样需要激活状态。
   programprofile: (ctx) => <ProgramProfilePanel api={ctx.api} />,
-  mangapreview: () => <div />,
+  mangapreview: () => <MangaPreviewPanel />,
   mangaprofile: () => <div />,
-  mangareader: () => <div />,
+  mangareader: () => <MangaReaderPanel />,
   bookprofile: () => <div />,
   stats: (ctx) => <StatsPanel api={ctx.api} />,
   tasks: () => <TaskPanel />,
