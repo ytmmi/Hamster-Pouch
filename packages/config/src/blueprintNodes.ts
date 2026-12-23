@@ -686,6 +686,9 @@ export const PANEL_CLASS_MEDIA_TYPE_DOMAINS: Readonly<
   // 与 Rust `class_media_types_for_panel("programpreview")` 的
   // `PANEL_CLASS_TYPES_PROGRAMPREVIEW` **逐项一致（含顺序）**。
   programpreview: ["unlimited", "program", "empty"],
+  mangapreview: ["unlimited", "folder", "archive", "pdf", "empty"],
+  mangaprofile: ["unlimited", "button", "image", "tag", "empty"],
+  bookprofile: ["unlimited", "button", "image", "tag", "empty"],
 };
 
 /**
@@ -709,6 +712,9 @@ export const PANEL_CLASS_MEDIA_TYPE_DEFAULTS: Readonly<Record<string, BlueprintM
   albums: "album",
   sources: "source",
   programpreview: "unlimited",
+  mangapreview: "unlimited",
+  mangaprofile: "button",
+  bookprofile: "button",
 };
 
 /**

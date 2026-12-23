@@ -2,6 +2,7 @@
 
 pub mod data_check;
 mod derivatives;
+mod manga_folder;
 mod media_type;
 mod scan_compute;
 mod scan_pool;

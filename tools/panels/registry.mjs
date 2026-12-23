@@ -44,8 +44,8 @@ check(
   titleMismatch.map((s) => `${s.id}: ${config.PANEL_TITLES[s.id]} != ${s.titleKey}`).join(" | "),
 );
 check(
-  "内置面板恰好 21 个",
-  builtinIds.length === 21,
+  "内置面板恰好 25 个",
+  builtinIds.length === 25,
   `实际 ${builtinIds.length}`,
 );
 
@@ -71,8 +71,17 @@ const hasClassTrue = config.BUILTIN_PANEL_SPECS.filter((s) => s.hasClass).map((s
 //   面板 ⊃ 类目 ⊃ 对象 ⊃ 标记）。若 `false`，整条链从类目处就断了——那两个新标记
 //   在程序预览里根本挂不上去。
 check(
-  "has_class：内置面板中 sources / albums / media / bookpreview / programpreview 为 true（面板标准第 5.1 节）",
-  eqList(hasClassTrue, ["sources", "albums", "media", "bookpreview", "programpreview"]),
+  "has_class：内置面板中 sources / albums / media / bookpreview / programpreview / mangapreview / mangaprofile / bookprofile 为 true（面板标准第 5.1 节）",
+  eqList(hasClassTrue, [
+    "sources",
+    "albums",
+    "media",
+    "bookpreview",
+    "programpreview",
+    "mangapreview",
+    "mangaprofile",
+    "bookprofile",
+  ]),
   `has_class=true: ${hasClassTrue.join(",") || "（无）"}`,
 );
 

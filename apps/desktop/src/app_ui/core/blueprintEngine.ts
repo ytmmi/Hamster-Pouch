@@ -349,6 +349,19 @@ export class BlueprintEngine {
       return node.panel_id === target.panelId;
     }
     if (node.type === "class") {
+      // 上报方若带 panelId，则类目必须归属于同一面板（防止跨面板同名类目串线）。
+      if (target.panelId !== undefined) {
+        const controlNode = node.control
+          ? this.findNode(graph, node.control)
+          : undefined;
+        if (
+          controlNode?.type === "control" &&
+          controlNode.panel_id &&
+          controlNode.panel_id !== target.panelId
+        ) {
+          return false;
+        }
+      }
       // **两端的语义档位（D136）**：
       // - `unlimited`（无限制）**匹配一切媒体类型**——跳过类型比较，任何上报都算命中；
       // - `empty`（空）**排除全部**——直接不命中（用于"暂时停用这条类目链"：

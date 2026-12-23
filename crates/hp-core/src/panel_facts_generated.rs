@@ -15,7 +15,7 @@
 /// 一条内置面板事实：`(id, has_class, overlay_content, multiple_per_interface)`。
 pub type BuiltinPanelFact = (&'static str, bool, bool, bool);
 
-pub const BUILTIN_PANEL_FACTS: [BuiltinPanelFact; 21] = [
+pub const BUILTIN_PANEL_FACTS: [BuiltinPanelFact; 25] = [
     // (id, has_class, overlay_content, multiple_per_interface)
     ("repo", false, true, true),
     ("sources", true, true, true),
@@ -33,6 +33,10 @@ pub const BUILTIN_PANEL_FACTS: [BuiltinPanelFact; 21] = [
     ("music", false, true, true),
     ("programpreview", true, true, true),
     ("programprofile", false, true, true),
+    ("mangapreview", true, true, true),
+    ("mangaprofile", true, true, true),
+    ("mangareader", false, true, true),
+    ("bookprofile", true, true, true),
     ("stats", false, true, true),
     ("tasks", false, true, true),
     ("plugins", false, true, true),

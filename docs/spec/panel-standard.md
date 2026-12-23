@@ -8,7 +8,7 @@
 
 | 术语 | 指代 | 谁可注册 | 枚举 / 落点 |
 | --- | --- | --- | --- |
-| **面板（Panel）** | dockview 承载单元：仓库、源、相册、媒体预览、图书预览、查看器、**图书阅读器**、图像查看器、元数据、标签/评分、tag表、色彩参考、媒体播放器、**音乐播放器**、**程序预览**、**程序档案**、**数据统计**、任务、插件、蓝图、**AI 助手** | **宿主内置 21 个面板 + 插件可注册** | 蓝图节点枚举 `control`（**不变**）；`PANEL_IDS` / `panel_layouts` 表 |
+| **面板（Panel）** | dockview 承载单元：仓库、源、相册、媒体预览、图书预览、查看器、**图书阅读器**、图像查看器、元数据、标签/评分、tag表、色彩参考、媒体播放器、**音乐播放器**、**程序预览**、**程序档案**、**漫画预览**、**漫画档案**、**漫画阅读器**、**图书档案**、**数据统计**、任务、插件、蓝图、**AI 助手** | **宿主内置 25 个面板 + 插件可注册** | 蓝图节点枚举 `control`（**不变**）；`PANEL_IDS` / `panel_layouts` 表 |
 | **控件（Control）** | 面板**内部**的标准 UI 单元（26 种） | **仅宿主**（D62） | 控件 schema 的 `kind` |
 | **类目（Category）** | 面板内部条目分类（原显示名「类」） | 宿主 | 蓝图节点枚举 `class`（**不变**） |
 
@@ -42,7 +42,7 @@
 
 | 关注点 | 权威实现 | 说明 |
 | --- | --- | --- |
-| 面板注册表（内置 21） | `packages/config/src/panels.ts`（`PanelSpec` / `BUILTIN_PANEL_SPECS`） | **已升级为可注册结构**（2026-09 落地）：`registerPluginPanels` / `unregisterPluginPanels` / `allPanels` 在 `:721` / `:736` / `:746` |
+| 面板注册表（内置 25） | `packages/config/src/panels.ts`（`PanelSpec` / `BUILTIN_PANEL_SPECS`） | **已升级为可注册结构**（2026-09 落地）：`registerPluginPanels` / `unregisterPluginPanels` / `allPanels` 在 `:721` / `:736` / `:746` |
 | 面板 → 组件映射 | `apps/desktop/src/app_ui/core/panelRegistry.tsx`（`allPanelDefs` / `useDockComponents`） | **动态注册路径已落地**（2026-09）：dock 组件按 `allPanels()` 派生，`AppUiApp` 直接消费 |
 | 面板注册的 manifest 侧 | `crates/hp-core/src/plugin_contribution.rs`（`ContributionKind::Panel`） | 声明参数扩展见 `docs/spec/plugin-standard.md` 第 4 节 |
 | 面板校验 | `crates/hp-core/src/plugin_validate.rs`（`PluginManifest::validate`；清单结构在 `plugin.rs`） | 硬错误清单见本文第 7 节 |
@@ -56,8 +56,8 @@
 | `category` | 中文 | 含义 | 内置成员 |
 | --- | --- | --- | --- |
 | `source` | 仓库与源 | 仓库、源、相册的归属与组织 | `repo`、`sources`、`albums` |
-| `media` | 媒体与查看 | 看/听媒体本体 | `media`、`bookpreview`、`viewer`、`bookreader`、`imageviewer`、`player`、`music`、`color` |
-| `info` | 信息与元数据 | 描述与检索 | `metadata`、`tags`、`tagtable` |
+| `media` | 媒体与查看 | 看/听媒体本体 | `media`、`bookpreview`、`mangapreview`、`viewer`、`bookreader`、`mangareader`、`imageviewer`、`player`、`music`、`color` |
+| `info` | 信息与元数据 | 描述与检索 | `metadata`、`tags`、`tagtable`、`mangaprofile`、`bookprofile` |
 | `system` | 系统与插件 | 应用自身与扩展 | `tasks`、`plugins`、`blueprint`、`aiassistant` |
 | `other` | 其它 | **兜底分类**：未归类或插件自带分类 | 未分类的插件面板 |
 

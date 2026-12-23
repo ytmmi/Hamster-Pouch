@@ -70,6 +70,10 @@ export const zhCN = {
   "panel.music": "音乐播放器",
   "panel.programpreview": "程序预览",
   "panel.programprofile": "程序档案",
+  "panel.mangapreview": "漫画预览",
+  "panel.mangaprofile": "漫画档案",
+  "panel.mangareader": "漫画阅读器",
+  "panel.bookprofile": "图书档案",
   // 程序预览 / 程序档案（D262，2026-12-08）。
   "program.preview.add": "添加程序",
   "program.preview.candidates": "未登记的程序候选",
@@ -998,6 +1002,10 @@ export const zhCN = {
   "blueprint.mediaType.album": "相册",
   "blueprint.mediaType.source": "源",
   "blueprint.mediaType.program": "程序",
+  "blueprint.mediaType.folder": "文件夹",
+  "blueprint.mediaType.archive": "压缩包",
+  "blueprint.mediaType.button": "按钮",
+  "blueprint.mediaType.tag": "标签",
   // D136 追加的两个**特殊**类目类型（取值域 7 → 9，D 线负责扩 `BLUEPRINT_MEDIA_TYPES`）：
   // `unlimited` = 无限制（匹配一切媒体类型）、`empty` = 空（排除全部）。
   // 文案先就位：这两个值由 `BLUEPRINT_MEDIA_TYPES` 动态渲染，键先加不会因取值域未扩而报错。

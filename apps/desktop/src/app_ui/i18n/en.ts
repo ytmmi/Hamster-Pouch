@@ -85,6 +85,10 @@ export const en: Record<keyof DictZhCN, string> = {
   "panel.music": "Music Player",
   "panel.programpreview": "Program Preview",
   "panel.programprofile": "Program Profile",
+  "panel.mangapreview": "Manga Preview",
+  "panel.mangaprofile": "Manga Profile",
+  "panel.mangareader": "Manga Reader",
+  "panel.bookprofile": "Book Profile",
   // Program preview / profile (D262).
   "program.preview.add": "Add program",
   "program.preview.candidates": "Unregistered program candidates",
@@ -999,6 +1003,10 @@ export const en: Record<keyof DictZhCN, string> = {
   "blueprint.mediaType.unlimited": "Unlimited",
   "blueprint.mediaType.empty": "Empty",
   "blueprint.mediaType.program": "Program",
+  "blueprint.mediaType.folder": "Folder",
+  "blueprint.mediaType.archive": "Archive",
+  "blueprint.mediaType.button": "Button",
+  "blueprint.mediaType.tag": "Tag",
   // Subclass formats (`subclass.format`): the three subclasses under the Text category.
   "blueprint.format.epub": "EPUB",
   "blueprint.format.txt": "TXT",

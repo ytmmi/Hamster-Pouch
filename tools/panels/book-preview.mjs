@@ -148,10 +148,25 @@ check(
 
 // ==================== 三轴模型：类目 / 子类 / 标记（D102）====================
 check(
-  "类目取值域 10 项（D136 追加 unlimited 顶端 / empty 底端，含 text / pdf / album / source / program）；子类取值域按类目分域（text → epub / txt / md，其余无子类）",
+  "类目取值域 14 项（D136 追加 unlimited 顶端 / empty 底端，含 text / pdf / album / source / program / folder / archive / button / tag）；子类取值域按类目分域（text → epub / txt / md，其余无子类）",
   eqList(
     [...config.BLUEPRINT_MEDIA_TYPES],
-    ["unlimited", "image", "video", "audio", "text", "pdf", "album", "source", "program", "empty"],
+    [
+      "unlimited",
+      "image",
+      "video",
+      "audio",
+      "text",
+      "pdf",
+      "album",
+      "source",
+      "program",
+      "folder",
+      "archive",
+      "button",
+      "tag",
+      "empty",
+    ],
   ) &&
     eqList([...config.subclassFormatsFor("text")], ["epub", "txt", "md"]) &&
     // 其余类目类型**没有**子类取值域（该类目下不能建子类）。
@@ -398,6 +413,9 @@ check(
       // 程序预览（D262 裁决 7）：分域只有两端档位，缺省取 `unlimited`——
       // 新建类目的缺省应当是"什么程序都收"，`empty` 会让新建的类目什么都不收。
       programpreview: "unlimited",
+      mangapreview: "unlimited",
+      mangaprofile: "button",
+      bookprofile: "button",
     }) &&
     JSON.stringify(config.PANEL_CLASS_MEDIA_TYPES) ===
       JSON.stringify(config.PANEL_CLASS_MEDIA_TYPE_DEFAULTS),
@@ -839,7 +857,7 @@ check(
     const source = readFileSync(join(ROOT, "crates/hp-core/src/source.rs"), "utf8");
     return (
       // ① `multimedia` 的收集合里显式排除了书与程序（不再是 `return false` 的早退）。
-      /AlbumMediaType::Multimedia => !file_type\.is_book\(\) && !file_type\.is_program\(\)/.test(
+      /AlbumMediaType::Multimedia =>\s*\{\s*matches!\(\s*file_type,\s*MediaType::Image \| MediaType::Video \| MediaType::Audio\s*\)\s*\}/.test(
         albumSrc,
       ) &&
       // ② `unlimited` 恒真。
@@ -889,11 +907,11 @@ check(
     readFileSync(join(ROOT, "crates/hp-scanner/src/scan_task.rs"), "utf8"),
   ) &&
     // 缩略图：PDF 的封面走 `book.meta` 的磁盘缓存，索引期**不**产出缩略图。
-    /MediaType::Text \| MediaType::Pdf(?: \| MediaType::Program)? => false/.test(FILE_BRIDGE_SRC) &&
+    /MediaType::Text\s*\|\s*MediaType::Pdf(?:\s*\|\s*MediaType::(?:Program|Archive|Folder))*\s*=> false/.test(FILE_BRIDGE_SRC) &&
     // 缩略图格式表：文本与 PDF 都没有缩略图（`hp-media`）。
     // **音频不在这一支**（2026-10-17 / D115）：它有自己的波形图格式
     // （`ThumbFormat::WaveformPng`，见下一条断言），因此这里的取值域只含文本与 PDF。
-    /MediaType::Text \| MediaType::Pdf(?: \| MediaType::Program)? => None/.test(
+    /MediaType::Text\s*\|\s*MediaType::Pdf(?:\s*\|\s*MediaType::(?:Program|Archive|Folder))*\s*=> None/.test(
       readFileSync(join(ROOT, "crates/hp-media/src/cache.rs"), "utf8"),
     ),
 );

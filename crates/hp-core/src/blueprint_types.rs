@@ -159,7 +159,7 @@ impl fmt::Display for NodeType {
 /// `unlimited` 匹配一切（排首项）、`empty` 排除全部（排末项，用于"暂时停用这条类目链"）。
 ///
 /// 这是**并集**：具体面板能用哪些类型由 [`class_media_types_for_panel`] 按面板收窄。
-pub const CLASS_MEDIA_TYPES: [&str; 10] = [
+pub const CLASS_MEDIA_TYPES: [&str; 14] = [
     "unlimited",
     "image",
     "video",
@@ -169,6 +169,10 @@ pub const CLASS_MEDIA_TYPES: [&str; 10] = [
     "album",
     "source",
     "program",
+    "folder",
+    "archive",
+    "button",
+    "tag",
     "empty",
 ];
 
@@ -198,6 +202,9 @@ pub fn class_media_types_for_panel(panel_id: &str) -> &'static [&'static str] {
         "albums" => &PANEL_CLASS_TYPES_ALBUMS,
         "sources" => &PANEL_CLASS_TYPES_SOURCES,
         "programpreview" => &PANEL_CLASS_TYPES_PROGRAMPREVIEW,
+        "mangapreview" => &PANEL_CLASS_TYPES_MANGAPREVIEW,
+        "mangaprofile" => &PANEL_CLASS_TYPES_MANGAPROFILE,
+        "bookprofile" => &PANEL_CLASS_TYPES_BOOKPROFILE,
         _ => &CLASS_MEDIA_TYPES,
     }
 }
@@ -220,6 +227,9 @@ pub fn class_media_type_default_for_panel(panel_id: &str) -> &'static str {
         // 新建类目的缺省应当是"什么程序都收"，而 `empty` 会让新建的类目
         // **什么都不收**（"看起来建成了、实际是空的"）。
         "programpreview" => "unlimited",
+        "mangapreview" => "unlimited",
+        "mangaprofile" => "button",
+        "bookprofile" => "button",
         _ => "image",
     }
 }
@@ -240,6 +250,16 @@ const PANEL_CLASS_TYPES_SOURCES: [&str; 3] = ["unlimited", "source", "empty"];
 ///
 /// 与 TS `PANEL_CLASS_MEDIA_TYPE_DOMAINS.programpreview` **逐项一致（含顺序）**。
 const PANEL_CLASS_TYPES_PROGRAMPREVIEW: [&str; 3] = ["unlimited", "program", "empty"];
+
+/// 漫画预览的类目类型域：文件夹 / 压缩包 / PDF。
+const PANEL_CLASS_TYPES_MANGAPREVIEW: [&str; 5] =
+    ["unlimited", "folder", "archive", "pdf", "empty"];
+
+/// 漫画档案的类目类型域：按钮（开始/继续阅读、预览）/ 图像（封面）/ 标签。
+const PANEL_CLASS_TYPES_MANGAPROFILE: [&str; 5] = ["unlimited", "button", "image", "tag", "empty"];
+
+/// 图书档案的类目类型域：按钮（开始/继续阅读）/ 图像（封面）/ 标签。
+const PANEL_CLASS_TYPES_BOOKPROFILE: [&str; 5] = ["unlimited", "button", "image", "tag", "empty"];
 
 /// 该类目类型在当前面板里是否**属于该面板的分域**（D135 硬错误判据）。
 ///

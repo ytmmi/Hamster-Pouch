@@ -193,6 +193,11 @@ export const BLUEPRINT_MEDIA_TYPES = [
   "source",
   // 程序预览（`programpreview`）的条目分类：一个类目 = 一组程序。
   "program",
+  // 漫画预览（`mangapreview`）与作品档案（`mangaprofile` / `bookprofile`）对象类目。
+  "folder",
+  "archive",
+  "button",
+  "tag",
   // 空（D136）：类目排除全部媒体类型。放末项——它是最窄的一档（什么都不收）。
   "empty",
 ] as const;

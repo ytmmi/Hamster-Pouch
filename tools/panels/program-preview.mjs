@@ -399,7 +399,7 @@ export default async function run() {
       /AlbumMediaType::Unlimited\s*=>\s*true/.test(
         readFileSync(join(ROOT, "crates/hp-core/src/album.rs"), "utf8"),
       ) &&
-      /AlbumMediaType::Multimedia\s*=>\s*!file_type\.is_book\(\)\s*&&\s*!file_type\.is_program\(\)/.test(
+      /AlbumMediaType::Multimedia\s*=>\s*\{\s*matches!\(\s*file_type,\s*MediaType::Image\s*\|\s*MediaType::Video\s*\|\s*MediaType::Audio\s*\)\s*\}/.test(
         readFileSync(join(ROOT, "crates/hp-core/src/album.rs"), "utf8"),
       ) &&
       /AlbumMediaType::Program\s*=>\s*file_type\.is_program\(\)/.test(

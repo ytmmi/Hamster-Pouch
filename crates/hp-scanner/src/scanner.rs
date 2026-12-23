@@ -14,9 +14,8 @@ use std::time::{Duration, Instant};
 
 use hp_core::{
     FileId, FileIndexRow, FileMark, HpError, HpResult, MediaType, ScanStrategy, Source,
-    ThumbStatus, VerifyStatus, program_probe::path_hits_vendored_dir, time::now_iso,
+    ThumbStatus, VerifyStatus, program_probe::path_hits_vendored_dir,
 };
-use hp_hash::{ContentHash, PerceptualHash};
 use hp_media::{ThumbnailCache, encode_palette_json, palette_is_locked};
 use hp_pathrule::is_excluded_path;
 use hp_repo::{RepoDb, ScanPrepareRow};
@@ -760,58 +759,13 @@ impl Scanner {
             strategy = next_strategy;
         }
 
-        // 4. 扫描期发现的直接含图目录（A2 裁决：不剪枝，子图继续正常索引，
-        //    同时为每个非根、非排除的直接含图目录维护 `media_type = 'folder'` 行并默认打 `manga`）。
-        let mut manga_folder_paths: Vec<String> = Vec::new();
-        {
-            let mut seen_dirs: HashSet<String> = HashSet::new();
-            for prep in &prepared_list {
-                if prep.excluded || prep.media_type != MediaType::Image {
-                    continue;
-                }
-                if let Some((parent, _)) = prep.relative_path.rsplit_once('/') {
-                    if !parent.is_empty() && seen_dirs.insert(parent.to_string()) {
-                        manga_folder_paths.push(parent.to_string());
-                    }
-                }
-            }
-        }
-        for rel_dir in &manga_folder_paths {
-            let folder_id = match db.get_file_by_path(source_id, rel_dir)? {
-                Some(row) => row.id.as_str().to_string(),
-                None => {
-                    let id = FileId::generate();
-                    let now = now_iso();
-                    db.upsert_file(&FileIndexRow {
-                        id: id.clone(),
-                        source_id: hp_core::SourceId::from_raw(source_id),
-                        relative_path: rel_dir.clone(),
-                        media_type: MediaType::Folder,
-                        content_hash: None,
-                        content_hash_algo: None,
-                        content_hash_algo_version: None,
-                        perceptual_hash: None,
-                        perceptual_hash_algo: None,
-                        perceptual_hash_algo_version: None,
-                        size: 0,
-                        mtime: now.clone(),
-                        scan_time: now,
-                        verify_status: VerifyStatus::Ok,
-                        thumb_status: ThumbStatus::NotGenerated,
-                        missing_status: 0,
-                        media_info_json: None,
-                        width: None,
-                        height: None,
-                        marks: Vec::new(),
-                    })?;
-                    outcome.indexed += 1;
-                    id.as_str().to_string()
-                }
-            };
-            if !db.is_mark_dismissed(&folder_id, "manga")? {
-                db.add_file_mark(&folder_id, "manga")?;
-            }
-        }
+        // 4. 扫描期发现的直接含图目录（A2 裁决：不剪枝，子图继续正常索引）。
+        let manga_folder_paths = crate::manga_folder::record_direct_image_folders(
+            db,
+            source_id,
+            &prepared_list,
+            &mut outcome,
+        )?;
 
         // 4b. 缺失检测：索引里有、这次**没遍历到**、且磁盘上确实没有 → 标记 missing（RFC 0001）。
         //
@@ -1080,7 +1034,7 @@ impl Scanner {
             Some(id) => FileId::from_raw(id),
             None => FileId::generate(),
         };
-        let row = self.build_row(
+        let row = crate::manga_folder::build_file_row(
             id.clone(),
             source,
             &prep.relative_path,
@@ -1148,7 +1102,7 @@ impl Scanner {
         size: i64,
         mtime: &str,
     ) -> HpResult<()> {
-        let row = self.build_row(
+        let row = crate::manga_folder::build_file_row(
             FileId::generate(),
             source,
             relative_path,
@@ -1194,47 +1148,6 @@ impl Scanner {
         }
 
         db.upsert_file(row)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn build_row(
-        &self,
-        id: FileId,
-        source: &Source,
-        relative_path: &str,
-        media_type: MediaType,
-        marks: Vec<FileMark>,
-        size: i64,
-        mtime: &str,
-        content: Option<ContentHash>,
-        perceptual: Option<PerceptualHash>,
-        verify_status: VerifyStatus,
-        thumb_status: ThumbStatus,
-        media_info_json: Option<String>,
-        dims: Option<(u32, u32)>,
-    ) -> FileIndexRow {
-        FileIndexRow {
-            id,
-            source_id: source.id.clone(),
-            relative_path: relative_path.to_string(),
-            media_type,
-            marks,
-            content_hash: content.as_ref().map(|c| c.value.clone()),
-            content_hash_algo: content.as_ref().map(|c| c.algo.clone()),
-            content_hash_algo_version: content.as_ref().map(|c| c.algo_version),
-            perceptual_hash: perceptual.as_ref().map(|p| p.value.clone()),
-            perceptual_hash_algo: perceptual.as_ref().map(|p| p.algo.clone()),
-            perceptual_hash_algo_version: perceptual.as_ref().map(|p| p.algo_version),
-            size,
-            mtime: mtime.to_string(),
-            width: dims.map(|(w, _)| w),
-            height: dims.map(|(_, h)| h),
-            scan_time: now_iso(),
-            verify_status,
-            thumb_status,
-            missing_status: 0,
-            media_info_json,
-        }
     }
 }
 

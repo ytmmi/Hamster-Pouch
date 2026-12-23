@@ -398,19 +398,20 @@ export async function runRustBlueprintNodeChecks() {
     const rustMediaTypes = rustStrArrayOrdered(typesSrc, "CLASS_MEDIA_TYPES");
     const tsMediaTypes = [...config.BLUEPRINT_MEDIA_TYPES];
     check(
-      "D136：类目类型取值域 TS `BLUEPRINT_MEDIA_TYPES` ↔ Rust `CLASS_MEDIA_TYPES` 逐项相等（10 项，含顺序）",
+      "D136：类目类型取值域 TS `BLUEPRINT_MEDIA_TYPES` ↔ Rust `CLASS_MEDIA_TYPES` 逐项相等（14 项，含顺序）",
       rustMediaTypes !== null &&
-        rustMediaTypes.length === 10 &&
-        tsMediaTypes.length === 10 &&
+        rustMediaTypes.length === 14 &&
+        tsMediaTypes.length === 14 &&
         tsMediaTypes.every((v, i) => v === rustMediaTypes[i]),
       rustMediaTypes === null
         ? "Rust CLASS_MEDIA_TYPES 解析失败（常量名解析不出值）"
         : `TS=${tsMediaTypes.join(",")} Rust=${rustMediaTypes.join(",")}`,
     );
-    // 取值域本身：**10 项、顺序固定**。D135 追加 `album`/`source`；D136 追加 `unlimited`（**顶端**，
-    // 匹配一切、最粗一档）与 `empty`（**底端**，排除全部）；程序预览追加 `program`。
+    // 取值域本身：**14 项、顺序固定**。D135 追加 `album`/`source`；D136 追加 `unlimited`（**顶端**，
+    // 匹配一切、最粗一档）与 `empty`（**底端**，排除全部）；程序预览追加 `program`；
+    // 漫画预览与作品档案追加 `folder` / `archive` / `button` / `tag`。
     check(
-      "D136：类目类型取值域是 10 项且顺序固定（unlimited 在顶端、empty 在底端）",
+      "D136：类目类型取值域是 14 项且顺序固定（unlimited 在顶端、empty 在底端）",
       eqList(tsMediaTypes, [
         "unlimited",
         "image",
@@ -421,6 +422,10 @@ export async function runRustBlueprintNodeChecks() {
         "album",
         "source",
         "program",
+        "folder",
+        "archive",
+        "button",
+        "tag",
         "empty",
       ]) && tsMediaTypes[0] === "unlimited" && tsMediaTypes.at(-1) === "empty",
       `实际 ${tsMediaTypes.join(",")}`,

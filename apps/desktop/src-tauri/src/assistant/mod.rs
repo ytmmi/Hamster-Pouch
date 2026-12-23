@@ -1,5 +1,6 @@
 //! AI 助手运行时核心：流式对话、工具调度、沙箱审批阻塞、上下文压缩与回合检查点。
 
+pub(crate) mod blueprint_guide;
 pub(crate) mod checkpoint;
 pub(crate) mod compression;
 pub(crate) mod dpapi;
@@ -369,7 +370,9 @@ fn run_turn_loop(
          规则：\n\
          1. 修改蓝图前必须先调用 blueprint_validate 校验，若有 errors 必须修正后才可保存。\n\
          2. 仅使用工具返回的真实 ID 与路径，严禁臆造。\n\
-         3. 回答简洁清晰，使用用户当前语言。"
+         3. 回答简洁清晰，使用用户当前语言。\n\
+         {}",
+        self::blueprint_guide::BLUEPRINT_LINKAGE_GUIDE
     );
 
     let mut had_writes = false;

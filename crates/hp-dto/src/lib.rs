@@ -16,10 +16,12 @@ use ts_rs::TS;
 mod player;
 mod program;
 mod stats;
+mod work;
 
 pub use player::*;
 pub use program::*;
 pub use stats::*;
+pub use work::*;
 
 /// repo.create / repo.open 返回。
 #[derive(Serialize, TS)]

@@ -84,6 +84,10 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "panel.music": "音樂播放器",
   "panel.programpreview": "程式預覽",
   "panel.programprofile": "程式檔案",
+  "panel.mangapreview": "漫畫預覽",
+  "panel.mangaprofile": "漫畫檔案",
+  "panel.mangareader": "漫畫閱讀器",
+  "panel.bookprofile": "圖書檔案",
   // 程式預覽 / 程式檔案（D262）。
   "program.preview.add": "新增程式",
   "program.preview.candidates": "未登記的程式候選",
@@ -988,6 +992,10 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "blueprint.mediaType.unlimited": "無限制",
   "blueprint.mediaType.empty": "空",
   "blueprint.mediaType.program": "程式",
+  "blueprint.mediaType.folder": "資料夾",
+  "blueprint.mediaType.archive": "壓縮檔",
+  "blueprint.mediaType.button": "按鈕",
+  "blueprint.mediaType.tag": "標籤",
   // 子類格式（`subclass.format`）：文字類目下的三個子類。
   "blueprint.format.epub": "EPUB",
   "blueprint.format.txt": "TXT",

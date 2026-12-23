@@ -979,7 +979,7 @@ check(
       // 清点与清理必须成对：少一项只会让进度条总数偏小（不报错，因此更要有断言）。
       /marks: count\("file_marks"\)\?/.test(purge) &&
       /annotations: count\("reader_annotations"\)\?/.test(purge) &&
-      /self\.marks\s*\n?\s*\+ self\.annotations/.test(purge) &&
+      /self\.marks\s*\n?\s*(?:\+ self\.mark_dismissed\s*\n?\s*)?\+ self\.annotations/.test(purge) &&
       /"file_marks" => removed\.marks = n/.test(purge) &&
       /"reader_annotations" => removed\.annotations = n/.test(purge)
     );
