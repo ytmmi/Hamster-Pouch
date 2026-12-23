@@ -12,6 +12,7 @@ import { invokeApi } from "./call";
 
 import type {
   FileTagsResult,
+  ParentChildTagResult,
   TagAddArgs,
   TagDetachArgs,
   TagForFileArgs,
@@ -24,7 +25,34 @@ import type {
   TagRelationRemoveArgs,
   TagRemoveArgs,
   TagTreeNode,
+  TagWithParentsItem,
 } from "../types";
+
+/** 列出文件的全部标签（人工 + 自动）及各自的层级父标签名 */
+export function tagFileWithParents(
+  repoId: string,
+  fileId: string,
+): Promise<TagWithParentsItem[]> {
+  return invokeApi<TagWithParentsItem[]>("tag_file_with_parents", {
+    repoId,
+    fileId,
+  });
+}
+
+/** 为对象添加「父：子1 子2」父子标签并建立层级关系 */
+export function tagAddParentChild(
+  repoId: string,
+  fileId: string,
+  parentName: string,
+  childNames: string[],
+): Promise<ParentChildTagResult> {
+  return invokeApi<ParentChildTagResult>("tag_add_parent_child", {
+    repoId,
+    fileId,
+    parentName,
+    childNames,
+  });
+}
 
 /** 给文件批量添加人工 tag */
 export function tagAdd(args: TagAddArgs): Promise<void> {

@@ -265,6 +265,8 @@ fn main() {
             commands::tag::tag_create_root,
             commands::tag::tag_create_child,
             commands::tag::tag_create_sibling,
+            commands::tag::tag_file_with_parents,
+            commands::tag::tag_add_parent_child,
             commands::tag::tag_move,
             commands::tag::tag_detach,
             commands::tag::tag_delete,

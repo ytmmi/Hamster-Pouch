@@ -4,9 +4,10 @@ import { zhCNProgram } from "./zh-CN.program";
 import { zhCNMediaColor } from "./zh-CN.mediaColor";
 import { zhCNAi } from "./zh-CN.ai";
 import { zhCNIface } from "./zh-CN.iface";
+import { zhCNWork } from "./zh-CN.work";
 import { statsZhCN } from "./stats"; import { playerZhCN } from "./playerKeys";
 export const zhCN = {
-  ...zhCNSource, ...zhCNProgram, ...zhCNMediaColor, ...zhCNAi, ...zhCNIface, ...playerZhCN,
+  ...zhCNSource, ...zhCNProgram, ...zhCNMediaColor, ...zhCNAi, ...zhCNIface, ...zhCNWork, ...playerZhCN,
 
   "app.name": "仓鼠颊",
 

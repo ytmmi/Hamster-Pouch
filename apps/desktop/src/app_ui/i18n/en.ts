@@ -16,6 +16,7 @@ import { enMediaColor } from "./en.mediaColor";
 import { playerEn } from "./playerKeys";
 import { enAi } from "./en.ai";
 import { enIface } from "./en.iface";
+import { enWork } from "./en.work";
 import { statsEn } from "./stats";
 
 export const en: Record<keyof DictZhCN, string> = {
@@ -24,6 +25,7 @@ export const en: Record<keyof DictZhCN, string> = {
   ...enMediaColor,
   ...enAi,
   ...enIface,
+  ...enWork,
   ...playerEn,
 
   "app.name": "Hamster Pouch",

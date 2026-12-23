@@ -19,8 +19,14 @@ import {
 } from "react";
 
 import { useApp } from "../../core/AppContext";
-import { tagAdd, tagRemove, tagTree } from "../../shared/api";
+import { tagAdd, tagFileWithParents, tagRemove, tagTree } from "../../shared/api";
 import { errorTextOf } from "../../shared/api/response";
+import { ParentChildTagSection } from "../shared/ParentChildTagSection";
+import {
+  PROGRAM_PARENT_TAG_PRESETS,
+  partitionFileTags,
+  type TagWithParentsLike,
+} from "../shared/parentChildTags";
 import {
   programTagCandidates,
   writeProgramTag,
@@ -58,6 +64,8 @@ export function ProgramTagBlock({
   const { t } = useApp();
   /** 仓库 tag 词库（树）。 */
   const [tree, setTree] = useState<ProgramTagTreeNode[]>([]);
+  /** 文件的完整标签（含父标签信息，用于 A4 去重分区）。 */
+  const [tagsWithParents, setTagsWithParents] = useState<TagWithParentsLike[]>([]);
   /** 写操作进行中（按钮禁用，避免重复提交）。 */
   const [busy, setBusy] = useState(false);
   /** 是否正在通过 `+` 出现的临时圆角矩形输入。 */
@@ -83,6 +91,31 @@ export function ProgramTagBlock({
   useEffect(() => {
     void loadTree();
   }, [loadTree]);
+
+  const loadTagsWithParents = useCallback(async () => {
+    if (!repoId || !fileId) {
+      setTagsWithParents([]);
+      return;
+    }
+    try {
+      setTagsWithParents(await tagFileWithParents(repoId, fileId));
+    } catch {
+      setTagsWithParents([]);
+    }
+  }, [repoId, fileId]);
+
+  useEffect(() => {
+    void loadTagsWithParents();
+  }, [loadTagsWithParents, tags]);
+
+  const partitioned = useMemo(
+    () => partitionFileTags(tagsWithParents),
+    [tagsWithParents],
+  );
+  const plainTagNames = useMemo(
+    () => (tagsWithParents.length > 0 ? partitioned.plain.map((x) => x.name) : [...tags]),
+    [tagsWithParents, partitioned.plain, tags],
+  );
 
   useEffect(() => {
     if (drafting) {
@@ -238,12 +271,24 @@ export function ProgramTagBlock({
 
   return (
     <section className="pf-block" data-block="tags">
+      <ParentChildTagSection
+        repoId={repoId}
+        fileId={fileId}
+        groups={partitioned.grouped}
+        presets={PROGRAM_PARENT_TAG_PRESETS}
+        onChanged={async () => {
+          await onChanged();
+          await loadTagsWithParents();
+        }}
+        onSynced={onSynced}
+        onError={onError}
+      />
       <h2 className="pf-block-title">{t("program.profile.tags")}</h2>
       <div className="pf-chips">
-        {tags.length === 0 && !drafting && (
+        {plainTagNames.length === 0 && !drafting && (
           <span className="pf-collapsed">{t("program.profile.tagsEmpty")}</span>
         )}
-        {tags.map((tag) => (
+        {plainTagNames.map((tag) => (
           <span key={tag} className="pf-chip pf-chip-tag">
             {tag}
             {/* 摘除这一个 tag（`tag.remove`）：与标记块的「从菜单里取消」是两条路径。 */}

@@ -373,3 +373,105 @@ pub(crate) fn tag_detach(tag_id: String, state: State<AppState>) -> ApiResponse<
 pub(crate) fn tag_delete(tag_id: String, state: State<AppState>) -> ApiResponse<()> {
     api_from_hp(with_repo_mut(&state, "", |db| db.delete_tag(&tag_id)))
 }
+
+/// tag.fileWithParents：返回某文件的全部标签（人工 + 自动）及各自的层级父标签名。
+#[tauri::command]
+pub(crate) fn tag_file_with_parents(
+    repo_id: String,
+    file_id: String,
+    state: State<AppState>,
+) -> ApiResponse<Vec<hp_dto::TagWithParentsItem>> {
+    api_from_hp(with_repo(&state, &repo_id, |db| {
+        let mut out = Vec::new();
+        for tag in db.list_tags_for_file(&file_id)? {
+            let parents = db
+                .list_parent_tags(tag.id.as_str())?
+                .into_iter()
+                .map(|p| p.name)
+                .collect();
+            out.push(hp_dto::TagWithParentsItem {
+                tag_id: tag.id.as_str().to_string(),
+                name: tag.name,
+                parent_names: parents,
+                source: "user".into(),
+            });
+        }
+        for tag in db.list_auto_tags_for_file(&file_id)? {
+            let parents = db
+                .list_parent_tags(tag.id.as_str())?
+                .into_iter()
+                .map(|p| p.name)
+                .collect();
+            out.push(hp_dto::TagWithParentsItem {
+                tag_id: tag.id.as_str().to_string(),
+                name: tag.name,
+                parent_names: parents,
+                source: "auto".into(),
+            });
+        }
+        Ok(out)
+    }))
+}
+
+/// tag.addParentChild：为对象添加「父：子1 子2」父子标签并建立层级关系。
+#[tauri::command]
+pub(crate) fn tag_add_parent_child(
+    repo_id: String,
+    file_id: String,
+    parent_name: String,
+    child_names: Vec<String>,
+    state: State<AppState>,
+) -> ApiResponse<hp_dto::ParentChildTagResult> {
+    api_from_hp(with_repo_mut(&state, &repo_id, |db| {
+        let parent_trimmed = parent_name.trim();
+        if parent_trimmed.is_empty() {
+            return Err(HpError::InvalidArgument("父标签名不能为空".into()));
+        }
+        if db.get_file(&file_id)?.is_none() {
+            return Err(HpError::NotFound(format!("目标对象不存在: {file_id}")));
+        }
+        let mut cleaned_children: Vec<String> = Vec::new();
+        for raw in child_names {
+            let name = raw.trim();
+            if !name.is_empty() && !cleaned_children.iter().any(|x| x == name) {
+                cleaned_children.push(name.to_string());
+            }
+        }
+        if cleaned_children.is_empty() {
+            return Err(HpError::InvalidArgument("至少需要一个子标签名".into()));
+        }
+
+        let parent = match db.find_tag_by_name(&repo_id, parent_trimmed)? {
+            Some(existing) => existing,
+            None => db.create_tag(&repo_id, parent_trimmed, None)?,
+        };
+        let mut child_tag_ids = Vec::new();
+        let mut child_names_out = Vec::new();
+        for child_name in cleaned_children {
+            let child = match db.find_tag_by_name(&repo_id, &child_name)? {
+                Some(existing) => existing,
+                None => db.create_tag(&repo_id, &child_name, None)?,
+            };
+            if child.id.as_str() != parent.id.as_str() {
+                match db.add_tag_relation(
+                    &repo_id,
+                    parent.id.as_str(),
+                    child.id.as_str(),
+                    TagRelationKind::Hierarchy,
+                ) {
+                    Ok(_) | Err(HpError::AlreadyExists(_)) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            db.add_file_tag(&file_id, child.id.as_str())?;
+            child_tag_ids.push(child.id.as_str().to_string());
+            child_names_out.push(child.name);
+        }
+        Ok(hp_dto::ParentChildTagResult {
+            parent_tag_id: parent.id.as_str().to_string(),
+            parent_name: parent.name,
+            child_tag_ids,
+            child_names: child_names_out,
+        })
+    }))
+}
