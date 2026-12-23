@@ -173,3 +173,20 @@ export function fileReveal(args: {
     fileId: args.fileId,
   });
 }
+
+/** 为源内任意文件夹添加或取消标记（enabled=true 时自动确保文件夹行存在）。 */
+export function fileMarkFolder(
+  repoId: string,
+  sourceId: string,
+  relativePath: string,
+  mark: string,
+  enabled: boolean,
+): Promise<string> {
+  return invokeApi<string>("file_mark_folder", {
+    repoId,
+    sourceId,
+    relativePath,
+    mark,
+    enabled,
+  });
+}

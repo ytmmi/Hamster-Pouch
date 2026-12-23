@@ -35,6 +35,8 @@ hp-book = { path = "../../../crates/hp-book" }
 # PDF 的首页封面 / 逐页栅格化 / 元数据：`book.meta` 与 `book.content` 用（`crates/hp-pdf`）。
 # 纯 Rust 实现（`hayro`），不引入 pdfium / mupdf 那类运行期原生库（D20）。
 hp-pdf = { path = "../../../crates/hp-pdf" }
+# 漫画压缩包（zip/cbz/7z/cb7/rar/cbr）、文件夹章节聚合与自然排序。
+hp-manga = { path = "../../../crates/hp-manga" }
 hp-album = { path = "../../../crates/hp-album" }
 hp-fsops = { path = "../../../crates/hp-fsops" }
 hp-plugin-host = { path = "../../../crates/hp-plugin-host" }

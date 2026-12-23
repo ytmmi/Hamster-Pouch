@@ -26,3 +26,5 @@ export * from "./stats";
 export * from "./app";
 export * from "./assistant";
 export * from "./update";
+export * from "./manga";
+export * from "./work";

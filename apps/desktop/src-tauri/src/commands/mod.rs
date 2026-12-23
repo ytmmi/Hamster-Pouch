@@ -20,6 +20,7 @@ pub(crate) mod fsops;
 // 语义在前端 `shared/interfacePages.ts`，桥接层不解析内容。
 pub(crate) mod interface_pages;
 pub(crate) mod layout;
+pub(crate) mod manga;
 // 内置 MCP 服务的命令面（D119）：只有"看状态 / 立即重应用"两条——
 // 启停本身由设置项 `mcp.*` 驱动，不给命令开第二个开关。
 pub(crate) mod mcp;
@@ -57,3 +58,4 @@ pub(crate) mod tag;
 pub(crate) mod tagdict;
 pub(crate) mod task_shell;
 pub(crate) mod update;
+pub(crate) mod work;

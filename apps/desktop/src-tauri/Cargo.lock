@@ -2005,6 +2005,7 @@ dependencies = [
  "hp-dto",
  "hp-fsops",
  "hp-global",
+ "hp-manga",
  "hp-media",
  "hp-pdf",
  "hp-plugin-host",

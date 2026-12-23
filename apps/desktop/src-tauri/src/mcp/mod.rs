@@ -32,6 +32,7 @@ pub(crate) mod jsonrpc;
 pub(crate) mod player_tools;
 pub(crate) mod protocol;
 pub(crate) mod tools;
+pub(crate) mod work_tools;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
