@@ -42,6 +42,8 @@ const REPO_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/repo/0021_stats_and_playback.sql"),
     // 默认蓝图 origin 字段（'user' | 'seeded'）与只读保护。
     include_str!("../migrations/repo/0022_default_blueprint_origin.sql"),
+    // 作品档案、阅读会话与自动标记取消记忆。
+    include_str!("../migrations/repo/0023_work_profiles.sql"),
 ];
 
 /// `repo_meta` 里「某源派生参数版本」的键名前缀。

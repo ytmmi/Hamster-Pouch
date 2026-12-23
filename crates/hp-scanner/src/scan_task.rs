@@ -353,7 +353,7 @@ pub fn compute(prepared: &Prepared, options: &ScanOptions) -> Computed {
         // 万一某条路径（未来的 watcher / 手工重扫 / 插件直调）把程序行送进来，
         // 这里必须给出"无哈希、无缩略图、无派生数据"的空产物，而不是去 hash 一个目录
         // （`hash_file` 对目录会失败并把它标成 `unreadable`，那会让程序行显示成"损坏"）。
-        MediaType::Program => Computed::default(),
+        MediaType::Program | MediaType::Archive | MediaType::Folder => Computed::default(),
     }
 }
 

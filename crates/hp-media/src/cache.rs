@@ -61,7 +61,11 @@ impl ThumbFormat {
             MediaType::Image => Some(ThumbFormat::Webp),
             MediaType::Video => Some(ThumbFormat::Jpeg),
             MediaType::Audio => Some(ThumbFormat::WaveformPng),
-            MediaType::Text | MediaType::Pdf | MediaType::Program => None,
+            MediaType::Text
+            | MediaType::Pdf
+            | MediaType::Program
+            | MediaType::Archive
+            | MediaType::Folder => None,
         }
     }
 }

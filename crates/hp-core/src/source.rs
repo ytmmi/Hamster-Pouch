@@ -80,6 +80,11 @@ pub enum MediaType {
     /// 它**不是**类目类型的新取值：`CLASS_MEDIA_TYPES` 仍 9 项
     /// （程序类目用 `unlimited`，细分交给 `game` / `tool` 标记，见 D262 裁决 7）。
     Program,
+    /// 压缩包（`zip` / `cbz` / `7z` / `cb7` / `rar` / `cbr`，含图像的无加密包默认打 `manga` 标记）。
+    Archive,
+    /// 文件夹级条目（例如被识别或标记为漫画的图像文件夹 / 合集父文件夹）。
+    /// 与 `Program` 同样指向**目录**，因此磁盘操作命令一律经 [`MediaType::is_dir_entry`] 拒绝。
+    Folder,
 }
 
 impl MediaType {
@@ -92,6 +97,8 @@ impl MediaType {
             MediaType::Text => "text",
             MediaType::Pdf => "pdf",
             MediaType::Program => "program",
+            MediaType::Archive => "archive",
+            MediaType::Folder => "folder",
         }
     }
 
@@ -104,6 +111,8 @@ impl MediaType {
             "text" => Some(MediaType::Text),
             "pdf" => Some(MediaType::Pdf),
             "program" => Some(MediaType::Program),
+            "archive" => Some(MediaType::Archive),
+            "folder" => Some(MediaType::Folder),
             _ => None,
         }
     }
@@ -133,6 +142,20 @@ impl MediaType {
     /// 将来若出现第二种"文件夹级"条目（例如压缩包挂载点），改这一处即可。
     pub fn is_program(&self) -> bool {
         *self == MediaType::Program
+    }
+
+    /// 该类型是否指向**目录**（`Program` 或 `Folder`）。
+    /// 凡按 `relative_path` 拼绝对路径去读写文件或操作磁盘的入口必须经它拒绝。
+    pub fn is_dir_entry(&self) -> bool {
+        matches!(self, MediaType::Program | MediaType::Folder)
+    }
+
+    /// 该类型是否可作为**漫画来源**（压缩包、文件夹或 PDF）。
+    pub fn is_manga_source(&self) -> bool {
+        matches!(
+            self,
+            MediaType::Archive | MediaType::Folder | MediaType::Pdf
+        )
     }
 }
 

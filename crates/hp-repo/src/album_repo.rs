@@ -645,7 +645,8 @@ impl RepoDb {
              WHERE s.repo_id = ?2
                AND s.mounted = 1
                AND f.missing_status = 0
-               AND (   (?3 = 1 AND f.media_type = 'image')
+               AND (   (?3 = 1 AND ?4 = 1 AND ?5 = 1 AND ?6 = 1 AND ?7 = 1)
+                    OR (?3 = 1 AND f.media_type = 'image')
                     OR (?4 = 1 AND f.media_type = 'video')
                     OR (?5 = 1 AND f.media_type = 'audio')
                     OR (?6 = 1 AND f.media_type IN ('text', 'pdf'))
@@ -813,7 +814,8 @@ impl RepoDb {
              WHERE s.repo_id = ?2
                AND s.mounted = 1
                AND f.missing_status = 0
-               AND (   (?3 = 1 AND f.media_type = 'image')
+               AND (   (?3 = 1 AND ?4 = 1 AND ?5 = 1 AND ?6 = 1 AND ?7 = 1)
+                    OR (?3 = 1 AND f.media_type = 'image')
                     OR (?4 = 1 AND f.media_type = 'video')
                     OR (?5 = 1 AND f.media_type = 'audio')
                     OR (?6 = 1 AND f.media_type IN ('text', 'pdf'))

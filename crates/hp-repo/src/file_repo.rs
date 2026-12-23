@@ -661,6 +661,8 @@ impl RepoDb {
         // 为什么它当初不在：程序这一档是 D262 才加的，而 `query_files` 的旗标集合
         // 从那时起就没跟着加。**"少一个取值"在这里不是"少一个选项"，而是"这一档永远筛不出来"**。
         let want_program = filter.media_types.contains(&MediaType::Program) as i64;
+        let want_archive = filter.media_types.contains(&MediaType::Archive) as i64;
+        let want_folder = filter.media_types.contains(&MediaType::Folder) as i64;
         // 键集谓词：`(relative_path, source_id, id) > (游标三元组)`，展开写以避开行值比较的方言差异。
         let after = cursor.map(|_| {
             "(f.relative_path > ?10
@@ -674,13 +676,15 @@ impl RepoDb {
              WHERE s.repo_id = ?1
                AND s.mounted = 1
                AND f.missing_status = 0
-               AND ((?2 = 0 AND ?3 = 0 AND ?4 = 0 AND ?5 = 0 AND ?6 = 0 AND ?14 = 0)
+               AND ((?2 = 0 AND ?3 = 0 AND ?4 = 0 AND ?5 = 0 AND ?6 = 0 AND ?14 = 0 AND ?15 = 0 AND ?16 = 0)
                     OR (?2 = 1 AND f.media_type = 'image')
                     OR (?3 = 1 AND f.media_type = 'video')
                     OR (?4 = 1 AND f.media_type = 'audio')
                     OR (?5 = 1 AND f.media_type = 'text')
                     OR (?6 = 1 AND f.media_type = 'pdf')
-                    OR (?14 = 1 AND f.media_type = 'program'))
+                    OR (?14 = 1 AND f.media_type = 'program')
+                    OR (?15 = 1 AND f.media_type = 'archive')
+                    OR (?16 = 1 AND f.media_type = 'folder'))
                AND (?7 IS NULL OR f.source_id = ?7)
                AND (?8 IS NULL OR f.relative_path LIKE ?8 ESCAPE '\\')
                AND (?9 = 0 OR {after})
@@ -711,13 +715,11 @@ impl RepoDb {
                     cursor.source_id,
                     cursor.id,
                     limit + 1,
-                    // `?14` = `want_program`：**放在最后**，不去动 `?2..?13` 的编号。
-                    //
-                    // 为什么可以放最后：游标谓词里的 `?10..?13` 是**手写**的，
-                    // 追加一个末尾参数不影响它们；而中间的编号若被插进来，
-                    // 那三个手写的 `?N` 就会整体错位（这是"偏移契约"最常见的翻车方式
-                    // ——见规划 §10.1）。
-                    want_program
+                    // `?14` = `want_program`, `?15` = `want_archive`, `?16` = `want_folder`：**放在最后**，
+                    // 不去动 `?2..?13` 的编号。
+                    want_program,
+                    want_archive,
+                    want_folder
                 ],
                 row_to_file,
             )

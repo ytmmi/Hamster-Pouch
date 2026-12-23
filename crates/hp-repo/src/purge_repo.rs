@@ -59,8 +59,14 @@ pub struct SourceDataCounts {
     pub covers: u64,
     /// 文件标记数（`book` / `manga` …，迁移 0010；**2026-10-16 补登清点**）。
     pub marks: u64,
+    /// 已取消自动标记记忆行数（迁移 0023）。
+    pub mark_dismissed: u64,
     /// 阅读批注数（书签 / 笔记 / 高亮，迁移 0011；D113）。
     pub annotations: u64,
+    /// 作品档案行数（迁移 0023）。
+    pub work_profiles: u64,
+    /// 阅读会话行数（迁移 0023）。
+    pub reading_sessions: u64,
     /// 程序扩展行数（迁移 0017，D262）。
     pub programs: u64,
     /// 程序运行明细行数（迁移 0017，D262）。
@@ -88,7 +94,10 @@ impl SourceDataCounts {
             + self.color_refs
             + self.covers
             + self.marks
+            + self.mark_dismissed
             + self.annotations
+            + self.work_profiles
+            + self.reading_sessions
             + self.programs
             + self.program_runs
             + self.ai_undo
@@ -151,10 +160,13 @@ pub(crate) const DERIVED_TABLES: &[&str] = &[
     "file_tags",
     "file_auto_tags",
     "file_marks",
+    "file_mark_dismissed",
     "ratings",
     "color_refs",
     "file_covers",
     "reader_annotations",
+    "reading_sessions",
+    "work_profiles",
     "program_runs",
     "programs",
     "ai_tag_undo",
@@ -187,7 +199,10 @@ impl RepoDb {
             color_refs: count("color_refs")?,
             covers: count("file_covers")?,
             marks: count("file_marks")?,
+            mark_dismissed: count("file_mark_dismissed")?,
             annotations: count("reader_annotations")?,
+            work_profiles: count("work_profiles")?,
+            reading_sessions: count("reading_sessions")?,
             programs: count("programs")?,
             program_runs: count("program_runs")?,
             ai_undo: count("ai_tag_undo")?,
@@ -305,7 +320,10 @@ impl RepoDb {
                 "file_covers" => removed.covers = n,
                 // 标记与阅读批注：本次一并补登（见 `DERIVED_TABLES` 的说明）。
                 "file_marks" => removed.marks = n,
+                "file_mark_dismissed" => removed.mark_dismissed = n,
                 "reader_annotations" => removed.annotations = n,
+                "reading_sessions" => removed.reading_sessions = n,
+                "work_profiles" => removed.work_profiles = n,
                 // 程序扩展行与运行明细（D262）。
                 "programs" => removed.programs = n,
                 "program_runs" => removed.program_runs = n,

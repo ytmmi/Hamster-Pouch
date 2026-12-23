@@ -15,6 +15,7 @@ members = [
   "crates/hp-media",
   "crates/hp-book",
   "crates/hp-pdf",
+  "crates/hp-manga",
   "crates/hp-dto",
   "crates/hp-plugin-signing",
 ]

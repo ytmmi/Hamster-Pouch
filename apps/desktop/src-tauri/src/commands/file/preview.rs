@@ -91,7 +91,11 @@ fn generate_thumbnail(cache: hp_media::ThumbnailCache, job: ThumbJob) -> bool {
         // 程序（`program`，D262）同理恒为 `false`：它连内容哈希都没有，
         // 图标走 `program.icon`（`path_for_program_icon`，按 `file_id` 寻址）。
         // **不要**在这里给它接图标生成——本函数的入参是内容哈希，程序行拿不到。
-        MediaType::Text | MediaType::Pdf | MediaType::Program => false,
+        MediaType::Text
+        | MediaType::Pdf
+        | MediaType::Program
+        | MediaType::Archive
+        | MediaType::Folder => false,
     }
 }
 /// Chromium 能**原生解码**的图片扩展名（小写、不含点）。

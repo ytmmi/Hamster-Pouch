@@ -25,6 +25,7 @@ mod stats_repo;
 mod tag_relation_repo;
 mod tag_repo;
 mod tag_tree;
+mod work_profile_repo;
 
 pub use album_repo::{ALBUM_MEMBERS_MAX_LIMIT, AlbumMemberCursor, AlbumSourceMembers};
 pub use annotation_repo::NewAnnotation;
@@ -50,3 +51,6 @@ pub use stats_repo::{
     TimeseriesPointRow, WeekdayHourCellRow,
 };
 pub use tag_tree::{TagTree, TagTreeNode, build_tag_tree};
+pub use work_profile_repo::{
+    NewReadingSession, ReadingSessionRow, ReadingStatsSummary, WorkProfileRow,
+};

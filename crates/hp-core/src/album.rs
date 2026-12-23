@@ -158,8 +158,13 @@ impl AlbumMediaType {
         match self {
             // 无限制：字面意义上什么都能放 ⇒ 收程序、也收文档。
             AlbumMediaType::Unlimited => true,
-            // 媒体：图像 / 视频 / 音频。**不收**书、**不收**程序。
-            AlbumMediaType::Multimedia => !file_type.is_book() && !file_type.is_program(),
+            // 媒体：图像 / 视频 / 音频。**不收**书、**不收**程序、**不收**压缩包与文件夹。
+            AlbumMediaType::Multimedia => {
+                matches!(
+                    file_type,
+                    MediaType::Image | MediaType::Video | MediaType::Audio
+                )
+            }
             AlbumMediaType::Image => file_type == MediaType::Image,
             AlbumMediaType::Video => file_type == MediaType::Video,
             AlbumMediaType::Audio => file_type == MediaType::Audio,

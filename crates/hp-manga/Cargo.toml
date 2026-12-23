@@ -1,0 +1,18 @@
+[package]
+name = "hp-manga"
+version.workspace = true
+edition.workspace = true
+
+# 漫画源解析（压缩包 zip/cbz/7z/cb7/rar/cbr、图像文件夹与章节聚合、PDF 桥接）。
+#
+# 依赖方向：`hp-manga -> hp-core`, `hp-manga -> hp-pdf`。
+# 本 crate 不碰数据库、不决定封面缓存路径；那些属于桥接层（`commands/manga/`）。
+[dependencies]
+hp-core = { path = "../hp-core" }
+hp-pdf = { path = "../hp-pdf" }
+flate2 = "1"
+sevenz-rust2 = { version = "0.20", default-features = false, features = ["compress"] }
+unrar = "0.5"
+
+[dev-dependencies]
+tempfile = "3"
