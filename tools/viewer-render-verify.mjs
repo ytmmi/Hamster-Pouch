@@ -68,9 +68,10 @@ const EDGE_CANDIDATES = [
   "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
 ].filter(Boolean);
 
-/** 起 headless Edge 并直接打开夹具页；`--remote-debugging-port=0` 由浏览器选端口，从 stderr 读回。 */
+/** 起 headless Edge 并直接打开夹具页；`--remote-debugging-port=0` 由浏览器选端口，从 stderr 或 DevToolsActivePort 读回。 */
 async function startEdge(edgePath, pageUrl) {
   const profile = mkdtempSync(join(tmpdir(), "hp-render-verify-"));
+  const activePortFile = join(profile, "DevToolsActivePort");
   const args = [
     "--headless=new",
     "--remote-debugging-port=0",
@@ -88,18 +89,44 @@ async function startEdge(edgePath, pageUrl) {
   const child = spawn(edgePath, args, { stdio: ["ignore", "pipe", "pipe"] });
   let err = "";
   const browserWs = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Edge 未在 30s 内给出调试端点：\n${err}`)), 30000);
+    let settled = false;
+    const timer = setTimeout(
+      () => finish(reject, new Error(`Edge 未在 30s 内给出调试端点：\n${err}`)),
+      30000,
+    );
+    const poll = setInterval(() => {
+      if (!existsSync(activePortFile)) return;
+      try {
+        const [portLine = "", pathLine = ""] = readFileSync(activePortFile, "utf8")
+          .trim()
+          .split(/\r?\n/);
+        if (/^\d+$/.test(portLine) && pathLine.startsWith("/")) {
+          finish(resolve, `ws://127.0.0.1:${portLine}${pathLine}`);
+        }
+      } catch {
+        /* 文件可能正在写入，下一轮重试 */
+      }
+    }, 100);
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearInterval(poll);
+      fn(value);
+    };
+
     child.stderr.on("data", (d) => {
       err += d.toString();
-      const m = /ws:\/\/127\.0\.0\.1:(\d+)\//.exec(err);
-      if (m) {
-        clearTimeout(timer);
-        resolve(m[0]);
-      }
+      const m = /ws:\/\/127\.0\.0\.1:(\d+)\/[^\s]*/.exec(err);
+      if (m) finish(resolve, m[0]);
     });
+    child.on("error", (e) => finish(reject, e));
     child.on("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Edge 退出（${code}）：\n${err}`));
+      // Windows 上新版 msedge.exe --headless=new 启动器会把实际浏览器进程分离后以退出码 0 退出；
+      // 此时继续等待 DevToolsActivePort 轮询接管真实浏览器。
+      if (code !== 0) {
+        finish(reject, new Error(`Edge 退出（${code}）：\n${err}`));
+      }
     });
   });
 
@@ -111,10 +138,39 @@ async function startEdge(edgePath, pageUrl) {
       .then((r) => r.json())
       .catch(() => []);
     const page = targets.find((t) => t.type === "page" && String(t.url).includes("harness.html"));
-    if (page?.webSocketDebuggerUrl) return { child, profile, wsUrl: page.webSocketDebuggerUrl };
+    if (page?.webSocketDebuggerUrl) return { child, profile, browserWs, wsUrl: page.webSocketDebuggerUrl };
     await sleep(200);
   }
   throw new Error(`Edge 未在 20s 内给出夹具页 target：\n${err}`);
+}
+
+/** 分离的 headless Edge 不会随启动器 stub 一起结束，用 CDP Browser.close 干净关闭。 */
+async function closeEdgeBrowser(cdp, browserWs) {
+  const attempt = async () => {
+    if (cdp) {
+      try {
+        await cdp.send("Browser.close");
+        return;
+      } catch {
+        /* 页面连接可能已断开，回退到浏览器端点 */
+      }
+    }
+    if (!browserWs) return;
+    let browserCdp = null;
+    try {
+      browserCdp = await connectCdp(browserWs);
+      await browserCdp.send("Browser.close");
+    } catch {
+      /* 浏览器可能已退出 */
+    } finally {
+      try {
+        browserCdp?.close();
+      } catch {
+        /* 已关闭 */
+      }
+    }
+  };
+  await Promise.race([attempt(), sleep(2000)]);
 }
 
 async function screenshot(cdp, clip) {
@@ -128,9 +184,10 @@ async function screenshot(cdp, clip) {
 }
 
 async function main() {
-  const edgePath = EDGE_CANDIDATES.find((p) => existsSync(p));
-  if (!edgePath) {
-    console.error("找不到 Edge（可用 HP_VERIFY_EDGE 指定 msedge.exe 路径）");
+  const edgeArg = argv.get("edge");
+  const edgePath = edgeArg ?? EDGE_CANDIDATES.find((p) => existsSync(p));
+  if (!edgePath || !existsSync(edgePath)) {
+    console.error("找不到 Edge（可用 HP_VERIFY_EDGE 或 --edge=... 指定 msedge.exe 路径）");
     process.exit(2);
   }
 
@@ -252,6 +309,7 @@ async function main() {
       results.push(row);
     }
   } finally {
+    await closeEdgeBrowser(cdp, edge?.browserWs);
     cleanup();
     // Vite 会留下监听端口；等子进程真正退出再删临时 profile（Edge 的锁文件）。
     await sleep(500);
