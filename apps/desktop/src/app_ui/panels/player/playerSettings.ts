@@ -6,7 +6,29 @@ export type PlayerAspectRatio = "contain" | "cover" | "fill" | "16:9" | "4:3" | 
 export type PlayerEnhancePreset = "default" | "cinema" | "anime" | "eyeCare";
 export type PlayerEqPreset = "default" | "vocal" | "cinema" | "bass" | "bright";
 export type PlayerRotation = 0 | 90 | 180 | 270;
-export type PlayerRailSectionKey = "playback" | "video" | "audio" | "subtitle" | "stats";
+export type PlayerRailSectionKey = "playback" | "pipeline" | "video" | "audio" | "subtitle" | "stats";
+
+export type PlayerQualityPreset = "high" | "balanced" | "passthrough" | "custom";
+export type PlayerDecodeMode = "auto" | "hw" | "sw";
+export type PlayerDeinterlaceMode = "auto" | "off" | "on" | "bob";
+export type PlayerDebandPreset = "off" | "light" | "medium" | "strong" | "custom";
+export type PlayerUpscaler = "bilinear" | "bicubic" | "lanczos2" | "lanczos3" | "ewa_lanczos";
+export type PlayerDownscaler = "hermite" | "mitchell" | "lanczos2";
+export type PlayerColorRangeMode = "auto" | "limited" | "full";
+export type PlayerDitherMode = "blue_noise" | "ign_tpdf" | "ordered" | "off";
+export type PlayerDitherDepth = "auto" | "8" | "10";
+export type PlayerFramePacingMode = "oversample_auto" | "cadence_lock" | "off";
+
+export const PLAYER_QUALITY_PRESETS: readonly PlayerQualityPreset[] = ["high", "balanced", "passthrough", "custom"];
+export const PLAYER_DECODE_MODES: readonly PlayerDecodeMode[] = ["auto", "hw", "sw"];
+export const PLAYER_DEINTERLACE_MODES: readonly PlayerDeinterlaceMode[] = ["auto", "off", "on", "bob"];
+export const PLAYER_DEBAND_PRESETS: readonly PlayerDebandPreset[] = ["off", "light", "medium", "strong", "custom"];
+export const PLAYER_UPSCALERS: readonly PlayerUpscaler[] = ["bilinear", "bicubic", "lanczos2", "lanczos3", "ewa_lanczos"];
+export const PLAYER_DOWNSCALERS: readonly PlayerDownscaler[] = ["hermite", "mitchell", "lanczos2"];
+export const PLAYER_COLOR_RANGES: readonly PlayerColorRangeMode[] = ["auto", "limited", "full"];
+export const PLAYER_DITHER_MODES: readonly PlayerDitherMode[] = ["blue_noise", "ign_tpdf", "ordered", "off"];
+export const PLAYER_DITHER_DEPTHS: readonly PlayerDitherDepth[] = ["auto", "8", "10"];
+export const PLAYER_FRAME_PACING_MODES: readonly PlayerFramePacingMode[] = ["oversample_auto", "cadence_lock", "off"];
 
 export const PLAYER_ASPECT_RATIOS: readonly PlayerAspectRatio[] = [
   "contain",
@@ -72,7 +94,102 @@ export const PLAYER_RANGES = {
   subtitleOffsetY: { min: -20, max: 20, step: 1, default: 0 },
   subtitleOpacity: { min: 20, max: 100, step: 1, default: 100 },
   subtitleBgOpacity: { min: 0, max: 100, step: 1, default: 60 },
+  debandIterations: { min: 1, max: 4, step: 1, default: 2 },
+  debandThreshold: { min: 8, max: 128, step: 1, default: 35 },
+  debandRange: { min: 4, max: 32, step: 1, default: 16 },
+  debandGrain: { min: 0, max: 24, step: 1, default: 4 },
+  sceneCutThreshold: { min: 10, max: 60, step: 1, default: 22 },
 } as const satisfies Record<string, NumberRange>;
+
+export interface PlayerDebandValues {
+  debandIterations: number;
+  debandThreshold: number;
+  debandRange: number;
+  debandGrain: number;
+}
+
+export const DEBAND_PRESET_VALUES: Readonly<
+  Record<Exclude<PlayerDebandPreset, "custom">, PlayerDebandValues>
+> = {
+  off: { debandIterations: 1, debandThreshold: 24, debandRange: 12, debandGrain: 0 },
+  light: { debandIterations: 1, debandThreshold: 28, debandRange: 14, debandGrain: 2 },
+  medium: { debandIterations: 2, debandThreshold: 35, debandRange: 16, debandGrain: 4 },
+  strong: { debandIterations: 3, debandThreshold: 48, debandRange: 20, debandGrain: 6 },
+};
+
+export interface PlayerPipelinePresetValues {
+  debandPreset: PlayerDebandPreset;
+  debandIterations: number;
+  debandThreshold: number;
+  debandRange: number;
+  debandGrain: number;
+  upscaler: PlayerUpscaler;
+  downscaler: PlayerDownscaler;
+  antiRinging: boolean;
+  sigmoidUpscaling: boolean;
+  linearDownscaling: boolean;
+  ditherMode: PlayerDitherMode;
+  ditherDepth: PlayerDitherDepth;
+  framePacingMode: PlayerFramePacingMode;
+  sceneCutThreshold: number;
+  audioClockSync: boolean;
+}
+
+export const QUALITY_PRESET_VALUES: Readonly<
+  Record<Exclude<PlayerQualityPreset, "custom">, PlayerPipelinePresetValues>
+> = {
+  high: {
+    debandPreset: "medium",
+    debandIterations: 2,
+    debandThreshold: 35,
+    debandRange: 16,
+    debandGrain: 4,
+    upscaler: "lanczos3",
+    downscaler: "mitchell",
+    antiRinging: true,
+    sigmoidUpscaling: true,
+    linearDownscaling: true,
+    ditherMode: "blue_noise",
+    ditherDepth: "auto",
+    framePacingMode: "oversample_auto",
+    sceneCutThreshold: 22,
+    audioClockSync: true,
+  },
+  balanced: {
+    debandPreset: "light",
+    debandIterations: 1,
+    debandThreshold: 28,
+    debandRange: 14,
+    debandGrain: 2,
+    upscaler: "bicubic",
+    downscaler: "hermite",
+    antiRinging: true,
+    sigmoidUpscaling: false,
+    linearDownscaling: true,
+    ditherMode: "ign_tpdf",
+    ditherDepth: "auto",
+    framePacingMode: "cadence_lock",
+    sceneCutThreshold: 22,
+    audioClockSync: false,
+  },
+  passthrough: {
+    debandPreset: "off",
+    debandIterations: 1,
+    debandThreshold: 24,
+    debandRange: 12,
+    debandGrain: 0,
+    upscaler: "bilinear",
+    downscaler: "hermite",
+    antiRinging: false,
+    sigmoidUpscaling: false,
+    linearDownscaling: false,
+    ditherMode: "off",
+    ditherDepth: "auto",
+    framePacingMode: "off",
+    sceneCutThreshold: 22,
+    audioClockSync: false,
+  },
+};
 
 export interface PlayerVideoEnhanceValues {
   brightness: number;
@@ -102,7 +219,8 @@ export const EQ_PRESET_VALUES: Readonly<Record<PlayerEqPreset, readonly number[]
 
 export const DEFAULT_RAIL_SECTIONS: Record<PlayerRailSectionKey, boolean> = {
   playback: true,
-  video: true,
+  pipeline: true,
+  video: false,
   audio: false,
   subtitle: false,
   stats: false,
@@ -132,6 +250,46 @@ export function isPlayerEnhancePreset(value: unknown): value is PlayerEnhancePre
 
 export function isPlayerEqPreset(value: unknown): value is PlayerEqPreset {
   return typeof value === "string" && (PLAYER_EQ_PRESETS as readonly string[]).includes(value);
+}
+
+export function isPlayerQualityPreset(value: unknown): value is PlayerQualityPreset {
+  return typeof value === "string" && (PLAYER_QUALITY_PRESETS as readonly string[]).includes(value);
+}
+
+export function isPlayerDecodeMode(value: unknown): value is PlayerDecodeMode {
+  return typeof value === "string" && (PLAYER_DECODE_MODES as readonly string[]).includes(value);
+}
+
+export function isPlayerDeinterlaceMode(value: unknown): value is PlayerDeinterlaceMode {
+  return typeof value === "string" && (PLAYER_DEINTERLACE_MODES as readonly string[]).includes(value);
+}
+
+export function isPlayerDebandPreset(value: unknown): value is PlayerDebandPreset {
+  return typeof value === "string" && (PLAYER_DEBAND_PRESETS as readonly string[]).includes(value);
+}
+
+export function isPlayerUpscaler(value: unknown): value is PlayerUpscaler {
+  return typeof value === "string" && (PLAYER_UPSCALERS as readonly string[]).includes(value);
+}
+
+export function isPlayerDownscaler(value: unknown): value is PlayerDownscaler {
+  return typeof value === "string" && (PLAYER_DOWNSCALERS as readonly string[]).includes(value);
+}
+
+export function isPlayerColorRangeMode(value: unknown): value is PlayerColorRangeMode {
+  return typeof value === "string" && (PLAYER_COLOR_RANGES as readonly string[]).includes(value);
+}
+
+export function isPlayerDitherMode(value: unknown): value is PlayerDitherMode {
+  return typeof value === "string" && (PLAYER_DITHER_MODES as readonly string[]).includes(value);
+}
+
+export function isPlayerDitherDepth(value: unknown): value is PlayerDitherDepth {
+  return typeof value === "string" && (PLAYER_DITHER_DEPTHS as readonly string[]).includes(value);
+}
+
+export function isPlayerFramePacingMode(value: unknown): value is PlayerFramePacingMode {
+  return typeof value === "string" && (PLAYER_FRAME_PACING_MODES as readonly string[]).includes(value);
 }
 
 export function normalizeRotation(deg: number): PlayerRotation {

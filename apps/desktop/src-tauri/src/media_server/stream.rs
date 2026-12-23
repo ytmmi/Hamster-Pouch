@@ -170,6 +170,8 @@ pub(crate) fn serve_remux(
         .filter(|v: &f64| v.is_finite() && *v >= 0.0)
         .unwrap_or(0.0);
     let mode = query.get("mode").map(|s| s.as_str()).unwrap_or("copy");
+    let deint = query.get("deint").map(|s| s.as_str()).unwrap_or("0");
+    let hwdec_pref = query.get("hwdec").map(|s| s.as_str()).unwrap_or("auto");
     let aoffset_sec: f64 = query
         .get("aoffset")
         .and_then(|s| s.parse().ok())
@@ -177,7 +179,7 @@ pub(crate) fn serve_remux(
         .map(|v| v.clamp(-2.0, 0.0))
         .unwrap_or(0.0);
 
-    let entry = {
+    let (entry, ffprobe_bin) = {
         let Ok(mut reg) = registry.lock() else {
             return;
         };
@@ -188,81 +190,164 @@ pub(crate) fn serve_remux(
             write_simple_response(sock, "404 Not Found", "text/plain", b"file not registered");
             return;
         };
-        f.clone()
+        (f.clone(), reg.ffprobe_bin.clone())
     };
     let has_audio_offset = aoffset_sec < -0.001 && !entry.audio_codecs.is_empty();
+    let wants_deint = matches!(deint, "1" | "bob") || (deint == "auto" && entry.is_interlaced);
+    let effective_mode = if wants_deint { "transcode" } else { mode };
 
-    let mut cmd = hp_media::hidden_command(ffmpeg);
-    cmd.args(["-hide_banner", "-loglevel", "error"]);
+    // copy 模式下探测实际吸附的前一个关键帧 PTS，回传给响应头校准字幕与时间轴
+    let actual_start_sec = if effective_mode == "copy" && start_sec > 0.0 {
+        ffprobe_bin
+            .as_deref()
+            .and_then(|fp| {
+                hp_media::probe_keyframe_pts_sec(
+                    &entry.path,
+                    start_sec,
+                    fp,
+                    std::time::Duration::from_secs(2),
+                )
+            })
+            .unwrap_or(start_sec)
+    } else {
+        start_sec
+    };
 
-    if mode == "transcode" {
-        let hw = hp_media::detect_best_hwaccel(ffmpeg);
-        if hw != "none" {
-            cmd.args(["-hwaccel", hw]);
+    let build_cmd = |use_encoder: &str| {
+        let mut cmd = hp_media::hidden_command(ffmpeg);
+        cmd.args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-fflags",
+            "+genpts+discardcorrupt",
+        ]);
+
+        if effective_mode == "transcode" && hwdec_pref != "sw" {
+            let hw = hp_media::detect_best_hwaccel(ffmpeg);
+            if hw != "none" {
+                cmd.args(["-hwaccel", hw]);
+            }
         }
-    }
 
-    if start_sec > 0.0 {
-        cmd.args(["-ss", &format!("{start_sec:.3}")]);
-    }
-    cmd.arg("-i").arg(&entry.path);
-    if has_audio_offset {
-        cmd.args(["-itsoffset", &format!("{aoffset_sec:.3}")]);
         if start_sec > 0.0 {
             cmd.args(["-ss", &format!("{start_sec:.3}")]);
         }
         cmd.arg("-i").arg(&entry.path);
-    }
-    cmd.args(["-map", "0:v:0"]);
-
-    if !entry.audio_codecs.is_empty() {
-        let clamped_audio = audio_idx.min(entry.audio_codecs.len() - 1);
-        let audio_input = if has_audio_offset { 1 } else { 0 };
-        cmd.args(["-map", &format!("{audio_input}:a:{clamped_audio}")]);
-    }
-
-    if mode == "transcode" {
-        cmd.args([
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-        ]);
-    } else {
-        cmd.args(["-c:v", "copy"]);
-        let vc = entry.video_codec.to_ascii_lowercase();
-        if vc == "hevc" || vc == "h265" {
-            cmd.args(["-tag:v", "hvc1"]);
+        if has_audio_offset {
+            cmd.args(["-itsoffset", &format!("{aoffset_sec:.3}")]);
+            if start_sec > 0.0 {
+                cmd.args(["-ss", &format!("{start_sec:.3}")]);
+            }
+            cmd.arg("-i").arg(&entry.path);
         }
-    }
+        cmd.args(["-map", "0:v:0"]);
 
-    // 音频兼容策略：AAC 原样零拷贝，其余格式（FLAC/E-AC-3/DTS/TrueHD/多声道 Opus）
-    // 统一转为 AAC 256k 立体声，保证 WebView2 + Web Audio API 稳定出声。
-    if !entry.audio_codecs.is_empty() {
-        let clamped_audio = audio_idx.min(entry.audio_codecs.len() - 1);
-        let ac = entry.audio_codecs[clamped_audio].to_ascii_lowercase();
-        if ac == "aac" && !has_audio_offset {
-            cmd.args(["-c:a", "copy"]);
+        if !entry.audio_codecs.is_empty() {
+            let clamped_audio = audio_idx.min(entry.audio_codecs.len() - 1);
+            let audio_input = if has_audio_offset { 1 } else { 0 };
+            cmd.args(["-map", &format!("{audio_input}:a:{clamped_audio}")]);
+        }
+
+        if effective_mode == "transcode" {
+            if deint == "bob" {
+                cmd.args(["-vf", "bwdif=mode=send_field:parity=auto:deint=all"]);
+            } else if wants_deint {
+                cmd.args(["-vf", "bwdif=mode=send_frame:parity=auto:deint=all"]);
+            }
+            match use_encoder {
+                "h264_nvenc" => {
+                    cmd.args(["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20"]);
+                }
+                "h264_qsv" => {
+                    cmd.args([
+                        "-c:v",
+                        "h264_qsv",
+                        "-preset",
+                        "veryfast",
+                        "-global_quality",
+                        "20",
+                    ]);
+                }
+                "h264_amf" => {
+                    cmd.args([
+                        "-c:v", "h264_amf", "-quality", "balanced", "-qp_i", "20", "-qp_p", "20",
+                    ]);
+                }
+                _ => {
+                    cmd.args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]);
+                }
+            }
+            cmd.args(["-pix_fmt", "yuv420p"]);
         } else {
-            cmd.args(["-c:a", "aac", "-ac", "2", "-b:a", "256k"]);
+            cmd.args(["-c:v", "copy"]);
+            let vc = entry.video_codec.to_ascii_lowercase();
+            if vc == "hevc" || vc == "h265" {
+                cmd.args(["-tag:v", "hvc1"]);
+            }
         }
-    }
 
-    cmd.args([
-        "-sn",
-        "-dn",
-        "-avoid_negative_ts",
-        "make_zero",
-        "-movflags",
-        "frag_keyframe+empty_moov+default_base_moof",
-        "-f",
-        "mp4",
-        "pipe:1",
-    ]);
+        // 音频兼容策略：AAC 原样零拷贝，其余格式统一转 AAC 256k 立体声；
+        // 重采样使用内置 libsoxr 24-bit 精度，5.1/7.1 下混保护中置人声。
+        if !entry.audio_codecs.is_empty() {
+            let clamped_audio = audio_idx.min(entry.audio_codecs.len() - 1);
+            let ac = entry.audio_codecs[clamped_audio].to_ascii_lowercase();
+            let channels = entry
+                .audio_channels
+                .get(clamped_audio)
+                .copied()
+                .unwrap_or(2);
+            if ac == "aac" && !has_audio_offset {
+                cmd.args(["-c:a", "copy"]);
+            } else {
+                let af = if channels >= 6 {
+                    "aresample=resampler=soxr:precision=24:center_mix_level=0.707:surround_mix_level=0.5"
+                } else {
+                    "aresample=resampler=soxr:precision=24"
+                };
+                cmd.args(["-af", af, "-c:a", "aac", "-ac", "2", "-b:a", "256k"]);
+            }
+        }
 
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        cmd.args([
+            "-sn",
+            "-dn",
+            "-avoid_negative_ts",
+            "make_zero",
+            "-movflags",
+            "frag_keyframe+empty_moov+default_base_moof",
+            "-f",
+            "mp4",
+            "pipe:1",
+        ]);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        cmd
+    };
 
-    let mut child = match cmd.spawn() {
+    let primary_enc = if effective_mode == "transcode" {
+        hp_media::detect_best_hw_encoder(ffmpeg)
+    } else {
+        "copy"
+    };
+
+    let mut child = match build_cmd(primary_enc).spawn() {
         Ok(c) => c,
+        Err(_) if effective_mode == "transcode" && primary_enc != "libx264" => {
+            match build_cmd("libx264").spawn() {
+                Ok(c) => c,
+                Err(_) => {
+                    write_simple_response(
+                        sock,
+                        "500 Internal Server Error",
+                        "text/plain",
+                        b"spawn failed",
+                    );
+                    return;
+                }
+            }
+        }
         Err(_) => {
             write_simple_response(
                 sock,
@@ -279,15 +364,15 @@ pub(crate) fn serve_remux(
         return;
     };
 
+    let header = format!(
+        "HTTP/1.1 200 OK\r\n{CORS_HEADERS}Content-Type: video/mp4\r\nCache-Control: no-store\r\nX-HP-Actual-Start: {actual_start_sec:.3}\r\nConnection: close\r\n\r\n"
+    );
+
     let child_id = if !client_id.is_empty()
         && let Ok(mut reg) = registry.lock()
     {
         Some(reg.insert_client_child(client_id.clone(), child))
     } else {
-        // 无 client_id 时直接持有子进程句柄，函数结束时回收
-        let header = format!(
-            "HTTP/1.1 200 OK\r\n{CORS_HEADERS}Content-Type: video/mp4\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
-        );
         if sock.write_all(header.as_bytes()).is_ok() {
             let mut buf = vec![0u8; STREAM_CHUNK_BYTES];
             while let Ok(n) = stdout.read(&mut buf) {
@@ -302,9 +387,6 @@ pub(crate) fn serve_remux(
         return;
     };
 
-    let header = format!(
-        "HTTP/1.1 200 OK\r\n{CORS_HEADERS}Content-Type: video/mp4\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
-    );
     if sock.write_all(header.as_bytes()).is_ok() {
         let mut buf = vec![0u8; STREAM_CHUNK_BYTES];
         loop {
@@ -325,6 +407,47 @@ pub(crate) fn serve_remux(
     {
         reg.kill_client_if_id(&client_id, id);
     }
+}
+
+/// 轻量化关键帧 PTS 查询端点：返回 `requested` 之前最近的关键帧真实时间戳（秒）。
+pub(crate) fn serve_keyframe(
+    sock: &mut TcpStream,
+    registry: &Arc<Mutex<MediaRegistry>>,
+    file_key: &str,
+    query: &HashMap<String, String>,
+) {
+    let target_sec: f64 = query
+        .get("t")
+        .and_then(|s| s.parse().ok())
+        .filter(|v: &f64| v.is_finite() && *v >= 0.0)
+        .unwrap_or(0.0);
+    let (path, ffprobe_bin) = {
+        let Ok(reg) = registry.lock() else {
+            return;
+        };
+        let Some(f) = reg.files.get(file_key) else {
+            write_simple_response(sock, "404 Not Found", "text/plain", b"file not registered");
+            return;
+        };
+        (f.path.clone(), reg.ffprobe_bin.clone())
+    };
+    let actual = if target_sec <= 0.0 {
+        0.0
+    } else {
+        ffprobe_bin
+            .as_deref()
+            .and_then(|fp| {
+                hp_media::probe_keyframe_pts_sec(
+                    &path,
+                    target_sec,
+                    fp,
+                    std::time::Duration::from_secs(2),
+                )
+            })
+            .unwrap_or(target_sec)
+    };
+    let body = format!(r#"{{"requested":{target_sec:.3},"actual":{actual:.3}}}"#);
+    write_simple_response(sock, "200 OK", "application/json", body.as_bytes());
 }
 
 pub(crate) fn serve_font(

@@ -7,4 +7,4 @@ export type PlayerStreamSessionResult = { session_id: string, base_url: string, 
 /**
  * `"direct"` | `"remux"`
  */
-playback_mode: string, video_passthrough: boolean, hwaccel_backend: string, duration_ms: number | null, };
+playback_mode: string, video_passthrough: boolean, hwaccel_backend: string, hw_encoder: string, is_interlaced: boolean, is_vfr: boolean, duration_ms: number | null, };

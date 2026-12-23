@@ -35,6 +35,15 @@ export interface GpuTextureViewLike {
   readonly __kind?: "texture-view";
 }
 
+export interface GpuExternalTextureLike {
+  readonly __kind?: "external-texture";
+}
+
+export interface GpuCanvasContextLike {
+  configure(desc: unknown): void;
+  getCurrentTexture(): GpuTextureLike;
+}
+
 export interface GpuTextureLike {
   createView(desc?: unknown): GpuTextureViewLike;
   destroy(): void;
@@ -93,6 +102,7 @@ export interface GpuDeviceLike {
   createBindGroup(desc: unknown): unknown;
   createSampler(desc: unknown): unknown;
   createCommandEncoder(desc?: unknown): GpuCommandEncoderLike;
+  importExternalTexture?(desc: { source: HTMLVideoElement; colorSpace?: string }): GpuExternalTextureLike;
   destroy(): void;
 }
 

@@ -98,6 +98,12 @@ fn write_tools_are_explicitly_flagged() {
         "blueprint_set_default",
         "blueprint_template_install",
         "blueprint_current_layer_set",
+        "setting_set",
+        "setting_reset",
+        "player_close_session",
+        "player_capture_frame",
+        "player_play",
+        "player_control",
     ] {
         assert!(
             write_names.contains(&expected),
@@ -158,6 +164,41 @@ fn blueprint_tools_are_registered_with_correct_write_flags() {
         "blueprint_set_default",
         "blueprint_template_install",
         "blueprint_current_layer_set",
+        "setting_set",
+        "setting_reset",
+        "player_close_session",
+        "player_capture_frame",
+        "player_play",
+        "player_control",
+    ] {
+        assert!(find(name).write, "{name} 应为写工具");
+    }
+}
+
+/// 播放器与设置工具的读写权限标记校验：3 个只读、6 个写操作。
+#[test]
+fn player_tools_are_registered_with_correct_write_flags() {
+    let specs = list();
+    let find = |name: &str| {
+        specs
+            .iter()
+            .find(|spec| spec.name == name)
+            .unwrap_or_else(|| panic!("MCP 工具表缺少 {name}"))
+    };
+    for name in [
+        "player_probe_tracks",
+        "player_open_session",
+        "player_load_subtitle",
+    ] {
+        assert!(!find(name).write, "{name} 应为只读工具");
+    }
+    for name in [
+        "setting_set",
+        "setting_reset",
+        "player_close_session",
+        "player_capture_frame",
+        "player_play",
+        "player_control",
     ] {
         assert!(find(name).write, "{name} 应为写工具");
     }

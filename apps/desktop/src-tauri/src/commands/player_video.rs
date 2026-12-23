@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use hp_core::{HpError, HpResult};
 use hp_dto::{
-    PlayerAudioTrack, PlayerCaptureFrameResult, PlayerFontAttachment, PlayerMediaTracksResult,
-    PlayerPgsCue, PlayerStreamSessionResult, PlayerSubtitleLoadResult, PlayerSubtitleTrack,
-    PlayerVideoTrack,
+    PlayerAudioTrack, PlayerCaptureFrameResult, PlayerChapter, PlayerFontAttachment,
+    PlayerMediaTracksResult, PlayerPgsCue, PlayerStreamSessionResult, PlayerSubtitleLoadResult,
+    PlayerSubtitleTrack, PlayerVideoTrack,
 };
 use tauri::State;
 
@@ -59,10 +59,17 @@ fn map_tracks(probed: hp_media::ProbedMediaTracks) -> PlayerMediaTracksResult {
                 width: v.width,
                 height: v.height,
                 fps: v.fps,
+                r_frame_rate: v.r_frame_rate,
+                avg_frame_rate: v.avg_frame_rate,
+                is_vfr: v.is_vfr,
                 bit_rate: v.bit_rate,
                 color_space: v.color_space,
                 color_transfer: v.color_transfer,
                 color_primaries: v.color_primaries,
+                color_range: v.color_range,
+                field_order: v.field_order,
+                is_interlaced: v.is_interlaced,
+                is_hdr: v.is_hdr,
                 is_default: v.is_default,
             })
             .collect(),
@@ -110,6 +117,16 @@ fn map_tracks(probed: hp_media::ProbedMediaTracks) -> PlayerMediaTracksResult {
                 mimetype: f.mimetype,
             })
             .collect(),
+        chapters: probed
+            .chapters
+            .into_iter()
+            .map(|c| PlayerChapter {
+                id: c.id,
+                start_ms: c.start_ms,
+                end_ms: c.end_ms,
+                title: c.title,
+            })
+            .collect(),
     }
 }
 
@@ -141,7 +158,9 @@ pub(crate) async fn player_probe_tracks(
             .ffprobe_bin
             .as_deref()
             .ok_or_else(|| HpError::Io("未找到内置 ffprobe 可执行文件".into()))?;
-        let probed = hp_media::probe_media_tracks(&path, ffprobe, PROBE_TIMEOUT)?;
+        let probed = st
+            .media_server
+            .probe_tracks_cached(&path, ffprobe, PROBE_TIMEOUT)?;
         Ok(map_tracks(probed))
     })
     .await
@@ -167,31 +186,80 @@ pub(crate) async fn player_open_session(
         // 切源先终止同客户端旧的活跃 FFmpeg 进程，防止句柄与磁盘争用。
         st.media_server.kill_client(&client_id);
 
-        let (video_codec, audio_codecs, duration_ms) = match st.ffprobe_bin.as_deref() {
-            Some(ffprobe) => match hp_media::probe_media_tracks(&path, ffprobe, PROBE_TIMEOUT) {
-                Ok(p) => (
-                    p.video_tracks
-                        .first()
-                        .map(|v| v.codec.clone())
-                        .unwrap_or_default(),
-                    p.audio_tracks
-                        .iter()
-                        .map(|a| a.codec.clone())
-                        .collect::<Vec<_>>(),
-                    p.duration_ms,
-                ),
-                Err(_) => (String::new(), Vec::new(), None),
-            },
-            None => (String::new(), Vec::new(), None),
+        let (
+            video_codec,
+            audio_codecs,
+            audio_channels,
+            duration_ms,
+            is_interlaced,
+            is_vfr,
+            bit_depth,
+        ) = match st.ffprobe_bin.as_deref() {
+            Some(ffprobe) => {
+                match st
+                    .media_server
+                    .probe_tracks_cached(&path, ffprobe, PROBE_TIMEOUT)
+                {
+                    Ok(p) => {
+                        let pv = p.video_tracks.first();
+                        (
+                            pv.map(|v| v.codec.clone()).unwrap_or_default(),
+                            p.audio_tracks
+                                .iter()
+                                .map(|a| a.codec.clone())
+                                .collect::<Vec<_>>(),
+                            p.audio_tracks
+                                .iter()
+                                .map(|a| a.channels.unwrap_or(2))
+                                .collect::<Vec<_>>(),
+                            p.duration_ms,
+                            pv.is_some_and(|v| v.is_interlaced),
+                            pv.is_some_and(|v| v.is_vfr),
+                            pv.and_then(|v| v.bit_depth),
+                        )
+                    }
+                    Err(_) => (
+                        String::new(),
+                        Vec::new(),
+                        Vec::new(),
+                        None,
+                        false,
+                        false,
+                        None,
+                    ),
+                }
+            }
+            None => (
+                String::new(),
+                Vec::new(),
+                Vec::new(),
+                None,
+                false,
+                false,
+                None,
+            ),
         };
 
-        let use_remux = should_use_remux(&path, &video_codec, &audio_codecs, audio_codecs.len());
-        let file_key = st
-            .media_server
-            .register_file(path, video_codec, audio_codecs);
+        let use_remux = should_use_remux(
+            &path,
+            &video_codec,
+            &audio_codecs,
+            audio_codecs.len(),
+            is_interlaced,
+            bit_depth,
+        );
+        let file_key = st.media_server.register_file(
+            path,
+            video_codec,
+            audio_codecs,
+            audio_channels,
+            is_interlaced,
+            bit_depth,
+        );
         let direct_url = st.media_server.direct_url(&file_key);
         let remux_url_template = st.media_server.remux_url_template(&file_key, &client_id);
         let hwaccel_backend = st.media_server.hwaccel_backend().to_string();
+        let hw_encoder = st.media_server.hw_encoder_backend().to_string();
 
         Ok(PlayerStreamSessionResult {
             session_id: file_key,
@@ -201,6 +269,9 @@ pub(crate) async fn player_open_session(
             playback_mode: if use_remux { "remux" } else { "direct" }.to_string(),
             video_passthrough: true,
             hwaccel_backend,
+            hw_encoder,
+            is_interlaced,
+            is_vfr,
             duration_ms,
         })
     })

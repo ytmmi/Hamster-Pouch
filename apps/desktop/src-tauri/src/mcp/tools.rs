@@ -303,6 +303,7 @@ pub(crate) fn list() -> Vec<ToolSpec> {
         },
     ];
     specs.extend(super::blueprint_tools::read_tools());
+    specs.extend(super::player_tools::read_tools());
     specs.extend(vec![
         ToolSpec {
             name: "file_rename",
@@ -450,6 +451,7 @@ pub(crate) fn list() -> Vec<ToolSpec> {
         },
     ]);
     specs.extend(super::blueprint_tools::write_tools());
+    specs.extend(super::player_tools::write_tools());
     specs
 }
 
@@ -505,8 +507,18 @@ pub(super) fn opt_str(args: &Value, key: &str) -> Option<String> {
 }
 
 /// 取一个可选整数参数。
-fn opt_i64(args: &Value, key: &str) -> Option<i64> {
+pub(super) fn opt_i64(args: &Value, key: &str) -> Option<i64> {
     args.get(key).and_then(Value::as_i64)
+}
+
+/// 取一个可选浮点参数。
+pub(super) fn opt_f64(args: &Value, key: &str) -> Option<f64> {
+    args.get(key).and_then(Value::as_f64)
+}
+
+/// 取一个可选布尔参数。
+pub(super) fn opt_bool(args: &Value, key: &str) -> Option<bool> {
+    args.get(key).and_then(Value::as_bool)
 }
 
 /// 把工具结果序列化成 MCP 的 `content` 数组。
@@ -620,17 +632,17 @@ pub(crate) fn call(
             state,
         ))
         .and_then(to_json),
-        "book_meta" => block_on_book(crate::commands::book::book_meta(
+        "book_meta" => block_on_async(crate::commands::book::book_meta(
             repo_id,
             req_str(&args, "fileId")?,
             state,
         )),
-        "book_toc" => block_on_book(crate::commands::book::book_toc(
+        "book_toc" => block_on_async(crate::commands::book::book_toc(
             repo_id,
             req_str(&args, "fileId")?,
             state,
         )),
-        "book_content" => block_on_book(crate::commands::book::book_content(
+        "book_content" => block_on_async(crate::commands::book::book_content(
             repo_id,
             req_str(&args, "fileId")?,
             opt_str(&args, "cursor"),
@@ -803,14 +815,17 @@ pub(crate) fn call(
             app.clone(),
         ))
         .and_then(to_json),
-        other => match super::blueprint_tools::call(app, repo_id, other, &args) {
+        other => match super::blueprint_tools::call(app, repo_id.clone(), other, &args) {
             Some(res) => res?,
-            None => {
-                return Err(RpcError::new(
-                    INTERNAL_ERROR,
-                    format!("工具 {other} 有定义但缺少执行分支"),
-                ));
-            }
+            None => match super::player_tools::call(app, repo_id, other, &args) {
+                Some(res) => res?,
+                None => {
+                    return Err(RpcError::new(
+                        INTERNAL_ERROR,
+                        format!("工具 {other} 有定义但缺少执行分支"),
+                    ));
+                }
+            },
         },
     };
 
@@ -858,11 +873,11 @@ fn query_filter(
         .map_err(|e| format!("查询条件不合法: {e}"))
 }
 
-/// 驱动一个 `ApiAsync<T>` 命令（图书类命令内部用 `spawn_blocking` 读盘）。
+/// 驱动一个 `ApiAsync<T>` 命令（图书与播放器类命令内部用 `spawn_blocking`）。
 ///
 /// MCP 的传输线程是普通 std 线程，不在 tokio 上下文里，因此这里用
 /// `tauri::async_runtime::block_on` 把异步命令跑完再返回。
-fn block_on_book<T, F>(future: F) -> Result<Value, String>
+pub(super) fn block_on_async<T, F>(future: F) -> Result<Value, String>
 where
     T: serde::Serialize,
     F: std::future::Future<Output = crate::commands::shared::ApiAsync<T>>,

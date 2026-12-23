@@ -2,10 +2,17 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  DEBAND_PRESET_VALUES,
   PLAYER_RANGES,
+  QUALITY_PRESET_VALUES,
   clampPlayerNumber,
   formatAudioTrackLabel,
   geometryTransformOf,
+  isPlayerDebandPreset,
+  isPlayerDownscaler,
+  isPlayerFramePacingMode,
+  isPlayerQualityPreset,
+  isPlayerUpscaler,
   normalizeRotation,
   videoEnhanceFilterOf,
 } from "./playerSettings.ts";
@@ -66,5 +73,30 @@ describe("playerSettings", () => {
       channel_layout: "5.1(side)",
     });
     assert.equal(label, "日语 · Japanese 6ch · FLAC 5.1");
+  });
+
+  it("validates pipeline preset enums and default high quality values", () => {
+    assert.equal(isPlayerQualityPreset("high"), true);
+    assert.equal(isPlayerQualityPreset("passthrough"), true);
+    assert.equal(isPlayerQualityPreset("invalid"), false);
+    assert.equal(isPlayerDebandPreset("medium"), true);
+    assert.equal(isPlayerUpscaler("lanczos3"), true);
+    assert.equal(isPlayerUpscaler("ewa_lanczos"), true);
+    assert.equal(isPlayerDownscaler("mitchell"), true);
+
+    assert.equal(QUALITY_PRESET_VALUES.high.upscaler, "lanczos3");
+    assert.equal(QUALITY_PRESET_VALUES.high.downscaler, "mitchell");
+    assert.equal(QUALITY_PRESET_VALUES.high.ditherMode, "blue_noise");
+    assert.equal(QUALITY_PRESET_VALUES.high.debandIterations, 2);
+    assert.equal(QUALITY_PRESET_VALUES.high.framePacingMode, "oversample_auto");
+    assert.equal(QUALITY_PRESET_VALUES.high.audioClockSync, true);
+    assert.equal(QUALITY_PRESET_VALUES.balanced.framePacingMode, "cadence_lock");
+    assert.equal(QUALITY_PRESET_VALUES.balanced.audioClockSync, false);
+    assert.equal(QUALITY_PRESET_VALUES.passthrough.framePacingMode, "off");
+    assert.equal(isPlayerFramePacingMode("oversample_auto"), true);
+    assert.equal(isPlayerFramePacingMode("cadence_lock"), true);
+    assert.equal(isPlayerFramePacingMode("off"), true);
+    assert.equal(isPlayerFramePacingMode("optical_flow"), false);
+    assert.equal(DEBAND_PRESET_VALUES.off.debandGrain, 0);
   });
 });

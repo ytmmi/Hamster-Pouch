@@ -6153,8 +6153,42 @@ button.danger {
   height: 100%;
   object-fit: contain;
   pointer-events: none;
+  z-index: 4;
   opacity: 0;
   transition: opacity 120ms ease;
+}
+
+.player-video.is-gpu-hosted {
+  opacity: 0;
+}
+
+.player-gpu-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  overflow: hidden;
+}
+
+.player-gpu-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.player-subhead {
+  font-size: 11px;
+  font-weight: 600;
+  margin: 2px 0 4px;
+}
+
+.player-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--fg-dim);
 }
 
 .player-freeze-canvas.is-visible {

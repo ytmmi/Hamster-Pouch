@@ -15,7 +15,7 @@ pub(crate) const CORS_HEADERS: &str = "\
 Access-Control-Allow-Origin: *\r\n\
 Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n\
 Access-Control-Allow-Headers: Range\r\n\
-Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges\r\n";
+Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges, X-HP-Actual-Start\r\n";
 
 pub(crate) fn encode_uri_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -179,6 +179,8 @@ fn handle_connection(
         stream::serve_direct(&mut sock, registry, file_key, range, is_head);
     } else if let Some(file_key) = rest.strip_prefix("remux/") {
         stream::serve_remux(&mut sock, registry, file_key, &query, ffmpeg_bin);
+    } else if let Some(file_key) = rest.strip_prefix("keyframe/") {
+        stream::serve_keyframe(&mut sock, registry, file_key, &query);
     } else if let Some(font_rest) = rest.strip_prefix("font/") {
         stream::serve_font(&mut sock, registry, font_rest);
     } else if let Some(sub_key) = rest.strip_prefix("sub/") {

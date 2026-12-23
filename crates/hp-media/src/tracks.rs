@@ -101,11 +101,26 @@ pub struct ProbedVideoTrack {
     pub width: Option<i64>,
     pub height: Option<i64>,
     pub fps: Option<f64>,
+    pub r_frame_rate: Option<f64>,
+    pub avg_frame_rate: Option<f64>,
+    pub is_vfr: bool,
     pub bit_rate: Option<i64>,
     pub color_space: Option<String>,
     pub color_transfer: Option<String>,
     pub color_primaries: Option<String>,
+    pub color_range: Option<String>,
+    pub field_order: Option<String>,
+    pub is_interlaced: bool,
+    pub is_hdr: bool,
     pub is_default: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProbedChapter {
+    pub id: i64,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -155,6 +170,7 @@ pub struct ProbedMediaTracks {
     pub audio_tracks: Vec<ProbedAudioTrack>,
     pub subtitle_tracks: Vec<ProbedSubtitleTrack>,
     pub font_attachments: Vec<ProbedFontAttachment>,
+    pub chapters: Vec<ProbedChapter>,
 }
 
 fn tag_str(stream: &serde_json::Value, key: &str) -> Option<String> {
@@ -229,12 +245,51 @@ pub fn parse_tracks_json(json_bytes: &[u8]) -> HpResult<ProbedMediaTracks> {
                         .and_then(|v| v.as_str())
                         .map(|s| s.to_string());
                     let bit_depth = bit_depth_of_pix_fmt(pix_fmt.as_deref());
-                    let fps = s
-                        .get("avg_frame_rate")
-                        .or_else(|| s.get("r_frame_rate"))
+                    let r_frame_rate = s
+                        .get("r_frame_rate")
                         .and_then(|v| v.as_str())
                         .and_then(parse_ratio)
                         .filter(|r| *r > 0.0);
+                    let avg_frame_rate = s
+                        .get("avg_frame_rate")
+                        .and_then(|v| v.as_str())
+                        .and_then(parse_ratio)
+                        .filter(|r| *r > 0.0);
+                    let fps = avg_frame_rate.or(r_frame_rate);
+                    let is_vfr = match (r_frame_rate, avg_frame_rate) {
+                        (Some(rf), Some(af)) => {
+                            let mx = rf.max(af);
+                            mx > 0.0 && ((rf - af).abs() / mx) > 0.03
+                        }
+                        _ => false,
+                    };
+                    let color_transfer = s
+                        .get("color_transfer")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    let color_primaries = s
+                        .get("color_primaries")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    let color_range = s
+                        .get("color_range")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_ascii_lowercase());
+                    let field_order = s
+                        .get("field_order")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_ascii_lowercase());
+                    let is_interlaced =
+                        matches!(field_order.as_deref(), Some("tt" | "bb" | "tb" | "bt"));
+                    let is_hdr = matches!(
+                        color_transfer
+                            .as_deref()
+                            .map(|t| t.to_ascii_lowercase())
+                            .as_deref(),
+                        Some("smpte2084" | "arib-std-b67")
+                    ) || color_primaries
+                        .as_deref()
+                        .is_some_and(|p| p.eq_ignore_ascii_case("bt2020"));
                     video_tracks.push(ProbedVideoTrack {
                         stream_index,
                         codec,
@@ -247,19 +302,20 @@ pub fn parse_tracks_json(json_bytes: &[u8]) -> HpResult<ProbedMediaTracks> {
                         width: s.get("width").and_then(|v| v.as_i64()),
                         height: s.get("height").and_then(|v| v.as_i64()),
                         fps,
+                        r_frame_rate,
+                        avg_frame_rate,
+                        is_vfr,
                         bit_rate: parse_i64_str(s.get("bit_rate")),
                         color_space: s
                             .get("color_space")
                             .and_then(|v| v.as_str())
                             .map(|s| s.to_string()),
-                        color_transfer: s
-                            .get("color_transfer")
-                            .and_then(|v| v.as_str())
-                            .map(|s| s.to_string()),
-                        color_primaries: s
-                            .get("color_primaries")
-                            .and_then(|v| v.as_str())
-                            .map(|s| s.to_string()),
+                        color_transfer,
+                        color_primaries,
+                        color_range,
+                        field_order,
+                        is_interlaced,
+                        is_hdr,
                         is_default: disp_flag(s, "default"),
                     });
                 }
@@ -317,6 +373,34 @@ pub fn parse_tracks_json(json_bytes: &[u8]) -> HpResult<ProbedMediaTracks> {
         }
     }
 
+    let mut chapters = Vec::new();
+    if let Some(ch_arr) = value.get("chapters").and_then(|c| c.as_array()) {
+        for (idx, c) in ch_arr.iter().enumerate() {
+            let id = c.get("id").and_then(|v| v.as_i64()).unwrap_or(idx as i64);
+            let start_ms = c
+                .get("start_time")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .map(|s| (s * 1000.0).round() as i64)
+                .unwrap_or(0);
+            let end_ms = c
+                .get("end_time")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .map(|s| (s * 1000.0).round() as i64)
+                .unwrap_or(start_ms);
+            let title = tag_str(c, "title");
+            chapters.push(ProbedChapter {
+                id,
+                start_ms,
+                end_ms,
+                title,
+            });
+        }
+    }
+
     Ok(ProbedMediaTracks {
         format_name,
         duration_ms,
@@ -325,6 +409,7 @@ pub fn parse_tracks_json(json_bytes: &[u8]) -> HpResult<ProbedMediaTracks> {
         audio_tracks,
         subtitle_tracks,
         font_attachments,
+        chapters,
     })
 }
 
@@ -433,6 +518,7 @@ pub fn probe_media_tracks(
         "json",
         "-show_format",
         "-show_streams",
+        "-show_chapters",
     ])
     .arg(video_path);
 
@@ -450,6 +536,58 @@ pub fn probe_media_tracks(
     externals.append(&mut result.subtitle_tracks);
     result.subtitle_tracks = externals;
     Ok(result)
+}
+
+/// 轻量化探测 `target_sec` 附近前一个视频关键帧的真实 PTS（秒），
+/// 用于 `remux copy` 模式下校准前端 `streamOffsetSec` 与字幕时钟。
+pub fn probe_keyframe_pts_sec(
+    video_path: &Path,
+    target_sec: f64,
+    ffprobe_bin: &Path,
+    timeout: Duration,
+) -> Option<f64> {
+    if !target_sec.is_finite() || target_sec <= 0.0 {
+        return Some(0.0);
+    }
+    let window_start = (target_sec - 12.0).max(0.0);
+    let mut cmd = hidden_command(ffprobe_bin);
+    cmd.args([
+        "-v",
+        "error",
+        "-read_intervals",
+        &format!("{window_start:.3}%{target_sec:.3}"),
+        "-select_streams",
+        "v:0",
+        "-skip_frame",
+        "nokey",
+        "-show_entries",
+        "packet=pts_time,flags",
+        "-of",
+        "csv=p=0",
+    ])
+    .arg(video_path);
+
+    let output = run_with_timeout(&mut cmd, timeout).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut best: Option<f64> = None;
+    for line in text.lines() {
+        let mut cols = line.split(',');
+        let pts = cols.next()?.trim().parse::<f64>().ok()?;
+        let flags = cols.next().unwrap_or("");
+        if !pts.is_finite() || pts < 0.0 {
+            continue;
+        }
+        if !flags.contains('K') {
+            continue;
+        }
+        if pts <= target_sec + 0.05 && best.is_none_or(|b| pts > b) {
+            best = Some(pts);
+        }
+    }
+    best
 }
 
 #[cfg(test)]
@@ -495,6 +633,36 @@ mod tests {
         assert_eq!(tracks.subtitle_tracks[0].kind, "pgs");
         assert_eq!(tracks.font_attachments.len(), 1);
         assert_eq!(tracks.font_attachments[0].filename, "NotoSans.otf");
+    }
+
+    #[test]
+    fn detects_vfr_interlaced_hdr_color_range_and_chapters() {
+        let sample = br#"{
+            "format": { "format_name": "mpegts", "duration": "120.0", "bit_rate": "8000000" },
+            "streams": [
+                {
+                    "index": 0, "codec_type": "video", "codec_name": "hevc",
+                    "pix_fmt": "yuv420p10le", "width": 1920, "height": 1080,
+                    "r_frame_rate": "30000/1001", "avg_frame_rate": "24000/1001",
+                    "color_range": "TV", "color_transfer": "smpte2084",
+                    "color_primaries": "bt2020", "field_order": "TT",
+                    "disposition": { "default": 1 }
+                }
+            ],
+            "chapters": [
+                { "id": 1, "start_time": "0.0", "end_time": "60.5", "tags": { "title": "Intro" } }
+            ]
+        }"#;
+        let tracks = parse_tracks_json(sample).expect("parse should succeed");
+        let v = &tracks.video_tracks[0];
+        assert_eq!(v.color_range.as_deref(), Some("tv"));
+        assert_eq!(v.field_order.as_deref(), Some("tt"));
+        assert!(v.is_interlaced);
+        assert!(v.is_vfr);
+        assert!(v.is_hdr);
+        assert_eq!(tracks.chapters.len(), 1);
+        assert_eq!(tracks.chapters[0].title.as_deref(), Some("Intro"));
+        assert_eq!(tracks.chapters[0].end_ms, 60_500);
     }
 
     #[test]

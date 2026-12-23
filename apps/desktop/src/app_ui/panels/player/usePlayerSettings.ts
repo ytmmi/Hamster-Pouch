@@ -17,19 +17,41 @@ import { publishSettingChanged } from "../../core/settingChangeStore";
 import { useSettingReload } from "../../shared/settingValue";
 import type { PanelRenderCtx } from "../../core/panelRegistry";
 import {
+  DEBAND_PRESET_VALUES,
   DEFAULT_RAIL_SECTIONS,
   EQ_PRESET_VALUES,
   PLAYER_EQ_BANDS,
   PLAYER_RANGES,
+  QUALITY_PRESET_VALUES,
   VIDEO_ENHANCE_PRESET_VALUES,
   clampPlayerNumber,
   isPlayerAspectRatio,
+  isPlayerColorRangeMode,
+  isPlayerDebandPreset,
+  isPlayerDecodeMode,
+  isPlayerDeinterlaceMode,
+  isPlayerDitherDepth,
+  isPlayerDitherMode,
+  isPlayerDownscaler,
   isPlayerEnhancePreset,
   isPlayerEqPreset,
+  isPlayerFramePacingMode,
+  isPlayerQualityPreset,
+  isPlayerUpscaler,
   type PlayerAspectRatio,
+  type PlayerColorRangeMode,
+  type PlayerDebandPreset,
+  type PlayerDecodeMode,
+  type PlayerDeinterlaceMode,
+  type PlayerDitherDepth,
+  type PlayerDitherMode,
+  type PlayerDownscaler,
   type PlayerEnhancePreset,
   type PlayerEqPreset,
+  type PlayerFramePacingMode,
+  type PlayerQualityPreset,
   type PlayerRailSectionKey,
+  type PlayerUpscaler,
 } from "./playerSettings";
 
 const RAIL_SECTIONS_STORAGE_KEY = "hp.player.railSections";
@@ -65,9 +87,30 @@ export interface PlayerSettings {
   subtitleOpacity: number;
   subtitleBgOpacity: number;
   showPerformanceOsd: boolean;
+  // 渲染与画质链路（首批）
+  qualityPreset: PlayerQualityPreset;
+  decodeMode: PlayerDecodeMode;
+  deinterlace: PlayerDeinterlaceMode;
+  debandPreset: PlayerDebandPreset;
+  debandIterations: number;
+  debandThreshold: number;
+  debandRange: number;
+  debandGrain: number;
+  colorRange: PlayerColorRangeMode;
+  upscaler: PlayerUpscaler;
+  downscaler: PlayerDownscaler;
+  antiRinging: boolean;
+  sigmoidUpscaling: boolean;
+  linearDownscaling: boolean;
+  ditherMode: PlayerDitherMode;
+  ditherDepth: PlayerDitherDepth;
+  // 插帧对齐（帧节拍稳定）与音频时钟微同步（第二批）
+  framePacingMode: PlayerFramePacingMode;
+  sceneCutThreshold: number;
+  audioClockSync: boolean;
 }
 
-export type PlayerSettingGroup = "playback" | "video" | "audio" | "subtitle" | "stats";
+export type PlayerSettingGroup = "playback" | "pipeline" | "video" | "audio" | "subtitle" | "stats";
 
 const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
   playbackRate: PLAYER_RANGES.playbackRate.default,
@@ -98,10 +141,50 @@ const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
   subtitleOpacity: PLAYER_RANGES.subtitleOpacity.default,
   subtitleBgOpacity: PLAYER_RANGES.subtitleBgOpacity.default,
   showPerformanceOsd: false,
+  qualityPreset: "high",
+  decodeMode: "auto",
+  deinterlace: "auto",
+  debandPreset: "medium",
+  debandIterations: PLAYER_RANGES.debandIterations.default,
+  debandThreshold: PLAYER_RANGES.debandThreshold.default,
+  debandRange: PLAYER_RANGES.debandRange.default,
+  debandGrain: PLAYER_RANGES.debandGrain.default,
+  colorRange: "auto",
+  upscaler: "lanczos3",
+  downscaler: "mitchell",
+  antiRinging: true,
+  sigmoidUpscaling: true,
+  linearDownscaling: true,
+  ditherMode: "blue_noise",
+  ditherDepth: "auto",
+  framePacingMode: "oversample_auto",
+  sceneCutThreshold: PLAYER_RANGES.sceneCutThreshold.default,
+  audioClockSync: true,
 };
 
 const GROUP_KEYS: Record<PlayerSettingGroup, readonly (keyof PlayerSettings)[]> = {
   playback: ["playbackRate"],
+  pipeline: [
+    "qualityPreset",
+    "decodeMode",
+    "deinterlace",
+    "debandPreset",
+    "debandIterations",
+    "debandThreshold",
+    "debandRange",
+    "debandGrain",
+    "colorRange",
+    "upscaler",
+    "downscaler",
+    "antiRinging",
+    "sigmoidUpscaling",
+    "linearDownscaling",
+    "ditherMode",
+    "ditherDepth",
+    "framePacingMode",
+    "sceneCutThreshold",
+    "audioClockSync",
+  ],
   video: [
     "aspectRatio",
     "videoEnhanceEnabled",
@@ -151,6 +234,9 @@ function readBool(raw: unknown, fallback: boolean): boolean {
 }
 
 function parsePlayerSettings(raw: Partial<Record<keyof PlayerSettings, unknown>>): PlayerSettings {
+  const qualityPreset = isPlayerQualityPreset(raw.qualityPreset) ? raw.qualityPreset : "high";
+  const presetFallback =
+    qualityPreset !== "custom" ? QUALITY_PRESET_VALUES[qualityPreset] : QUALITY_PRESET_VALUES.high;
   return {
     playbackRate: readNum(raw.playbackRate, PLAYER_RANGES.playbackRate),
     aspectRatio: isPlayerAspectRatio(raw.aspectRatio) ? raw.aspectRatio : "contain",
@@ -182,6 +268,46 @@ function parsePlayerSettings(raw: Partial<Record<keyof PlayerSettings, unknown>>
     subtitleOpacity: readNum(raw.subtitleOpacity, PLAYER_RANGES.subtitleOpacity),
     subtitleBgOpacity: readNum(raw.subtitleBgOpacity, PLAYER_RANGES.subtitleBgOpacity),
     showPerformanceOsd: readBool(raw.showPerformanceOsd, false),
+    qualityPreset,
+    decodeMode: isPlayerDecodeMode(raw.decodeMode) ? raw.decodeMode : "auto",
+    deinterlace: isPlayerDeinterlaceMode(raw.deinterlace) ? raw.deinterlace : "auto",
+    debandPreset: isPlayerDebandPreset(raw.debandPreset)
+      ? raw.debandPreset
+      : presetFallback.debandPreset,
+    debandIterations:
+      raw.debandIterations !== undefined
+        ? readNum(raw.debandIterations, PLAYER_RANGES.debandIterations)
+        : presetFallback.debandIterations,
+    debandThreshold:
+      raw.debandThreshold !== undefined
+        ? readNum(raw.debandThreshold, PLAYER_RANGES.debandThreshold)
+        : presetFallback.debandThreshold,
+    debandRange:
+      raw.debandRange !== undefined
+        ? readNum(raw.debandRange, PLAYER_RANGES.debandRange)
+        : presetFallback.debandRange,
+    debandGrain:
+      raw.debandGrain !== undefined
+        ? readNum(raw.debandGrain, PLAYER_RANGES.debandGrain)
+        : presetFallback.debandGrain,
+    colorRange: isPlayerColorRangeMode(raw.colorRange) ? raw.colorRange : "auto",
+    upscaler: isPlayerUpscaler(raw.upscaler) ? raw.upscaler : presetFallback.upscaler,
+    downscaler: isPlayerDownscaler(raw.downscaler) ? raw.downscaler : presetFallback.downscaler,
+    antiRinging: readBool(raw.antiRinging, presetFallback.antiRinging),
+    sigmoidUpscaling: readBool(raw.sigmoidUpscaling, presetFallback.sigmoidUpscaling),
+    linearDownscaling: readBool(raw.linearDownscaling, presetFallback.linearDownscaling),
+    ditherMode: isPlayerDitherMode(raw.ditherMode) ? raw.ditherMode : presetFallback.ditherMode,
+    ditherDepth: isPlayerDitherDepth(raw.ditherDepth)
+      ? raw.ditherDepth
+      : presetFallback.ditherDepth,
+    framePacingMode: isPlayerFramePacingMode(raw.framePacingMode)
+      ? raw.framePacingMode
+      : presetFallback.framePacingMode,
+    sceneCutThreshold:
+      raw.sceneCutThreshold !== undefined
+        ? readNum(raw.sceneCutThreshold, PLAYER_RANGES.sceneCutThreshold)
+        : presetFallback.sceneCutThreshold,
+    audioClockSync: readBool(raw.audioClockSync, presetFallback.audioClockSync),
   };
 }
 
@@ -207,6 +333,8 @@ function loadRailSections(): Record<PlayerRailSectionKey, boolean> {
     return {
       playback:
         typeof parsed.playback === "boolean" ? parsed.playback : DEFAULT_RAIL_SECTIONS.playback,
+      pipeline:
+        typeof parsed.pipeline === "boolean" ? parsed.pipeline : DEFAULT_RAIL_SECTIONS.pipeline,
       video: typeof parsed.video === "boolean" ? parsed.video : DEFAULT_RAIL_SECTIONS.video,
       audio: typeof parsed.audio === "boolean" ? parsed.audio : DEFAULT_RAIL_SECTIONS.audio,
       subtitle:
@@ -226,6 +354,9 @@ export interface PlayerSettingsHandle {
   resetAll: () => void;
   applyVideoPreset: (preset: PlayerEnhancePreset) => void;
   applyEqPreset: (preset: PlayerEqPreset) => void;
+  applyQualityPreset: (preset: PlayerQualityPreset) => void;
+  applyDebandPreset: (preset: PlayerDebandPreset) => void;
+  updatePipelineParam: <K extends keyof PlayerSettings>(key: K, value: PlayerSettings[K]) => void;
   railSections: Record<PlayerRailSectionKey, boolean>;
   toggleSection: (key: PlayerRailSectionKey) => void;
 }
@@ -236,6 +367,7 @@ export function usePlayerSettings(panelApi?: PanelRenderCtx["api"]): PlayerSetti
     useState<Record<PlayerRailSectionKey, boolean>>(loadRailSections);
   const pendingTimersRef = useRef<Map<keyof PlayerSettings, number>>(new Map());
   const lastLocalWriteRef = useRef(0);
+  const lastPresetRef = useRef<PlayerQualityPreset | null>(null);
 
   const reload = useCallback(async () => {
     // 跳过刚由本组件写入触发的回声重读，避免拖动滑块时覆盖未落库的最新状态
@@ -244,7 +376,18 @@ export function usePlayerSettings(panelApi?: PanelRenderCtx["api"]): PlayerSetti
     }
     try {
       const next = await readPlayerSettings();
-      setSettings(next);
+      // 若外部（「全部设置」/ MCP setting_set）切换了画质预设档位，同步展开对应参数
+      const prevPreset = lastPresetRef.current;
+      lastPresetRef.current = next.qualityPreset;
+      if (
+        prevPreset !== null &&
+        next.qualityPreset !== prevPreset &&
+        next.qualityPreset !== "custom"
+      ) {
+        setSettings({ ...next, ...QUALITY_PRESET_VALUES[next.qualityPreset] });
+      } else {
+        setSettings(next);
+      }
     } catch {
       /* 保持当前值 */
     }
@@ -395,6 +538,82 @@ export function usePlayerSettings(panelApi?: PanelRenderCtx["api"]): PlayerSetti
     });
   }, []);
 
+  const applyQualityPreset = useCallback(
+    (preset: PlayerQualityPreset) => {
+      if (preset === "custom") {
+        setSettings((prev) => ({ ...prev, qualityPreset: "custom" }));
+        persistKey("qualityPreset", "custom");
+        return;
+      }
+      const vals = QUALITY_PRESET_VALUES[preset];
+      lastPresetRef.current = preset;
+      setSettings((prev) => ({ ...prev, qualityPreset: preset, ...vals }));
+      persistKey("qualityPreset", preset);
+      persistKey("debandPreset", vals.debandPreset);
+      persistKey("debandIterations", vals.debandIterations);
+      persistKey("debandThreshold", vals.debandThreshold);
+      persistKey("debandRange", vals.debandRange);
+      persistKey("debandGrain", vals.debandGrain);
+      persistKey("upscaler", vals.upscaler);
+      persistKey("downscaler", vals.downscaler);
+      persistKey("antiRinging", vals.antiRinging);
+      persistKey("sigmoidUpscaling", vals.sigmoidUpscaling);
+      persistKey("linearDownscaling", vals.linearDownscaling);
+      persistKey("ditherMode", vals.ditherMode);
+      persistKey("ditherDepth", vals.ditherDepth);
+      persistKey("framePacingMode", vals.framePacingMode);
+      persistKey("sceneCutThreshold", vals.sceneCutThreshold);
+      persistKey("audioClockSync", vals.audioClockSync);
+    },
+    [persistKey],
+  );
+
+  const applyDebandPreset = useCallback(
+    (preset: PlayerDebandPreset) => {
+      if (preset === "custom") {
+        setSettings((prev) => ({ ...prev, debandPreset: "custom", qualityPreset: "custom" }));
+        persistKey("debandPreset", "custom");
+        persistKey("qualityPreset", "custom");
+        return;
+      }
+      const vals = DEBAND_PRESET_VALUES[preset];
+      setSettings((prev) => ({ ...prev, debandPreset: preset, qualityPreset: "custom", ...vals }));
+      persistKey("debandPreset", preset);
+      persistKey("qualityPreset", "custom");
+      persistKey("debandIterations", vals.debandIterations);
+      persistKey("debandThreshold", vals.debandThreshold);
+      persistKey("debandRange", vals.debandRange);
+      persistKey("debandGrain", vals.debandGrain);
+    },
+    [persistKey],
+  );
+
+  const updatePipelineParam = useCallback(
+    <K extends keyof PlayerSettings>(key: K, value: PlayerSettings[K]) => {
+      const isDebandSub =
+        key === "debandIterations" ||
+        key === "debandThreshold" ||
+        key === "debandRange" ||
+        key === "debandGrain";
+      setSettings((prev) => {
+        const next: PlayerSettings = {
+          ...prev,
+          [key]: value,
+          qualityPreset: "custom",
+          ...(isDebandSub ? { debandPreset: "custom" as const } : {}),
+        };
+        lastPresetRef.current = "custom";
+        return next;
+      });
+      persistKey(key, value);
+      persistKey("qualityPreset", "custom");
+      if (isDebandSub) {
+        persistKey("debandPreset", "custom");
+      }
+    },
+    [persistKey],
+  );
+
   return {
     settings,
     update,
@@ -403,6 +622,9 @@ export function usePlayerSettings(panelApi?: PanelRenderCtx["api"]): PlayerSetti
     resetAll,
     applyVideoPreset,
     applyEqPreset,
+    applyQualityPreset,
+    applyDebandPreset,
+    updatePipelineParam,
     railSections,
     toggleSection,
   };

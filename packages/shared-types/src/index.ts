@@ -103,6 +103,7 @@ export type { StatsRankingItem } from "./StatsRankingItem";
 export type { StatsRankingResult } from "./StatsRankingResult";
 export type { StatsRecordPlaybackResult } from "./StatsRecordPlaybackResult";
 export type { PlayerVideoTrack } from "./PlayerVideoTrack";
+export type { PlayerChapter } from "./PlayerChapter";
 export type { PlayerAudioTrack } from "./PlayerAudioTrack";
 export type { PlayerSubtitleTrack } from "./PlayerSubtitleTrack";
 export type { PlayerFontAttachment } from "./PlayerFontAttachment";

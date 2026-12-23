@@ -1,4 +1,4 @@
-//! FFmpeg 硬件加速后端探测与单帧截图兜底。
+//! FFmpeg 硬件加速后端真实探活（解码 + 编码）与单帧截图兜底。
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -8,31 +8,107 @@ use hp_core::{HpError, HpResult};
 
 use crate::process::{hidden_command, run_with_timeout};
 
-static BEST_HWACCEL: OnceLock<String> = OnceLock::new();
+const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// 当前机器上经真实初始化/单帧编码验证可用的硬解与硬编后端。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HwCodecCaps {
+    /// `"d3d11va"` | `"cuda"` | `"qsv"` | `"amf"` | `"none"`
+    pub decoder: &'static str,
+    /// `"h264_nvenc"` | `"h264_qsv"` | `"h264_amf"` | `"libx264"`
+    pub encoder: &'static str,
+}
+
+static BEST_HW_CAPS: OnceLock<HwCodecCaps> = OnceLock::new();
+
+fn probe_hw_device_init(ffmpeg_bin: &Path, device: &str) -> bool {
+    let mut cmd = hidden_command(ffmpeg_bin);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-init_hw_device",
+        device,
+        "-f",
+        "lavfi",
+        "-i",
+        "nullsrc=s=64x64:d=0.04",
+        "-frames:v",
+        "1",
+        "-f",
+        "null",
+        "-",
+    ]);
+    run_with_timeout(&mut cmd, PROBE_TIMEOUT).is_ok_and(|out| out.status.success())
+}
+
+fn probe_hw_encoder(ffmpeg_bin: &Path, encoder: &str) -> bool {
+    let mut cmd = hidden_command(ffmpeg_bin);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=128x128:d=0.04:r=25",
+        "-frames:v",
+        "1",
+        "-c:v",
+        encoder,
+        "-f",
+        "null",
+        "-",
+    ]);
+    run_with_timeout(&mut cmd, PROBE_TIMEOUT).is_ok_and(|out| out.status.success())
+}
+
+fn list_compiled_hwaccels(ffmpeg_bin: &Path) -> String {
+    let mut cmd = hidden_command(ffmpeg_bin);
+    cmd.args(["-hide_banner", "-hwaccels"]);
+    let Ok(output) = run_with_timeout(&mut cmd, Duration::from_secs(5)) else {
+        return String::new();
+    };
+    if !output.status.success() {
+        return String::new();
+    }
+    String::from_utf8_lossy(&output.stdout).to_ascii_lowercase()
+}
+
+/// 真实探测并缓存当前机器可用的最佳硬解与硬编后端。
+pub fn detect_hw_caps(ffmpeg_bin: &Path) -> HwCodecCaps {
+    *BEST_HW_CAPS.get_or_init(|| {
+        let compiled = list_compiled_hwaccels(ffmpeg_bin);
+        let mut decoder = "none";
+        for candidate in ["d3d11va", "cuda", "qsv", "amf"] {
+            if compiled.lines().any(|l| l.trim() == candidate)
+                && probe_hw_device_init(ffmpeg_bin, candidate)
+            {
+                decoder = candidate;
+                break;
+            }
+        }
+        let mut encoder = "libx264";
+        for candidate in ["h264_nvenc", "h264_qsv", "h264_amf"] {
+            if probe_hw_encoder(ffmpeg_bin, candidate) {
+                encoder = candidate;
+                break;
+            }
+        }
+        HwCodecCaps { decoder, encoder }
+    })
+}
 
 /// 探测当前内置 FFmpeg 与系统环境下可用的最佳硬解后端。
-/// 返回值：`"qsv"` / `"cuda"` / `"d3d11va"` / `"none"`。
+/// 返回值：`"d3d11va"` / `"cuda"` / `"qsv"` / `"amf"` / `"none"`。
 pub fn detect_best_hwaccel(ffmpeg_bin: &Path) -> &'static str {
-    BEST_HWACCEL
-        .get_or_init(|| {
-            let mut cmd = hidden_command(ffmpeg_bin);
-            cmd.args(["-hide_banner", "-hwaccels"]);
-            let Ok(output) = run_with_timeout(&mut cmd, Duration::from_secs(5)) else {
-                return "none".to_string();
-            };
-            if !output.status.success() {
-                return "none".to_string();
-            }
-            let text = String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
-            // 按本机 4K 实测吞吐优先顺序选择（无对应设备时 FFmpeg 会报错或由播放层回退）
-            for candidate in ["qsv", "cuda", "d3d11va"] {
-                if text.lines().any(|l| l.trim() == candidate) {
-                    return candidate.to_string();
-                }
-            }
-            "none".to_string()
-        })
-        .as_str()
+    detect_hw_caps(ffmpeg_bin).decoder
+}
+
+/// 探测当前内置 FFmpeg 与系统环境下可用的最佳 H.264 编码器。
+/// 返回值：`"h264_nvenc"` / `"h264_qsv"` / `"h264_amf"` / `"libx264"`。
+pub fn detect_best_hw_encoder(ffmpeg_bin: &Path) -> &'static str {
+    detect_hw_caps(ffmpeg_bin).encoder
 }
 
 /// 构造视频几何变换的 ffmpeg `-vf` 滤镜串（用于截图兜底）。

@@ -18,12 +18,31 @@ pub struct PlayerVideoTrack {
     #[ts(type = "number | null")]
     pub height: Option<i64>,
     pub fps: Option<f64>,
+    pub r_frame_rate: Option<f64>,
+    pub avg_frame_rate: Option<f64>,
+    pub is_vfr: bool,
     #[ts(type = "number | null")]
     pub bit_rate: Option<i64>,
     pub color_space: Option<String>,
     pub color_transfer: Option<String>,
     pub color_primaries: Option<String>,
+    pub color_range: Option<String>,
+    pub field_order: Option<String>,
+    pub is_interlaced: bool,
+    pub is_hdr: bool,
     pub is_default: bool,
+}
+
+/// 章节信息（来自 ffprobe）。
+#[derive(Serialize, TS, Clone)]
+pub struct PlayerChapter {
+    #[ts(type = "number")]
+    pub id: i64,
+    #[ts(type = "number")]
+    pub start_ms: i64,
+    #[ts(type = "number")]
+    pub end_ms: i64,
+    pub title: Option<String>,
 }
 
 /// 音轨信息（来自 ffprobe）。
@@ -91,6 +110,7 @@ pub struct PlayerMediaTracksResult {
     pub audio_tracks: Vec<PlayerAudioTrack>,
     pub subtitle_tracks: Vec<PlayerSubtitleTrack>,
     pub font_attachments: Vec<PlayerFontAttachment>,
+    pub chapters: Vec<PlayerChapter>,
 }
 
 /// `player.openSession` 返回体。
@@ -104,6 +124,9 @@ pub struct PlayerStreamSessionResult {
     pub playback_mode: String,
     pub video_passthrough: bool,
     pub hwaccel_backend: String,
+    pub hw_encoder: String,
+    pub is_interlaced: bool,
+    pub is_vfr: bool,
     #[ts(type = "number | null")]
     pub duration_ms: Option<i64>,
 }

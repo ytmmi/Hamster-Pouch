@@ -34,6 +34,7 @@ export interface CaptureFrameParams {
   flipH: boolean;
   flipV: boolean;
   cssFilter: string;
+  captureGpuFrame?: () => Promise<HTMLCanvasElement | null>;
 }
 
 /** 保存当前帧为 PNG（弹出原生保存对话框）。返回保存路径；用户取消返回 `null`。 */
@@ -44,6 +45,24 @@ export async function saveCurrentFramePng(params: CaptureFrameParams): Promise<s
   });
   if (!targetPath) {
     return null;
+  }
+
+  if (params.captureGpuFrame) {
+    try {
+      const gpuCanvas = await params.captureGpuFrame();
+      if (gpuCanvas) {
+        const dataUrl = gpuCanvas.toDataURL("image/png");
+        const res = await api.playerSaveFrame({
+          pngBase64: dataUrl,
+          savePath: targetPath,
+          width: gpuCanvas.width,
+          height: gpuCanvas.height,
+        });
+        return res.saved_path;
+      }
+    } catch {
+      /* WebGPU 读回失败时继续尝试 DOM Canvas / FFmpeg */
+    }
   }
 
   if (params.video && params.video.videoWidth > 0 && params.video.readyState >= 2) {
@@ -81,15 +100,25 @@ export async function saveCurrentFramePng(params: CaptureFrameParams): Promise<s
 
 /** 复制当前帧 PNG 到系统剪贴板。 */
 export async function copyCurrentFramePng(params: CaptureFrameParams): Promise<void> {
-  if (!params.video || params.video.videoWidth <= 0 || params.video.readyState < 2) {
-    throw new Error("no video frame");
+  let canvas: HTMLCanvasElement | null = null;
+  if (params.captureGpuFrame) {
+    try {
+      canvas = await params.captureGpuFrame();
+    } catch {
+      canvas = null;
+    }
   }
-  const canvas = renderVideoFrameCanvas(params.video, {
-    rotation: params.rotation,
-    flipH: params.flipH,
-    flipV: params.flipV,
-    cssFilter: params.cssFilter,
-  });
+  if (!canvas) {
+    if (!params.video || params.video.videoWidth <= 0 || params.video.readyState < 2) {
+      throw new Error("no video frame");
+    }
+    canvas = renderVideoFrameCanvas(params.video, {
+      rotation: params.rotation,
+      flipH: params.flipH,
+      flipV: params.flipV,
+      cssFilter: params.cssFilter,
+    });
+  }
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => {
       if (b) resolve(b);

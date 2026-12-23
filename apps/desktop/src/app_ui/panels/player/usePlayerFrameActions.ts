@@ -15,6 +15,7 @@ export interface UsePlayerFrameActionsParams {
   flipH: boolean;
   flipV: boolean;
   cssFilter: string;
+  captureGpuFrame?: () => Promise<HTMLCanvasElement | null>;
   status: (msg: string, level: "ok" | "error") => void;
   t: Translate;
 }
@@ -37,6 +38,7 @@ export function usePlayerFrameActions(params: UsePlayerFrameActionsParams) {
         flipH: p.flipH,
         flipV: p.flipV,
         cssFilter: p.cssFilter,
+        captureGpuFrame: p.captureGpuFrame,
       });
       if (saved) p.status(p.t("player.frameSaved", { path: saved }), "ok");
     } catch (e) {
@@ -56,6 +58,7 @@ export function usePlayerFrameActions(params: UsePlayerFrameActionsParams) {
         flipH: p.flipH,
         flipV: p.flipV,
         cssFilter: p.cssFilter,
+        captureGpuFrame: p.captureGpuFrame,
       });
       p.status(p.t("player.frameCopied"), "ok");
     } catch (e) {

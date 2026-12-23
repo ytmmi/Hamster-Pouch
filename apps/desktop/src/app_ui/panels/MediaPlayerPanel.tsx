@@ -3,18 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type JSX } from "react";
 
 import * as api from "../shared/api";
-import { errorTextOf } from "../shared/api/response";
 import { AudioWaveform } from "../shared/AudioWaveform";
 import { resolveSourceUrl } from "../shared/mediaUrl";
+import { listenHp } from "../shared/events";
 import { VolumeIcon } from "./shared/icons";
 import { MoreGridIcon } from "./shared/icons";
 import {
-  buildRemuxUrl,
   clampSeekSeconds,
   isSeekKey,
   readMediaDurationMs,
-  shouldDeferAutoPlay,
-  shouldResetDurationForUrl,
 } from "./shared/playerProgress";
 import { formatClock, formatMs } from "./shared/time";
 import { clampVolume } from "./shared/volume";
@@ -32,11 +29,6 @@ import {
   subscribePlayerPlay,
 } from "../core/playerPlayStore";
 import type { PanelRenderCtx } from "../core/panelRegistry";
-import type {
-  PlayerAudioTrack,
-  PlayerMediaTracksResult,
-  PlayerStreamSessionResult,
-} from "../shared/api/player";
 import {
   PLAYER_EQ_BANDS,
   aspectStyleOf,
@@ -55,8 +47,10 @@ import { PlayerPerformanceOsd } from "./player/PlayerPerformanceOsd";
 import { PlayerContextMenu } from "./player/PlayerContextMenu";
 import { PlayerSvgFilterDefs } from "./player/PlayerSvgFilter";
 import { usePlayerFrameActions } from "./player/usePlayerFrameActions";
-import { resolvePlayerMediaSource } from "./player/playerActions";
+import { usePlayerSession } from "./player/usePlayerSession";
+import { usePlayerPipeline } from "./player/usePlayerPipeline";
 import { useSubtitleLoader } from "./player/useSubtitleLoader";
+import type { VideoPipelineConfig } from "../render/video/types";
 import { createPlayerCanvas, drawVideoFreezeFrame } from "../render/playerCanvas";
 
 export interface MediaPlayerPanelProps {
@@ -84,11 +78,9 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
   const settingsHandle = usePlayerSettings(panelApi);
   const pSettings = settingsHandle.settings;
 
-  const clientIdRef = useRef<string>(`player-${Math.random().toString(36).slice(2, 10)}`);
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const videoUrlRef = useRef<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const gpuHostRef = useRef<HTMLDivElement>(null);
   const freezeHostRef = useRef<HTMLDivElement>(null);
   const freezeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -101,20 +93,6 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
   const [videoDims, setVideoDims] = useState({ w: 0, h: 0 });
   const [freezeVisible, setFreezeVisible] = useState(false);
 
-  // 本地流会话与轨道状态
-  const [session, setSession] = useState<PlayerStreamSessionResult | null>(null);
-  const sessionRef = useRef<PlayerStreamSessionResult | null>(null);
-  sessionRef.current = session;
-  const [streamOffsetSec, setStreamOffsetSec] = useState(0);
-  const streamOffsetRef = useRef(0);
-  streamOffsetRef.current = streamOffsetSec;
-  const [streamMode, setStreamMode] = useState<"direct" | "copy" | "transcode">("direct");
-  const pendingSeekSecRef = useRef<number | null>(null);
-  const seekTimerRef = useRef<number | null>(null);
-
-  const [tracksInfo, setTracksInfo] = useState<PlayerMediaTracksResult | null>(null);
-  const [tracksLoading, setTracksLoading] = useState(false);
-  const [activeAudioIndex, setActiveAudioIndex] = useState(0);
   const [trackOpen, setTrackOpen] = useState(false);
 
   // 右侧「更多」侧栏状态（复用图书阅读器 160ms 双态挂载动画）
@@ -135,75 +113,13 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
   const autoPauseRef = useRef(true);
   const autoPauseLoadedRef = useRef(false);
   const wasVisibleRef = useRef(Boolean(panelApi.isVisible));
-  const busyRef = useRef(false);
   const stagePressRef = useRef<{ id: number; x: number; y: number } | null>(null);
-  const autoPlayRef = useRef(false);
-  const loadTokenRef = useRef(0);
-  const tracksLoadingRef = useRef(false);
-  const loadedFileIdRef = useRef<string | null>(null);
-  const activeFileIdRef = useRef<string | null>(null);
-  const appRef = useRef(app);
-  appRef.current = app;
-  videoUrlRef.current = videoUrl;
 
   const storedVolume = usePanelSettingValue("player", "volume", panelApi);
   const [draftVolume, setDraftVolume] = useState<number | null>(null);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const volumeBoxRef = useRef<HTMLDivElement>(null);
   const volume = draftVolume ?? (typeof storedVolume === "number" ? clampVolume(storedVolume, PLAYER_VOLUME_DEFAULT) : PLAYER_VOLUME_DEFAULT);
-
-  const getCurrentSec = useCallback(
-    () => Math.max(0, streamOffsetRef.current + (videoRef.current?.currentTime ?? 0)),
-    [],
-  );
-
-  const { customSubtitles, activeSubtitleId, subKind, subContent, subFontUrls, pgsCues, handleSelectSubtitle, handleImportSubtitle, resetSubtitles, reloadPgsWindowAt } = useSubtitleLoader({
-    repoId: app.repoId,
-    activeFileIdRef,
-    getCurrentSec,
-    status: app.status,
-    t: app.t,
-  });
-
-  const allSubtitleTracks = useMemo(
-    () => [...customSubtitles, ...(tracksInfo?.subtitle_tracks ?? [])],
-    [customSubtitles, tracksInfo],
-  );
-  const activeAudioTrack: PlayerAudioTrack | null = useMemo(() => {
-    const list = tracksInfo?.audio_tracks ?? [];
-    return list.find((a) => a.audio_index === activeAudioIndex) ?? list[0] ?? null;
-  }, [tracksInfo, activeAudioIndex]);
-
-  const reloadAutoPauseSetting = useCallback(async () => {
-    try {
-      const result = await api.settingGet({ key: PLAYER_AUTO_PAUSE_SETTING_KEY });
-      const value = result.value;
-      autoPauseRef.current = !(value === false || value === "false");
-    } catch {
-      autoPauseRef.current = true;
-    } finally {
-      autoPauseLoadedRef.current = true;
-    }
-  }, []);
-
-  const resetSessionStates = useCallback(() => {
-    if (seekTimerRef.current !== null) {
-      window.clearTimeout(seekTimerRef.current);
-      seekTimerRef.current = null;
-    }
-    setAbLoop({ pointA: null, pointB: null, enabled: false });
-    setAudioDelayMs(0);
-    appliedNegOffsetRef.current = 0;
-    setSubtitleDelayMs(0);
-    setRotation(0);
-    setFlipH(false);
-    setFlipV(false);
-    resetSubtitles();
-    setActiveAudioIndex(0);
-    setStreamOffsetSec(0);
-    setVideoDims({ w: 0, h: 0 });
-    setFreezeVisible(false);
-  }, [resetSubtitles]);
 
   const captureFreezeFrame = useCallback(() => {
     const video = videoRef.current;
@@ -216,91 +132,92 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     }
   }, []);
 
-  const loadSourceForFile = useCallback(
-    async (fileId: string, autoplay: boolean) => {
-      const ctx = appRef.current;
-      if (!ctx.repoId) {
-        return;
-      }
-      if (autoplay && loadedFileIdRef.current === fileId) {
-        if (tracksLoadingRef.current) {
-          autoPlayRef.current = true;
-          return;
-        }
-        const video = videoRef.current;
-        if (videoUrlRef.current && video && streamOffsetRef.current === 0) {
-          autoPlayRef.current = shouldDeferAutoPlay(video.readyState);
-          if (video.readyState >= 1) video.currentTime = 0;
-          void video.play().catch(() => undefined);
-          ctx.status(ctx.t("player.playing"), "ok");
-          return;
-        }
-      }
-      const loadToken = ++loadTokenRef.current;
-      busyRef.current = autoplay;
-      autoPlayRef.current = autoplay;
-      tracksLoadingRef.current = true;
-      loadedFileIdRef.current = fileId;
-      activeFileIdRef.current = fileId;
-      resetSessionStates();
-      setTracksLoading(true);
-      setTracksInfo(null);
-      setSession(null);
+  const resetScrub = useCallback(() => {
+    scrubbingRef.current = false;
+    scrubValueRef.current = null;
+    setScrubMs(null);
+  }, []);
 
-      try {
-        const isAudioFile = ctx.selectedFile?.id === fileId && ctx.selectedFile.media_type === "audio";
-        const resolved = await resolvePlayerMediaSource(ctx.repoId, fileId, clientIdRef.current, isAudioFile, (r, id) => resolveSourceUrl(r, id));
-        if (loadTokenRef.current !== loadToken || loadedFileIdRef.current !== fileId) {
-          return;
-        }
-        setSession(resolved.session);
-        setTracksInfo(resolved.tracks);
-        setActiveAudioIndex(resolved.defaultAudioIndex);
-        const { nextUrl, nextMode, nextDurationMs } = resolved;
-        const shouldAutoPlay = autoplay || autoPlayRef.current;
-        setStreamMode(nextMode);
-        autoPlayRef.current = shouldAutoPlay;
-        scrubbingRef.current = false;
-        scrubValueRef.current = null;
-        setPositionMs(0);
-        setScrubMs(null);
-        setStreamOffsetSec(0);
-        if (!shouldResetDurationForUrl(nextUrl, videoUrlRef.current, Boolean(videoRef.current))) {
-          const video = videoRef.current;
-          const existingDuration = readMediaDurationMs(video?.duration ?? NaN);
-          if (existingDuration !== null) {
-            setDurationMs(existingDuration);
-          } else if (nextDurationMs > 0) {
-            setDurationMs(nextDurationMs);
-          }
-          if (shouldAutoPlay && video) {
-            autoPlayRef.current = shouldDeferAutoPlay(video.readyState);
-            if (video.readyState >= 1) video.currentTime = 0;
-            void video.play().catch(() => undefined);
-          } else {
-            autoPlayRef.current = false;
-          }
-          if (shouldAutoPlay) ctx.status(ctx.t("player.playing"), "ok");
-          return;
-        }
-        setDurationMs(nextDurationMs);
-        setVideoUrl(nextUrl);
-        if (shouldAutoPlay) ctx.status(ctx.t("player.playing"), "ok");
-      } catch (e) {
-        if (loadTokenRef.current === loadToken && (autoplay || autoPlayRef.current)) {
-          loadedFileIdRef.current = null;
-          ctx.status(ctx.t("player.playFailed", { err: errorTextOf(ctx.t, e) }), "error");
-        }
-      } finally {
-        if (loadTokenRef.current === loadToken) {
-          tracksLoadingRef.current = false;
-          setTracksLoading(false);
-          busyRef.current = false;
-        }
-      }
-    },
-    [resetSessionStates],
+  const resetSubtitlesRef = useRef<() => void>(() => undefined);
+  const resetSessionStates = useCallback(() => {
+    setAbLoop({ pointA: null, pointB: null, enabled: false });
+    setAudioDelayMs(0);
+    setSubtitleDelayMs(0);
+    setRotation(0);
+    setFlipH(false);
+    setFlipV(false);
+    resetSubtitlesRef.current();
+    setVideoDims({ w: 0, h: 0 });
+    setFreezeVisible(false);
+  }, []);
+
+  const playerSession = usePlayerSession({
+    repoId: app.repoId,
+    selectedFileId: app.selectedFile?.id ?? null,
+    selectedFileMediaType: app.selectedFile?.media_type ?? null,
+    videoRef,
+    audioDelayMs,
+    decodeMode: pSettings.decodeMode,
+    deinterlace: pSettings.deinterlace,
+    captureFreezeFrame,
+    resetSessionStates,
+    onResetScrub: resetScrub,
+    onDurationResolved: setDurationMs,
+    onPositionReset: setPositionMs,
+    onFreezeClear: () => setFreezeVisible(false),
+    resolveFallbackUrl: (r, id) => resolveSourceUrl(r, id),
+    status: app.status,
+    t: app.t,
+  });
+
+  const {
+    videoUrl,
+    session,
+    sessionRef,
+    streamOffsetSec,
+    streamOffsetRef,
+    streamMode,
+    pendingSeekSecRef,
+    tracksInfo,
+    tracksLoading,
+    activeAudioIndex,
+    activeAudioTrack,
+    busyRef,
+    autoPlayRef,
+    loadedFileIdRef,
+    activeFileIdRef,
+    loadSourceForFile,
+    handleSelectAudio,
+    onVideoError,
+    scheduleRemuxSeek,
+    getLogicalTimeSec: getCurrentSec,
+  } = playerSession;
+
+  const { customSubtitles, activeSubtitleId, subKind, subContent, subFontUrls, pgsCues, handleSelectSubtitle, handleImportSubtitle, resetSubtitles, reloadPgsWindowAt } = useSubtitleLoader({
+    repoId: app.repoId,
+    activeFileIdRef,
+    getCurrentSec,
+    status: app.status,
+    t: app.t,
+  });
+  resetSubtitlesRef.current = resetSubtitles;
+
+  const allSubtitleTracks = useMemo(
+    () => [...customSubtitles, ...(tracksInfo?.subtitle_tracks ?? [])],
+    [customSubtitles, tracksInfo],
   );
+
+  const reloadAutoPauseSetting = useCallback(async () => {
+    try {
+      const result = await api.settingGet({ key: PLAYER_AUTO_PAUSE_SETTING_KEY });
+      const value = result.value;
+      autoPauseRef.current = !(value === false || value === "false");
+    } catch {
+      autoPauseRef.current = true;
+    } finally {
+      autoPauseLoadedRef.current = true;
+    }
+  }, []);
 
   const loadAndPlay = useCallback(
     async (fileId: string) => {
@@ -445,6 +362,51 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     });
   }, [loadAndPlay]);
 
+  // MCP 实时控制事件（player.play / player.control）
+  const controlRefs = useRef({ loadAndPlay, handleSelectAudio });
+  controlRefs.current = { loadAndPlay, handleSelectAudio };
+  const commitSeekRef = useRef<(ms: number) => void>(() => undefined);
+  useEffect(() => {
+    let active = true;
+    const unlisteners: Array<() => void> = [];
+    void listenHp<{ fileId?: string }>("player.play", (event) => {
+      const fid = event.payload?.fileId;
+      if (active && fid) {
+        void controlRefs.current.loadAndPlay(fid);
+      }
+    }).then((u) => {
+      if (active) unlisteners.push(u);
+      else u();
+    });
+    void listenHp<{ action?: string; timeSec?: number | null; open?: boolean | null; audioIndex?: number | null }>(
+      "player.control",
+      (event) => {
+        if (!active) return;
+        const p = event.payload ?? {};
+        const v = videoRef.current;
+        if (p.action === "play") void v?.play().catch(() => undefined);
+        else if (p.action === "pause") v?.pause();
+        else if (p.action === "toggle" && v) {
+          if (v.paused) void v.play().catch(() => undefined);
+          else v.pause();
+        } else if (p.action === "seek" && typeof p.timeSec === "number") {
+          commitSeekRef.current(p.timeSec * 1000);
+        } else if (p.action === "toggleRail") {
+          setRailOpen((prev) => (typeof p.open === "boolean" ? p.open : !prev));
+        } else if (p.action === "setAudio" && typeof p.audioIndex === "number") {
+          controlRefs.current.handleSelectAudio(p.audioIndex);
+        }
+      },
+    ).then((u) => {
+      if (active) unlisteners.push(u);
+      else u();
+    });
+    return () => {
+      active = false;
+      for (const u of unlisteners) u();
+    };
+  }, []);
+
   // 选中变化 → 预载元数据（不出声）
   useEffect(() => {
     const file = app.selectedFile;
@@ -456,17 +418,6 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     }
     void loadSourceForFile(file.id, false);
   }, [app.repoId, app.selectedFile, loadSourceForFile]);
-
-  // 卸载时释放后台 FFmpeg 转封装会话
-  useEffect(() => {
-    const cid = clientIdRef.current;
-    return () => {
-      if (seekTimerRef.current !== null) {
-        window.clearTimeout(seekTimerRef.current);
-      }
-      void api.playerCloseSession({ clientId: cid }).catch(() => undefined);
-    };
-  }, []);
 
   // 冻结帧画布通过 render/playerCanvas.ts 统一创建（满足 check:render 规则 ⑧）
   useEffect(() => {
@@ -539,6 +490,7 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    (video as HTMLVideoElement & { preservesPitch?: boolean }).preservesPitch = true;
     video.playbackRate = pSettings.playbackRate;
   }, [pSettings.playbackRate, videoUrl]);
 
@@ -579,74 +531,6 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     setDraftVolume(clampVolume(value, PLAYER_VOLUME_DEFAULT));
   };
 
-  // 音轨切换（保持精确进度与播放/暂停态）
-  const handleSelectAudio = useCallback(
-    (audioIndex: number) => {
-      const sess = sessionRef.current;
-      const video = videoRef.current;
-      if (!sess || sess.playback_mode !== "remux") {
-        setActiveAudioIndex(audioIndex);
-        return;
-      }
-      if (audioIndex === activeAudioIndex) {
-        return;
-      }
-      captureFreezeFrame();
-      const targetSec = Math.max(0, streamOffsetRef.current + (video?.currentTime ?? 0));
-      const wasPlaying = video ? !video.paused : false;
-      setActiveAudioIndex(audioIndex);
-      setStreamOffsetSec(targetSec);
-      pendingSeekSecRef.current = 0;
-      autoPlayRef.current = wasPlaying;
-      const mode: "copy" | "transcode" = streamMode === "transcode" ? "transcode" : "copy";
-      const aOffset = audioDelayMs < 0 ? audioDelayMs / 1000 : 0;
-      setVideoUrl(buildRemuxUrl(sess.remux_url_template, audioIndex, targetSec, mode, aOffset));
-      appRef.current.status(appRef.current.t("player.tracks.switchingAudio"), "ok");
-    },
-    [activeAudioIndex, audioDelayMs, captureFreezeFrame, streamMode],
-  );
-
-  // 负向音画同步（音频提前）：remux 模式下防抖重载流并带入 -itsoffset
-  const appliedNegOffsetRef = useRef(0);
-  useEffect(() => {
-    const sess = sessionRef.current;
-    const desiredNeg = audioDelayMs < 0 ? audioDelayMs / 1000 : 0;
-    if (!sess || sess.playback_mode !== "remux" || desiredNeg === appliedNegOffsetRef.current) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      const video = videoRef.current;
-      const targetSec = Math.max(0, streamOffsetRef.current + (video?.currentTime ?? 0));
-      const wasPlaying = video ? !video.paused : false;
-      appliedNegOffsetRef.current = desiredNeg;
-      captureFreezeFrame();
-      setStreamOffsetSec(targetSec);
-      pendingSeekSecRef.current = 0;
-      autoPlayRef.current = wasPlaying;
-      const mode: "copy" | "transcode" = streamMode === "transcode" ? "transcode" : "copy";
-      setVideoUrl(buildRemuxUrl(sess.remux_url_template, activeAudioIndex, targetSec, mode, desiredNeg));
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [audioDelayMs, activeAudioIndex, captureFreezeFrame, streamMode]);
-
-  // 播放错误处理：remux copy 模式失败时自动回退 transcode 兜底
-  const onVideoError = () => {
-    const sess = sessionRef.current;
-    if (sess && streamMode === "copy") {
-      if (seekTimerRef.current !== null) {
-        window.clearTimeout(seekTimerRef.current);
-        seekTimerRef.current = null;
-      }
-      const targetSec = Math.max(0, streamOffsetRef.current + (videoRef.current?.currentTime ?? 0));
-      autoPlayRef.current = true;
-      setStreamMode("transcode");
-      setStreamOffsetSec(targetSec);
-      const aOffset = audioDelayMs < 0 ? audioDelayMs / 1000 : 0;
-      setVideoUrl(buildRemuxUrl(sess.remux_url_template, activeAudioIndex, targetSec, "transcode", aOffset));
-      appRef.current.status(appRef.current.t("player.transcodeFallback"), "ok");
-    }
-  };
-
   const syncDuration = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -670,6 +554,7 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     if (video.videoWidth > 0 && video.videoHeight > 0) {
       setVideoDims({ w: video.videoWidth, h: video.videoHeight });
     }
+    (video as HTMLVideoElement & { preservesPitch?: boolean }).preservesPitch = true;
     video.playbackRate = pSettings.playbackRate;
     if (pendingSeekSecRef.current !== null) {
       video.currentTime = pendingSeekSecRef.current;
@@ -686,6 +571,7 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
 
   const onFrameReady = () => {
     setFreezeVisible(false);
+    redrawPaused();
   };
 
   const onTimeUpdate = () => {
@@ -711,6 +597,8 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     if (video && !scrubbingRef.current) {
       setPositionMs(Math.round((streamOffsetRef.current + video.currentTime) * 1000));
     }
+    resetTemporalHistory();
+    redrawPaused();
   };
 
   const onEnded = () => {
@@ -730,40 +618,21 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
       if (!video) {
         return;
       }
-      const sess = sessionRef.current;
       const totalSec = durationMs > 0 ? durationMs / 1000 : video.duration;
       const seconds = clampSeekSeconds(ms, totalSec);
       if (seconds === null) {
         return;
       }
       reloadPgsWindowAt(seconds);
-      if (sess && sess.playback_mode === "remux") {
-        setPositionMs(Math.round(seconds * 1000));
-        if (seekTimerRef.current !== null) {
-          window.clearTimeout(seekTimerRef.current);
-        }
-        const wasPlaying = !video.paused || autoPlayRef.current;
-        seekTimerRef.current = window.setTimeout(() => {
-          seekTimerRef.current = null;
-          const mode: "copy" | "transcode" = streamMode === "transcode" ? "transcode" : "copy";
-          const aOffset = audioDelayMs < 0 ? audioDelayMs / 1000 : 0;
-          const nextUrl = buildRemuxUrl(sess.remux_url_template, activeAudioIndex, seconds, mode, aOffset);
-          if (nextUrl === videoUrlRef.current) {
-            setFreezeVisible(false);
-            if (wasPlaying) void videoRef.current?.play().catch(() => undefined);
-            return;
-          }
-          captureFreezeFrame();
-          setStreamOffsetSec(seconds);
-          autoPlayRef.current = wasPlaying;
-          setVideoUrl(nextUrl);
-        }, 120);
+      if (scheduleRemuxSeek(seconds)) {
+        resetTemporalHistory();
         return;
       }
+      resetTemporalHistory();
       video.currentTime = seconds;
       setPositionMs(Math.round(seconds * 1000));
     },
-    [activeAudioIndex, audioDelayMs, captureFreezeFrame, durationMs, reloadPgsWindowAt, streamMode],
+    [durationMs, reloadPgsWindowAt, scheduleRemuxSeek],
   );
 
   const onScrub = (value: number) => {
@@ -779,7 +648,6 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     commitSeek(value);
   };
 
-  const commitSeekRef = useRef(commitSeek);
   commitSeekRef.current = commitSeek;
   useEffect(() => {
     const finishScrub = () => {
@@ -808,11 +676,67 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     };
   }, []);
 
-  // 几何与视频增强（100% GPU）
+  const isAudio = app.selectedFile?.media_type === "audio";
+  const primaryVideoTrack = tracksInfo?.video_tracks[0] ?? null;
+  const probedFps =
+    primaryVideoTrack?.r_frame_rate ?? primaryVideoTrack?.fps ?? primaryVideoTrack?.avg_frame_rate ?? null;
+
+  const pipelineConfig: VideoPipelineConfig = useMemo(
+    () => ({
+      qualityPreset: pSettings.qualityPreset,
+      debandPreset: pSettings.debandPreset,
+      debandIterations: pSettings.debandIterations,
+      debandThreshold: pSettings.debandThreshold,
+      debandRange: pSettings.debandRange,
+      debandGrain: pSettings.debandGrain,
+      colorRange: pSettings.colorRange,
+      sourceColorRange: primaryVideoTrack?.color_range ?? null,
+      enhanceEnabled: pSettings.videoEnhanceEnabled,
+      brightness: pSettings.brightness,
+      contrast: pSettings.contrast,
+      saturation: pSettings.saturation,
+      hue: pSettings.hue,
+      gamma: pSettings.gamma,
+      sharpen: pSettings.sharpen,
+      upscaler: pSettings.upscaler,
+      downscaler: pSettings.downscaler,
+      antiRinging: pSettings.antiRinging,
+      sigmoidUpscaling: pSettings.sigmoidUpscaling,
+      linearDownscaling: pSettings.linearDownscaling,
+      ditherMode: pSettings.ditherMode,
+      ditherDepth: pSettings.ditherDepth,
+      framePacingMode: pSettings.framePacingMode,
+      sceneCutThreshold: pSettings.sceneCutThreshold,
+      audioClockSync: pSettings.audioClockSync,
+      probedFps,
+      userPlaybackRate: pSettings.playbackRate,
+      aspectRatio: pSettings.aspectRatio,
+      rotation,
+      flipH,
+      flipV,
+    }),
+    [pSettings, primaryVideoTrack?.color_range, probedFps, rotation, flipH, flipV],
+  );
+
+  const { telemetry, gpuActive, redrawPaused, resetTemporalHistory, captureGpuFrame } = usePlayerPipeline({
+    hostRef: gpuHostRef,
+    videoRef,
+    active: !isAudio && Boolean(videoUrl),
+    visible: Boolean(panelApi.isVisible),
+    videoKey: videoUrl,
+    config: pipelineConfig,
+  });
+
+  // 暂停状态下调整面板尺寸时立即重绘 WebGPU 画布
+  useEffect(() => {
+    redrawPaused();
+  }, [stageSize.w, stageSize.h, redrawPaused]);
+
+  // 几何与视频增强（WebGPU 启用时由浮点着色器接管，回退/直通时使用 CSS/SVG 滤镜）
   const enhanceFilter = useMemo(
     () =>
       videoEnhanceFilterOf(
-        pSettings.videoEnhanceEnabled,
+        !gpuActive && pSettings.videoEnhanceEnabled,
         {
           brightness: pSettings.brightness,
           contrast: pSettings.contrast,
@@ -823,22 +747,24 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
         },
         SVG_FILTER_ID,
       ),
-    [pSettings],
+    [gpuActive, pSettings],
   );
 
   const aspectStyle = useMemo(() => aspectStyleOf(pSettings.aspectRatio), [pSettings.aspectRatio]);
   const videoTransform = useMemo(
     () =>
-      geometryTransformOf(
-        rotation,
-        flipH,
-        flipV,
-        stageSize.w,
-        stageSize.h,
-        videoDims.w || tracksInfo?.video_tracks[0]?.width || 0,
-        videoDims.h || tracksInfo?.video_tracks[0]?.height || 0,
-      ),
-    [rotation, flipH, flipV, stageSize.w, stageSize.h, videoDims.w, videoDims.h, tracksInfo],
+      gpuActive
+        ? "none"
+        : geometryTransformOf(
+            rotation,
+            flipH,
+            flipV,
+            stageSize.w,
+            stageSize.h,
+            videoDims.w || primaryVideoTrack?.width || 0,
+            videoDims.h || primaryVideoTrack?.height || 0,
+          ),
+    [gpuActive, rotation, flipH, flipV, stageSize.w, stageSize.h, videoDims.w, videoDims.h, primaryVideoTrack],
   );
 
   const videoInlineStyle: CSSProperties = {
@@ -851,9 +777,8 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
   const displayPosition = scrubMs ?? positionMs;
   const logicalTimeSec = displayPosition / 1000;
   const seekable = Boolean(videoUrl) && durationMs > 0;
-  const isAudio = app.selectedFile?.media_type === "audio";
 
-  // 截图与文件操作（决策 A4）
+  // 截图与文件操作（决策 A4，WebGPU 启用时优先从渲染结果读回）
   const { handleCaptureFrame, handleCopyFrame, handleCopyPath, handleReveal } =
     usePlayerFrameActions({
       repoId: app.repoId,
@@ -864,6 +789,7 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
       flipH,
       flipV,
       cssFilter: enhanceFilter.cssFilter,
+      captureGpuFrame: gpuActive ? captureGpuFrame : undefined,
       status: app.status,
       t: app.t,
     });
@@ -959,7 +885,13 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
           {videoUrl ? (
             <video
               ref={videoRef}
-              className={isAudio ? "player-video is-audio" : "player-video"}
+              className={
+                isAudio
+                  ? "player-video is-audio"
+                  : gpuActive
+                    ? "player-video is-gpu-hosted"
+                    : "player-video"
+              }
               style={isAudio ? undefined : videoInlineStyle}
               src={videoUrl}
               crossOrigin={session ? "anonymous" : undefined}
@@ -980,6 +912,9 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
           ) : (
             <div className="player-surface" />
           )}
+
+          {/* WebGPU 浮点画质渲染宿主（唯一创建点位于 app_ui/render/video/） */}
+          <div ref={gpuHostRef} className="player-gpu-stage" aria-hidden="true" />
 
           {/* 切音轨/Seek 期间冻结前一帧，消除黑闪 */}
           <div
@@ -1012,9 +947,15 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
             <PlayerPerformanceOsd
               visible={pSettings.showPerformanceOsd}
               stats={runtimeStats}
+              telemetry={telemetry}
               formatName={tracksInfo?.format_name}
-              videoCodec={tracksInfo?.video_tracks[0]?.codec}
-              bitDepth={tracksInfo?.video_tracks[0]?.bit_depth}
+              videoCodec={primaryVideoTrack?.codec}
+              bitDepth={primaryVideoTrack?.bit_depth}
+              colorRange={primaryVideoTrack?.color_range}
+              colorSpace={primaryVideoTrack?.color_space}
+              isInterlaced={primaryVideoTrack?.is_interlaced}
+              isVfr={primaryVideoTrack?.is_vfr}
+              isHdr={primaryVideoTrack?.is_hdr}
               audioCodec={activeAudioTrack?.codec}
               bitRate={tracksInfo?.bit_rate}
               decodeLabel={decodeLabel}
@@ -1065,6 +1006,7 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
             activeAudioTrack={activeAudioTrack}
             decodeLabel={decodeLabel}
             stats={runtimeStats}
+            telemetry={telemetry}
             t={app.t}
           />
         )}

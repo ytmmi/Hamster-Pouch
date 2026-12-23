@@ -54,23 +54,38 @@ export function isSeekKey(key: string): boolean {
   return SEEK_KEYS.has(key);
 }
 
-/** 构造本地 HTTP fMP4 转封装流 URL（含可选的负向音画偏移 `-itsoffset`）。 */
+/** 构造本地 HTTP fMP4 转封装流 URL（含可选的负向音画偏移、反交错与硬解策略）。 */
 export function buildRemuxUrl(
   template: string,
   audioIndex: number,
   startSec: number,
   mode: "copy" | "transcode",
   audioOffsetSec = 0,
+  deint: "0" | "1" | "bob" | "auto" = "0",
+  hwdec: "auto" | "hw" | "sw" = "auto",
 ): string {
   const base = template
     .replace("{audio}", String(audioIndex))
     .replace("{start}", Math.max(0, startSec).toFixed(3))
-    .replace("{mode}", mode);
+    .replace("{mode}", mode)
+    .replace("{deint}", deint)
+    .replace("{hwdec}", hwdec);
   if (audioOffsetSec < -0.001) {
     const clamped = Math.max(-2, audioOffsetSec);
     return `${base}&aoffset=${clamped.toFixed(3)}`;
   }
   return base;
+}
+
+/** 根据 `remux_url_template` 构造关键帧真实 PTS 查询 URL。 */
+export function buildKeyframeProbeUrl(template: string, targetSec: number): string | null {
+  const marker = "/remux/";
+  const idx = template.indexOf(marker);
+  if (idx < 0) return null;
+  const qIdx = template.indexOf("?", idx);
+  const base = qIdx >= 0 ? template.slice(0, qIdx) : template;
+  const kfBase = base.replace("/remux/", "/keyframe/");
+  return `${kfBase}?t=${Math.max(0, targetSec).toFixed(3)}`;
 }
 
 /**

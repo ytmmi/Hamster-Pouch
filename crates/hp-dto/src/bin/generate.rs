@@ -135,6 +135,7 @@ fn export_all(out: &Path) {
         hp_dto::StatsRecordPlaybackResult,
         // player.*：视频多音轨 / 字幕 / 流会话 / 截图。
         hp_dto::PlayerVideoTrack,
+        hp_dto::PlayerChapter,
         hp_dto::PlayerAudioTrack,
         hp_dto::PlayerSubtitleTrack,
         hp_dto::PlayerFontAttachment,
@@ -251,6 +252,7 @@ fn write_index(out: &Path) {
         "StatsRankingResult",
         "StatsRecordPlaybackResult",
         "PlayerVideoTrack",
+        "PlayerChapter",
         "PlayerAudioTrack",
         "PlayerSubtitleTrack",
         "PlayerFontAttachment",

@@ -30,6 +30,9 @@ pub(crate) struct RegisteredFile {
     pub path: PathBuf,
     pub video_codec: String,
     pub audio_codecs: Vec<String>,
+    pub audio_channels: Vec<i64>,
+    pub is_interlaced: bool,
+    pub bit_depth: Option<u8>,
 }
 
 /// 单个字幕/字体/PGS 资源的注册状态。
@@ -44,10 +47,14 @@ pub(crate) struct MediaRegistry {
     pub pgs_lru: Vec<String>,
     pub pgs_tracks: HashMap<String, Arc<HashMap<u32, hp_media::PgsIndexedFrame>>>,
     pub pgs_track_lru: Vec<String>,
+    pub probe_cache: HashMap<PathBuf, (u64, u64, hp_media::ProbedMediaTracks)>,
+    pub probe_lru: Vec<PathBuf>,
+    pub ffprobe_bin: Option<PathBuf>,
 }
 
 const MAX_PGS_CACHE_FRAMES: usize = 300;
 const MAX_PGS_TRACKS: usize = 4;
+const MAX_PROBE_CACHE: usize = 32;
 
 impl MediaRegistry {
     pub(crate) fn insert_pgs_track(
@@ -179,13 +186,21 @@ impl MediaServer {
         path: PathBuf,
         video_codec: String,
         audio_codecs: Vec<String>,
+        audio_channels: Vec<i64>,
+        is_interlaced: bool,
+        bit_depth: Option<u8>,
     ) -> String {
         let mut reg = match self.registry.lock() {
             Ok(g) => g,
             Err(e) => e.into_inner(),
         };
-        for (key, existing) in &reg.files {
+        for (key, existing) in &mut reg.files {
             if existing.path == path {
+                existing.video_codec = video_codec;
+                existing.audio_codecs = audio_codecs;
+                existing.audio_channels = audio_channels;
+                existing.is_interlaced = is_interlaced;
+                existing.bit_depth = bit_depth;
                 return key.clone();
             }
         }
@@ -196,9 +211,65 @@ impl MediaServer {
                 path,
                 video_codec,
                 audio_codecs,
+                audio_channels,
+                is_interlaced,
+                bit_depth,
             },
         );
         key
+    }
+
+    /// 缓存并复用 `ffprobe` 轨道探测结果（按路径 + 文件大小 + mtime 校验失效）。
+    pub(crate) fn probe_tracks_cached(
+        &self,
+        path: &Path,
+        ffprobe_bin: &Path,
+        timeout: Duration,
+    ) -> hp_core::HpResult<hp_media::ProbedMediaTracks> {
+        let meta = std::fs::metadata(path).ok();
+        let file_len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+        let mtime_secs = meta
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+
+        {
+            let mut reg = match self.registry.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            if reg.ffprobe_bin.is_none() {
+                reg.ffprobe_bin = Some(ffprobe_bin.to_path_buf());
+            }
+            if let Some((len, mtime, tracks)) = reg.probe_cache.get(path)
+                && *len == file_len
+                && *mtime == mtime_secs
+            {
+                return Ok(tracks.clone());
+            }
+        }
+
+        let probed = hp_media::probe_media_tracks(path, ffprobe_bin, timeout)?;
+        {
+            let mut reg = match self.registry.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            let key = path.to_path_buf();
+            if reg.probe_cache.len() >= MAX_PROBE_CACHE
+                && !reg.probe_cache.contains_key(&key)
+                && let Some(oldest) = reg.probe_lru.first().cloned()
+            {
+                reg.probe_lru.remove(0);
+                reg.probe_cache.remove(&oldest);
+            }
+            reg.probe_lru.retain(|p| p != &key);
+            reg.probe_lru.push(key.clone());
+            reg.probe_cache
+                .insert(key, (file_len, mtime_secs, probed.clone()));
+        }
+        Ok(probed)
     }
 
     pub(crate) fn register_font(&self, cache_key: &str, path: PathBuf) -> Option<String> {
@@ -276,6 +347,13 @@ impl MediaServer {
         }
     }
 
+    pub(crate) fn hw_encoder_backend(&self) -> &'static str {
+        match self.ffmpeg_bin.as_deref() {
+            Some(bin) => hp_media::detect_best_hw_encoder(bin),
+            None => "libx264",
+        }
+    }
+
     pub(crate) fn direct_url(&self, file_key: &str) -> String {
         format!("{}/direct/{file_key}", self.base_url())
     }
@@ -283,7 +361,7 @@ impl MediaServer {
     pub(crate) fn remux_url_template(&self, file_key: &str, client_id: &str) -> String {
         let c = http::encode_uri_component(client_id);
         format!(
-            "{}/remux/{file_key}?client={c}&audio={{audio}}&start={{start}}&mode={{mode}}",
+            "{}/remux/{file_key}?client={c}&audio={{audio}}&start={{start}}&mode={{mode}}&deint={{deint}}&hwdec={{hwdec}}",
             self.base_url()
         )
     }
@@ -308,7 +386,12 @@ pub(crate) fn should_use_remux(
     video_codec: &str,
     audio_codecs: &[String],
     audio_track_count: usize,
+    is_interlaced: bool,
+    bit_depth: Option<u8>,
 ) -> bool {
+    if is_interlaced {
+        return true;
+    }
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -322,6 +405,10 @@ pub(crate) fn should_use_remux(
     }
     let vc = video_codec.to_ascii_lowercase();
     if vc == "hevc" || vc == "h265" {
+        return true;
+    }
+    // H.264 10-bit (Hi10P) 不受 WebView2 硬件解码支持，走转封装/转码路径
+    if vc == "h264" && bit_depth.is_some_and(|d| d > 8) {
         return true;
     }
     audio_codecs.iter().any(|c| {
@@ -408,6 +495,9 @@ mod tests {
             sample,
             "av1".to_string(),
             vec!["opus".to_string(), "opus".to_string(), "opus".to_string()],
+            vec![6, 6, 6],
+            false,
+            Some(10),
         );
         let prefix = format!("/m/{}/remux/{file_key}", server.token);
 

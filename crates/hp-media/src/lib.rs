@@ -40,7 +40,10 @@ pub use dimensions::{
     apply_orientation, display_dimensions, header_dimensions, header_dimensions_and_orientation,
 };
 pub use exif::{ImageExif, extract_exif, orientation_of};
-pub use hwaccel::{capture_video_frame_ffmpeg, detect_best_hwaccel};
+pub use hwaccel::{
+    HwCodecCaps, capture_video_frame_ffmpeg, detect_best_hw_encoder, detect_best_hwaccel,
+    detect_hw_caps,
+};
 pub use palette::{
     DEFAULT_PALETTE_SIZE, PALETTE_FORMAT_VERSION, Palette, dominant_colors_from_image,
     encode_palette_json, extract_palette, extract_palette_from_image, palette_is_locked,
@@ -65,9 +68,9 @@ pub use thumbnail::{
     image_thumb_dim_for,
 };
 pub use tracks::{
-    ProbedAudioTrack, ProbedFontAttachment, ProbedMediaTracks, ProbedSubtitleTrack,
+    ProbedAudioTrack, ProbedChapter, ProbedFontAttachment, ProbedMediaTracks, ProbedSubtitleTrack,
     ProbedVideoTrack, SUBTITLE_EXTS, bit_depth_of_pix_fmt, find_sibling_subtitles,
-    parse_tracks_json, probe_media_tracks, subtitle_kind_of_codec,
+    parse_tracks_json, probe_keyframe_pts_sec, probe_media_tracks, subtitle_kind_of_codec,
 };
 pub use waveform::{WAVE_COLOR, WAVE_SIZE, generate_waveform};
 

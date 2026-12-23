@@ -12,8 +12,10 @@ import { SwitchToggle } from "../../shared/SwitchToggle";
 import { ChevronIcon } from "../shared/icons";
 import { formatClock } from "../shared/time";
 import type { PlayerAudioTrack, PlayerMediaTracksResult } from "../../shared/api/player";
+import type { VideoPipelineTelemetry } from "../../render/video/types";
 import type { PlayerSettingsHandle } from "./usePlayerSettings";
 import type { PlayerRuntimeStats } from "./usePlayerStats";
+import { PlayerPipelineSection } from "./PlayerPipelineSection";
 import {
   PLAYER_ASPECT_RATIOS,
   PLAYER_ENHANCE_PRESETS,
@@ -61,6 +63,7 @@ export interface PlayerOptionsRailProps {
   activeAudioTrack: PlayerAudioTrack | null;
   decodeLabel: string;
   stats: PlayerRuntimeStats;
+  telemetry: VideoPipelineTelemetry;
   t: Translate;
 }
 
@@ -182,13 +185,29 @@ export function PlayerOptionsRail({
   activeAudioTrack,
   decodeLabel,
   stats,
+  telemetry,
   t,
 }: PlayerOptionsRailProps): JSX.Element {
-  const { settings, update, reset, resetGroup, resetAll, applyVideoPreset, applyEqPreset, railSections, toggleSection } =
-    handle;
+  const {
+    settings,
+    update,
+    reset,
+    resetGroup,
+    resetAll,
+    applyVideoPreset,
+    applyEqPreset,
+    railSections,
+    toggleSection,
+  } = handle;
 
   const isOpen = (key: PlayerRailSectionKey) => railSections[key];
   const primaryVideo = tracksInfo?.video_tracks[0] ?? null;
+  const backendBadge =
+    telemetry.backend === "webgpu"
+      ? `${t("player.pipeline.backend.gpu")} ${telemetry.intermediateFormat === "rgba16float" ? "16F" : "8U"}`
+      : telemetry.backend === "dom-fallback"
+        ? t("player.pipeline.backend.fallback")
+        : t("player.pipeline.backend.passthrough");
 
   return (
     <aside className={`br-rail br-rail-right player-rail${closing ? " br-rail-closing" : ""}`}>
@@ -314,7 +333,23 @@ export function PlayerOptionsRail({
           )}
         </AccordionSection>
 
-        {/* 分组 2：画面与视频增强 */}
+        {/* 分组 2：渲染与画质链路（首批） */}
+        <AccordionSection
+          title={t("player.section.pipeline")}
+          expanded={isOpen("pipeline")}
+          onToggle={() => toggleSection("pipeline")}
+          onReset={() => resetGroup("pipeline")}
+          resetLabel={t("player.resetGroup")}
+        >
+          <PlayerPipelineSection
+            handle={handle}
+            backendBadge={backendBadge}
+            theme={theme}
+            t={t}
+          />
+        </AccordionSection>
+
+        {/* 分组 3：画面与视频增强 */}
         <AccordionSection
           title={t("player.section.video")}
           expanded={isOpen("video")}
@@ -681,6 +716,30 @@ export function PlayerOptionsRail({
             <div className="player-stats-row">
               <span className="dim">{t("player.stats.decodeMode")}</span>
               <span>{decodeLabel}</span>
+            </div>
+            <div className="player-stats-row">
+              <span className="dim">{t("player.stats.renderBackend")}</span>
+              <span>{backendBadge}</span>
+            </div>
+            <div className="player-stats-row">
+              <span className="dim">{t("player.stats.scaler")}</span>
+              <span>{telemetry.activeScaler}</span>
+            </div>
+            <div className="player-stats-row">
+              <span className="dim">{t("player.stats.dither")}</span>
+              <span>{telemetry.ditherActive}</span>
+            </div>
+            <div className="player-stats-row">
+              <span className="dim">{t("player.stats.pacing")}</span>
+              <span>
+                {telemetry.nominalFps > 0
+                  ? `${telemetry.nominalFps.toFixed(2)} → ${telemetry.displayHz || "—"}Hz · ${t(`player.pipeline.pacingState.${telemetry.pacingState}` as TranslationKey)}`
+                  : t(`player.pipeline.pacingState.${telemetry.pacingState}` as TranslationKey)}
+              </span>
+            </div>
+            <div className="player-stats-row">
+              <span className="dim">{t("player.stats.jitter")}</span>
+              <span>{`${telemetry.jitterMs.toFixed(1)} ms`}</span>
             </div>
             <div className="player-stats-row">
               <span className="dim">{t("player.stats.fps")}</span>

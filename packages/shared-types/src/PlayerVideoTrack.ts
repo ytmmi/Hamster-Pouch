@@ -3,4 +3,4 @@
 /**
  * 视频轨道信息（来自 ffprobe）。
  */
-export type PlayerVideoTrack = { stream_index: number, codec: string, profile: string | null, pix_fmt: string | null, bit_depth: number | null, width: number | null, height: number | null, fps: number | null, bit_rate: number | null, color_space: string | null, color_transfer: string | null, color_primaries: string | null, is_default: boolean, };
+export type PlayerVideoTrack = { stream_index: number, codec: string, profile: string | null, pix_fmt: string | null, bit_depth: number | null, width: number | null, height: number | null, fps: number | null, r_frame_rate: number | null, avg_frame_rate: number | null, is_vfr: boolean, bit_rate: number | null, color_space: string | null, color_transfer: string | null, color_primaries: string | null, color_range: string | null, field_order: string | null, is_interlaced: boolean, is_hdr: boolean, is_default: boolean, };

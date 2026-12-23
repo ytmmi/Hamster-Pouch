@@ -196,6 +196,7 @@ crates/hp-dict/migrations/   # 迁移 SQL（forward-only，发布后禁止修改
                         #   通知（无 id）不回包；**业务失败走 isError 而不是协议错误**
     tools.rs            # 26 个工具（16 只读 + 10 写）。**不重写业务逻辑**——每个工具直接调
                         #   既有 `#[tauri::command]` 函数，因此与界面同一套语义与错误串
+    player_tools.rs     # MCP 播放器与设置控制工具（3 只读 + 6 写，含 player.play / player.control 广播）
     http.rs             # 手写 HTTP/1.1 + SSE 传输（单端点 /mcp + 免鉴权 /health）。
                         #   **不引入 axum/hyper**（D119 ③）：std TcpListener + 每连接一线程，
                         #   非阻塞 accept + 20ms 轮询 + 15s 读写超时，请求体上限 8 MiB。
@@ -389,6 +390,7 @@ apps/desktop/src/app_ui/
                       #   `useHazeGpu.ts`（生命周期与 `prefers-reduced-motion` 停表）、`hazeGpu.ts` / `hazeShader.ts`
                       #   （WebGPU 一次烘焙周期噪声 + 低分辨率 30fps）、`hazeCanvas2d.ts`（默认档低分辨率 30fps Canvas2D）
                       #   `playerCanvas.ts`（媒体播放器冻结帧/截图/PGS 位图的唯一 `<canvas>` 与 2D 绘图入口，`check:render` 规则 ⑧）
+                      #   `video/`（WebGPU 16-bit 浮点视频渲染引擎：types.ts / math.ts / math.test.ts / framePacer.ts / framePacer.test.ts / pipelineUniforms.ts / videoPipeline.ts / shaders/{debandColor,temporal,scale,post}.wgsl.ts）
                       #   与 `hazeParams.ts`（纯几何与曲线参数）。
                       #   **每份内容自带几何**（D247）：`natural`（原图尺寸）与 `view`（视图变换）挂在**内容**上，
                       #   换图期间旧内容冻结在自己的几何上——不会被新图的尺寸/变换"拉"变形（"切图瞬间拉伸"）
@@ -658,7 +660,8 @@ apps/desktop/src/app_ui/
       useSubtitleLoader.ts  # 字幕加载、`partial: true` 后台升级轮询与 PGS 拖动窗口刷新
       PlayerSubtitleOverlay.tsx # SRT/WebVTT DOM 层 + ASS `jassub`（WASM + MKV 内封字体）+ PGS Canvas 位图
       TrackPopover.tsx      # 控制栏音量左侧「语言和字幕」按钮与向上浮层（接 `useDismissableLayer`）
-      PlayerOptionsRail.tsx # 复用图书阅读器 `.br-rail.br-rail-right` 的五分组可折叠参数侧栏
+      PlayerOptionsRail.tsx # 复用图书阅读器 `.br-rail.br-rail-right` 的六分组可折叠参数侧栏
+      PlayerPipelineSection.tsx # 侧栏「渲染与画质链路」分组（从 PlayerOptionsRail.tsx 拆出）
       PlayerPerformanceOsd.tsx # 角落轻量实时性能 OSD
       PlayerContextMenu.tsx # 分组自定义右键菜单（含快捷键提示、音轨/字幕/画面/截图/文件操作）
       PlayerSvgFilter.tsx   # 内联 GPU SVG 滤镜定义（伽马 / 锐化）
