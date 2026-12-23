@@ -435,12 +435,12 @@ fn default_blueprint_fixture_validates() {
     let errors = graph.validate();
     assert!(errors.is_empty(), "默认蓝图校验失败: {errors:?}");
     // 数量随随包「出厂布局」走：布局增删面板时这里与夹具一并更新（D155）。
-    assert_eq!(graph.nodes.len(), 59, "默认蓝图应有 59 个节点");
-    assert_eq!(graph.edges.len(), 55, "默认蓝图应有 55 条边");
+    assert_eq!(graph.nodes.len(), 82, "默认蓝图应有 82 个节点");
+    assert_eq!(graph.edges.len(), 76, "默认蓝图应有 76 条边");
     assert_eq!(
         graph.default_version,
-        Some(10),
-        "加入程序预览 / 程序档案与「双击程序 → 打开档案」那一条链后升版（D271）"
+        Some(11),
+        "加入漫画预览/档案/阅读器与图书档案联动链后升版（v11）"
     );
     assert_eq!(graph.schema_version, BLUEPRINT_SCHEMA_VERSION);
 
@@ -596,9 +596,13 @@ fn default_blueprint_fixture_validates() {
         [
             "albums",
             "bookpreview",
+            "bookprofile",
             "bookreader",
             "color",
             "imageviewer",
+            "mangapreview",
+            "mangaprofile",
+            "mangareader",
             "media",
             "metadata",
             "music",

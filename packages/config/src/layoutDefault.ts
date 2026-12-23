@@ -73,6 +73,8 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
                 "player",
                 "music",
                 "programpreview",
+                "mangapreview",
+                "mangareader",
                 "imageviewer",
                 "bookpreview",
                 "bookreader"
@@ -90,7 +92,9 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
                 "data": {
                   "views": [
                     "color",
-                    "programprofile"
+                    "programprofile",
+                    "mangaprofile",
+                    "bookprofile"
                   ],
                   "activeView": "color",
                   "id": "6"
@@ -183,6 +187,30 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
       "programprofile": {
         "id": "programprofile",
         "contentComponent": "programprofile",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "mangapreview": {
+        "id": "mangapreview",
+        "contentComponent": "mangapreview",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "mangaprofile": {
+        "id": "mangaprofile",
+        "contentComponent": "mangaprofile",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "mangareader": {
+        "id": "mangareader",
+        "contentComponent": "mangareader",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "bookprofile": {
+        "id": "bookprofile",
+        "contentComponent": "bookprofile",
         "minimumHeight": 22,
         "minimumWidth": 6
       },
@@ -305,6 +333,8 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
                   "player",
                   "music",
                   "programpreview",
+                "mangapreview",
+                "mangareader",
                   "imageviewer",
                   "bookpreview",
                   "bookreader"
@@ -322,7 +352,9 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
                   "data": {
                     "views": [
                       "color",
-                      "programprofile"
+                      "programprofile",
+                    "mangaprofile",
+                    "bookprofile"
                     ],
                     "activeView": "color",
                     "id": "6"
@@ -415,6 +447,30 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
       "programprofile": {
         "id": "programprofile",
         "contentComponent": "programprofile",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "mangapreview": {
+        "id": "mangapreview",
+        "contentComponent": "mangapreview",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "mangaprofile": {
+        "id": "mangaprofile",
+        "contentComponent": "mangaprofile",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "mangareader": {
+        "id": "mangareader",
+        "contentComponent": "mangareader",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "bookprofile": {
+        "id": "bookprofile",
+        "contentComponent": "bookprofile",
         "minimumHeight": 22,
         "minimumWidth": 6
       },

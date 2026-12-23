@@ -1,0 +1,356 @@
+/* 漫画预览、漫画阅读器、作品档案（漫画档案 / 图书档案）与父子标签样式 */
+
+.manga-preview-panel,
+.manga-reader-panel,
+.work-profile-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.manga-preview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.manga-filter-group {
+  display: flex;
+  gap: 4px;
+}
+
+.manga-search-input {
+  max-width: 200px;
+  min-width: 100px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-panel);
+  color: var(--fg);
+}
+
+.manga-preview-body {
+  flex: 1;
+  overflow: auto;
+  padding: 12px;
+}
+
+.manga-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.manga-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-panel);
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  color: var(--fg);
+}
+
+.manga-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.manga-card-cover {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  width: 100%;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.manga-card-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.manga-card-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+
+.manga-card-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 10px;
+}
+
+.manga-card-title {
+  padding: 6px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 漫画阅读器 */
+.manga-reader-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.manga-reader-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.manga-page-indicator {
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.manga-reader-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.manga-reader-rail {
+  width: 220px;
+  flex-shrink: 0;
+  overflow: auto;
+  padding: 10px;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.manga-reader-rail.right {
+  border-right: none;
+  border-left: 1px solid var(--border);
+}
+
+.manga-rail-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-dim);
+}
+
+.manga-option-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.manga-reader-stage {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+
+.manga-reader-stage.mode-strip {
+  align-items: flex-start;
+}
+
+.manga-stage-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transform-origin: top center;
+}
+
+.manga-reader-stage.mode-strip .manga-stage-inner {
+  flex-direction: column;
+  width: 100%;
+  max-width: 960px;
+}
+
+.manga-page-img {
+  display: block;
+  max-width: 100%;
+}
+
+.manga-reader-stage.fit-contain .manga-page-img {
+  max-height: calc(100vh - 120px);
+  object-fit: contain;
+}
+
+.manga-reader-stage.fit-width .manga-page-img {
+  width: 100%;
+  height: auto;
+}
+
+.manga-reader-stage.fit-height .manga-page-img {
+  height: calc(100vh - 120px);
+  width: auto;
+}
+
+/* 作品档案 */
+.work-profile-panel {
+  overflow: auto;
+  padding: 16px;
+  gap: 16px;
+}
+
+.work-profile-hero {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.work-profile-cover {
+  aspect-ratio: 3 / 4;
+  width: 160px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  overflow: hidden;
+  background: var(--bg-panel);
+  cursor: pointer;
+}
+
+.work-profile-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.work-profile-info {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.work-profile-title {
+  margin: 0;
+  font-size: 20px;
+  cursor: text;
+}
+
+.work-profile-desc {
+  line-height: 1.5;
+  white-space: pre-wrap;
+  cursor: text;
+}
+
+.work-chapter-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 6px;
+}
+
+.work-chapter-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-panel);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.work-stats-grid {
+  display: flex;
+  gap: 24px;
+}
+
+.work-stats-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.manga-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 8px;
+}
+
+.manga-preview-thumb {
+  aspect-ratio: 3 / 4;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  overflow: hidden;
+  background: var(--bg-panel);
+  cursor: pointer;
+}
+
+.manga-preview-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 父子标签 */
+.pf-parent-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.pf-parent-tags-head,
+.pf-parent-tag-row,
+.pf-parent-tag-values,
+.pf-parent-tag-presets,
+.pf-parent-tag-inputs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pf-parent-tag-key {
+  font-size: 12px;
+  color: var(--fg-dim);
+  white-space: nowrap;
+}
+
+.pf-chip-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.work-tag-input {
+  width: 90px;
+}

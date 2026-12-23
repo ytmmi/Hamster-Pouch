@@ -31,6 +31,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import { useApp } from "../../core/AppContext";
+import { getBookReadRequest, subscribeBookRead } from "../../core/bookReadStore";
+import { workRecordReading } from "../../shared/api";
 import type { PanelRenderCtx } from "../../core/panelRegistry";
 import { ReaderFooter } from "./ReaderFooter";
 import { ReaderMoreMenu } from "./ReaderMoreMenu";
@@ -163,6 +165,39 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
     setLeftTab("toc");
     setVisiblePage({ visibleIndex: 0, offsetInPage: 0 });
   }, [fileId]);
+
+  // 订阅来自图书档案（bookprofile）的打开请求。
+  useEffect(() => {
+    const apply = () => {
+      const req = getBookReadRequest();
+      if (!req) return;
+      if (req.pageIndex != null && req.pageIndex >= 0) {
+        setVisiblePage({ visibleIndex: req.pageIndex, offsetInPage: 0 });
+      }
+      sessionStartRef.current = Date.now();
+    };
+    return subscribeBookRead(apply);
+  }, []);
+
+  // 阅读进度防抖持久化（供图书档案页展示阅读次数、时长、进度）。
+  useEffect(() => {
+    const total = book.pages.length;
+    if (!app.repoId || !fileId || total === 0) return;
+    const timer = window.setTimeout(() => {
+      const durationSec = Math.max(0, Math.round((Date.now() - sessionStartRef.current) / 1000));
+      const progress = Math.max(0, Math.min(1, (visiblePage.visibleIndex + 1) / Math.max(1, total)));
+      void workRecordReading({
+        repoId: app.repoId!,
+        fileId,
+        kind: "book",
+        pageIndex: visiblePage.visibleIndex,
+        pageCount: total,
+        progress,
+        durationSec,
+      });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [app.repoId, fileId, visiblePage.visibleIndex, book.pages.length]);
 
   // 阅读时长每一分钟刷新一次（30s 一跳，保证跨分钟时最多晚 30s 更新）。
   useEffect(() => {

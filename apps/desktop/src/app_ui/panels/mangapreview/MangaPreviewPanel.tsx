@@ -18,6 +18,7 @@ import {
 } from "../../shared/api";
 import { assetUrl } from "../../shared/assetUrl";
 import { errorTextOf } from "../../shared/api/response";
+import "../workPanels.css";
 
 type MangaFilter = "all" | "folder" | "archive" | "pdf";
 

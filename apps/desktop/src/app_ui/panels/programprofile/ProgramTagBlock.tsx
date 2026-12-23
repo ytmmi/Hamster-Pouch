@@ -285,7 +285,7 @@ export function ProgramTagBlock({
       />
       <h2 className="pf-block-title">{t("program.profile.tags")}</h2>
       <div className="pf-chips">
-        {plainTagNames.length === 0 && !drafting && (
+        {(tags.length === 0 || plainTagNames.length === 0) && !drafting && (
           <span className="pf-collapsed">{t("program.profile.tagsEmpty")}</span>
         )}
         {plainTagNames.map((tag) => (
