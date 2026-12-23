@@ -307,7 +307,94 @@ pub(crate) fn file_set_marks(
             .filter(|id| matches!(db.get_file(id), Ok(Some(_))))
             .collect();
         let changed = db.set_file_marks(&existing, &add, &remove)?;
+        // 同步自动标记取消记忆：取消后重扫不再自动补回，重新打标则解除记忆。
+        for file_id in &existing {
+            for mark in &remove {
+                db.dismiss_file_mark(file_id, mark)?;
+            }
+            for mark in &add {
+                db.undismiss_file_mark(file_id, mark)?;
+            }
+        }
         Ok(changed as u32)
+    });
+    api_from_hp(outcome)
+}
+
+/// file.markFolder：为源内任意目录（如多章节合集父目录）打标或取消标记。
+/// `enabled = true` 时确保对应的 `media_type = 'folder'` 索引行存在。
+#[tauri::command]
+pub(crate) fn file_mark_folder(
+    repo_id: String,
+    source_id: String,
+    relative_path: String,
+    mark: String,
+    enabled: bool,
+    state: State<AppState>,
+) -> ApiResponse<String> {
+    let outcome = with_repo_mut(&state, &repo_id, |db| {
+        if !hp_core::is_valid_mark_token(&mark) {
+            return Err(HpError::InvalidArgument(format!(
+                "标记命名不合规则: {mark}"
+            )));
+        }
+        let rel = relative_path
+            .replace('\\', "/")
+            .trim_matches('/')
+            .to_string();
+        if rel.is_empty() || rel.split('/').any(|seg| seg == "..") {
+            return Err(HpError::InvalidArgument("非法的目录相对路径".into()));
+        }
+        let source = db
+            .get_source(&source_id)?
+            .ok_or_else(|| HpError::NotFound(format!("媒体源不存在: {source_id}")))?;
+        let abs = std::path::Path::new(&source.local_path).join(&rel);
+        if !abs.is_dir() {
+            return Err(HpError::NotFound(format!("目录不存在: {rel}")));
+        }
+
+        let file_id = match db.get_file_by_path(&source_id, &rel)? {
+            Some(row) => row.id.as_str().to_string(),
+            None => {
+                if !enabled {
+                    return Ok(String::new());
+                }
+                let id = hp_core::FileId::generate();
+                let now = hp_core::time::now_iso();
+                db.upsert_file(&hp_core::FileIndexRow {
+                    id: id.clone(),
+                    source_id: hp_core::SourceId::from_raw(&source_id),
+                    relative_path: rel,
+                    media_type: hp_core::MediaType::Folder,
+                    content_hash: None,
+                    content_hash_algo: None,
+                    content_hash_algo_version: None,
+                    perceptual_hash: None,
+                    perceptual_hash_algo: None,
+                    perceptual_hash_algo_version: None,
+                    size: 0,
+                    mtime: now.clone(),
+                    scan_time: now,
+                    verify_status: hp_core::VerifyStatus::Ok,
+                    thumb_status: hp_core::ThumbStatus::NotGenerated,
+                    missing_status: 0,
+                    media_info_json: None,
+                    width: None,
+                    height: None,
+                    marks: Vec::new(),
+                })?;
+                id.as_str().to_string()
+            }
+        };
+
+        if enabled {
+            db.add_file_mark(&file_id, &mark)?;
+            db.undismiss_file_mark(&file_id, &mark)?;
+        } else {
+            db.remove_file_mark(&file_id, &mark)?;
+            db.dismiss_file_mark(&file_id, &mark)?;
+        }
+        Ok(file_id)
     });
     api_from_hp(outcome)
 }

@@ -760,7 +760,60 @@ impl Scanner {
             strategy = next_strategy;
         }
 
-        // 4. 缺失检测：索引里有、这次**没遍历到**、且磁盘上确实没有 → 标记 missing（RFC 0001）。
+        // 4. 扫描期发现的直接含图目录（A2 裁决：不剪枝，子图继续正常索引，
+        //    同时为每个非根、非排除的直接含图目录维护 `media_type = 'folder'` 行并默认打 `manga`）。
+        let mut manga_folder_paths: Vec<String> = Vec::new();
+        {
+            let mut seen_dirs: HashSet<String> = HashSet::new();
+            for prep in &prepared_list {
+                if prep.excluded || prep.media_type != MediaType::Image {
+                    continue;
+                }
+                if let Some((parent, _)) = prep.relative_path.rsplit_once('/') {
+                    if !parent.is_empty() && seen_dirs.insert(parent.to_string()) {
+                        manga_folder_paths.push(parent.to_string());
+                    }
+                }
+            }
+        }
+        for rel_dir in &manga_folder_paths {
+            let folder_id = match db.get_file_by_path(source_id, rel_dir)? {
+                Some(row) => row.id.as_str().to_string(),
+                None => {
+                    let id = FileId::generate();
+                    let now = now_iso();
+                    db.upsert_file(&FileIndexRow {
+                        id: id.clone(),
+                        source_id: hp_core::SourceId::from_raw(source_id),
+                        relative_path: rel_dir.clone(),
+                        media_type: MediaType::Folder,
+                        content_hash: None,
+                        content_hash_algo: None,
+                        content_hash_algo_version: None,
+                        perceptual_hash: None,
+                        perceptual_hash_algo: None,
+                        perceptual_hash_algo_version: None,
+                        size: 0,
+                        mtime: now.clone(),
+                        scan_time: now,
+                        verify_status: VerifyStatus::Ok,
+                        thumb_status: ThumbStatus::NotGenerated,
+                        missing_status: 0,
+                        media_info_json: None,
+                        width: None,
+                        height: None,
+                        marks: Vec::new(),
+                    })?;
+                    outcome.indexed += 1;
+                    id.as_str().to_string()
+                }
+            };
+            if !db.is_mark_dismissed(&folder_id, "manga")? {
+                db.add_file_mark(&folder_id, "manga")?;
+            }
+        }
+
+        // 4b. 缺失检测：索引里有、这次**没遍历到**、且磁盘上确实没有 → 标记 missing（RFC 0001）。
         //
         //    旧实现在这里 `list_files_by_source`（全表 20 列 + marks）再逐行 `exists()`：
         //    5 万文件 = 一次全表读 + 5 万次 stat。而"遍历刚刚到过哪些路径"是比 stat 更新鲜的
@@ -808,6 +861,8 @@ impl Scanner {
             .collect();
         // 被过滤掉的文件也**算遍历到过**（`filtered_out` 与 `walked` 同生命周期）。
         walked.extend(filtered_out.iter().map(String::as_str));
+        // 直接含图的目录行同样算本轮已见，避免被误判缺失。
+        walked.extend(manga_folder_paths.iter().map(String::as_str));
         let mut vanished: Vec<(String, Option<String>)> = Vec::new();
         let mut pruned_rows = 0u64;
         for loc in db.list_file_locations_by_source(source_id)? {
@@ -1068,6 +1123,9 @@ impl Scanner {
         // 也不会清掉用户在这期间刚加的其它标记。
         for mark in &marks {
             db.add_file_mark(id.as_str(), mark.as_str())?;
+        }
+        if comp.auto_manga && !db.is_mark_dismissed(id.as_str(), "manga")? {
+            db.add_file_mark(id.as_str(), "manga")?;
         }
 
         // 调色板是"全面分析"的副产品（D18）：并行阶段算好，这里只落库。

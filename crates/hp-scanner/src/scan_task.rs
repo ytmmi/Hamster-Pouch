@@ -91,6 +91,8 @@ pub struct Computed {
     pub height: Option<u32>,
     /// 读取失败 → 索引写"不可读"占位（RFC 0001），与旧实现同口径。
     pub unreadable: bool,
+    /// 扫描期探测为含图像的无加密压缩包，写库阶段在未取消过的情况下自动补 `manga` 标记。
+    pub auto_manga: bool,
 }
 
 /// 该任务在并行阶段的**像素配额**（用于限流，防止大图并发把内存打爆）。
@@ -188,6 +190,7 @@ fn reuse_image_derivations(
         width: probe.display.map(|(w, _)| w),
         height: probe.display.map(|(_, h)| h),
         unreadable: false,
+        auto_manga: false,
     })
 }
 
@@ -277,6 +280,7 @@ pub fn compute(prepared: &Prepared, options: &ScanOptions) -> Computed {
                 width: probe.display.map(|(w, _)| w),
                 height: probe.display.map(|(_, h)| h),
                 unreadable: false,
+                auto_manga: false,
             }
         }
         MediaType::Video => {
@@ -297,6 +301,7 @@ pub fn compute(prepared: &Prepared, options: &ScanOptions) -> Computed {
                 width: None,
                 height: None,
                 unreadable: false,
+                auto_manga: false,
             }
         }
         // 音频（2026-10-17 / D115）：**不再是 D11 占位行**——与图片/视频同档，
@@ -324,6 +329,7 @@ pub fn compute(prepared: &Prepared, options: &ScanOptions) -> Computed {
                 width: None,
                 height: None,
                 unreadable: false,
+                auto_manga: false,
             }
         }
         // 文本（2026-10）与 PDF（2026-10-11）：**照算内容哈希**（移动识别/去重与图片
@@ -353,7 +359,20 @@ pub fn compute(prepared: &Prepared, options: &ScanOptions) -> Computed {
         // 万一某条路径（未来的 watcher / 手工重扫 / 插件直调）把程序行送进来，
         // 这里必须给出"无哈希、无缩略图、无派生数据"的空产物，而不是去 hash 一个目录
         // （`hash_file` 对目录会失败并把它标成 `unreadable`，那会让程序行显示成"损坏"）。
-        MediaType::Program | MediaType::Archive | MediaType::Folder => Computed::default(),
+        MediaType::Archive => {
+            if prepared.excluded {
+                return Computed::default();
+            }
+            let auto_manga = hp_manga::probe_archive(&prepared.path)
+                .map(|p| p.has_images && !p.encrypted)
+                .unwrap_or(false);
+            Computed {
+                thumb_status: Some(ThumbStatus::NotGenerated),
+                auto_manga,
+                ..Computed::default()
+            }
+        }
+        MediaType::Program | MediaType::Folder => Computed::default(),
     }
 }
 

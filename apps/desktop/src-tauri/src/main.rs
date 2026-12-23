@@ -286,6 +286,7 @@ fn main() {
             commands::file::file_reverify,
             // 文件标记（D102）：可多值、与类目正交的用户标记；蓝图按它分派行为。
             commands::file::file_set_marks,
+            commands::file::file_mark_folder,
             commands::file::file_purge_mark,
             commands::file::file_reveal,
             commands::file::drag::file_start_drag,

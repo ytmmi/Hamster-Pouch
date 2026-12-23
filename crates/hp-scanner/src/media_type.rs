@@ -54,6 +54,8 @@ fn ext_to_media_type(ext: &str) -> Option<MediaType> {
         "txt" | "md" | "markdown" | "epub" => Some(MediaType::Text),
         // PDF（2026-10-11）：**独立类目**，不是文本类的一种（见 `MediaType::Pdf`）。
         "pdf" => Some(MediaType::Pdf),
+        // 压缩包（仅按扩展名判定，不走内容兜底，避免把 epub/docx/jar 误判为压缩包）。
+        "zip" | "cbz" | "7z" | "cb7" | "rar" | "cbr" => Some(MediaType::Archive),
         _ => None,
     }
 }

@@ -62,7 +62,7 @@ pub(crate) const PROGRAM_ROW_REJECT: &str = "这是程序目录（不是文件�
 /// 用法是**在函数最前面**调用（规划 §13.1 ①：这道判必须挡在一切磁盘操作之前）：
 /// 一旦走到下面拼路径 / `std::fs` / `trash::delete` 的地方，就已经在拿目录当文件用了。
 pub(crate) fn reject_program_rows(file: &hp_core::FileIndexRow) -> HpResult<()> {
-    if file.media_type.is_program() {
+    if file.media_type.is_dir_entry() {
         return Err(HpError::InvalidArgument(format!(
             "{PROGRAM_ROW_REJECT}: {}",
             file.relative_path
@@ -89,7 +89,12 @@ mod tests {
             "文案要让用户知道这是目录：{err}"
         );
 
-        // 反向：非程序行一律放行（这条判不能误伤普通文件）。
+        // 文件夹级条目（如漫画目录）同样必须被拒绝。
+        file.media_type = hp_core::MediaType::Folder;
+        let folder_err = reject_program_rows(&file).expect_err("文件夹行必须被拒绝");
+        assert_eq!(folder_err.code(), "validation");
+
+        // 反向：普通文件一律放行（这条判不能误伤普通文件）。
         file.media_type = hp_core::MediaType::Image;
         assert!(reject_program_rows(&file).is_ok());
     }
