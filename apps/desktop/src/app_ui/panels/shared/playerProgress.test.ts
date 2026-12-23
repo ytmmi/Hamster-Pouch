@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  buildRemuxUrl,
   clampSeekSeconds,
   isSeekKey,
   readMediaDurationMs,
+  shouldDeferAutoPlay,
   shouldResetDurationForUrl,
 } from "./playerProgress.ts";
 
@@ -49,5 +51,31 @@ describe("playerProgress", () => {
     for (const key of ["Tab", "Shift", "Enter", "Escape", " "]) {
       assert.equal(isSeekKey(key), false, key);
     }
+  });
+
+  it("buildRemuxUrl 正确填充参数并仅在负向偏移时追加 aoffset", () => {
+    const tpl = "http://127.0.0.1:9/m/t/remux/f?client=c&audio={audio}&start={start}&mode={mode}";
+    assert.equal(
+      buildRemuxUrl(tpl, 1, 12.3456, "copy"),
+      "http://127.0.0.1:9/m/t/remux/f?client=c&audio=1&start=12.346&mode=copy",
+    );
+    assert.equal(
+      buildRemuxUrl(tpl, 0, -5, "transcode", -0.25),
+      "http://127.0.0.1:9/m/t/remux/f?client=c&audio=0&start=0.000&mode=transcode&aoffset=-0.250",
+    );
+    assert.equal(
+      buildRemuxUrl(tpl, 0, 1, "copy", 0.5),
+      "http://127.0.0.1:9/m/t/remux/f?client=c&audio=0&start=1.000&mode=copy",
+    );
+    assert.equal(
+      buildRemuxUrl(tpl, 0, 1, "copy", -9),
+      "http://127.0.0.1:9/m/t/remux/f?client=c&audio=0&start=1.000&mode=copy&aoffset=-2.000",
+    );
+  });
+
+  it("shouldDeferAutoPlay 仅在元数据尚未就绪时挂起自动播放", () => {
+    assert.equal(shouldDeferAutoPlay(0), true);
+    assert.equal(shouldDeferAutoPlay(1), false);
+    assert.equal(shouldDeferAutoPlay(4), false);
   });
 });

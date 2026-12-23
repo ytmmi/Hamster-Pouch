@@ -36,7 +36,8 @@ pub(crate) struct RegisteredFile {
 #[derive(Default)]
 pub(crate) struct MediaRegistry {
     pub files: HashMap<String, RegisteredFile>,
-    pub active_children: HashMap<String, Child>,
+    pub active_children: HashMap<String, (u64, Child)>,
+    pub next_child_id: u64,
     pub fonts: HashMap<String, PathBuf>,
     pub subtitles: HashMap<String, PathBuf>,
     pub pgs_frames: HashMap<String, Vec<u8>>,
@@ -77,15 +78,37 @@ impl MediaRegistry {
         self.pgs_frames.insert(key, png);
     }
 
+    pub(crate) fn insert_client_child(&mut self, client_id: String, child: Child) -> u64 {
+        if let Some((_, mut old)) = self.active_children.remove(&client_id) {
+            let _ = old.kill();
+            let _ = old.wait();
+        }
+        self.next_child_id = self.next_child_id.wrapping_add(1).max(1);
+        let id = self.next_child_id;
+        self.active_children.insert(client_id, (id, child));
+        id
+    }
+
     pub(crate) fn kill_client(&mut self, client_id: &str) {
-        if let Some(mut child) = self.active_children.remove(client_id) {
+        if let Some((_, mut child)) = self.active_children.remove(client_id) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    pub(crate) fn kill_client_if_id(&mut self, client_id: &str, child_id: u64) {
+        let matches = self
+            .active_children
+            .get(client_id)
+            .is_some_and(|(id, _)| *id == child_id);
+        if matches && let Some((_, mut child)) = self.active_children.remove(client_id) {
             let _ = child.kill();
             let _ = child.wait();
         }
     }
 
     pub(crate) fn kill_all_children(&mut self) {
-        for (_, mut child) in self.active_children.drain() {
+        for (_, (_, mut child)) in self.active_children.drain() {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -484,5 +507,26 @@ mod tests {
         assert!(b0_again.starts_with(b"\x89PNG\r\n\x1a\n"));
 
         server.stop();
+    }
+
+    #[test]
+    fn kill_client_if_id_never_kills_newer_child() {
+        let mut reg = MediaRegistry::default();
+        let make_child = || {
+            hp_media::hidden_command("cmd")
+                .args(["/C", "exit 0"])
+                .spawn()
+                .expect("spawn cmd")
+        };
+        let id1 = reg.insert_client_child("c1".to_string(), make_child());
+        let id2 = reg.insert_client_child("c1".to_string(), make_child());
+        assert_ne!(id1, id2);
+        // 旧请求结束时不得误杀新子进程
+        reg.kill_client_if_id("c1", id1);
+        assert!(reg.active_children.contains_key("c1"));
+        assert_eq!(reg.active_children.get("c1").map(|(id, _)| *id), Some(id2));
+        // 新请求自身结束时正常回收
+        reg.kill_client_if_id("c1", id2);
+        assert!(!reg.active_children.contains_key("c1"));
     }
 }

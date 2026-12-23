@@ -5,7 +5,69 @@
 
 import { open } from "@tauri-apps/plugin-dialog";
 import * as api from "../../shared/api";
-import type { PlayerSubtitleTrack } from "../../shared/api/player";
+import { buildRemuxUrl } from "../shared/playerProgress";
+import type {
+  PlayerMediaTracksResult,
+  PlayerStreamSessionResult,
+  PlayerSubtitleTrack,
+} from "../../shared/api/player";
+
+export interface ResolvedPlayerSource {
+  nextUrl: string;
+  nextMode: "direct" | "copy" | "transcode";
+  nextDurationMs: number;
+  session: PlayerStreamSessionResult | null;
+  tracks: PlayerMediaTracksResult | null;
+  defaultAudioIndex: number;
+}
+
+/** 解析播放器媒体源（音频直通原协议；视频优先打开本地 HTTP 流会话并探测轨道，失败回退原协议）。 */
+export async function resolvePlayerMediaSource(
+  repoId: string,
+  fileId: string,
+  clientId: string,
+  isAudioFile: boolean,
+  resolveFallbackUrl: (repoId: string, fileId: string) => Promise<string>,
+): Promise<ResolvedPlayerSource> {
+  if (isAudioFile) {
+    return {
+      nextUrl: await resolveFallbackUrl(repoId, fileId),
+      nextMode: "direct",
+      nextDurationMs: 0,
+      session: null,
+      tracks: null,
+      defaultAudioIndex: 0,
+    };
+  }
+  try {
+    const [sess, probed] = await Promise.all([
+      api.playerOpenSession({ repoId, fileId, clientId }),
+      api.playerProbeTracks({ repoId, fileId }),
+    ]);
+    const defaultAudioIndex = probed.audio_tracks.find((a) => a.is_default)?.audio_index ?? 0;
+    const isRemux = sess.playback_mode === "remux";
+    return {
+      nextUrl: isRemux
+        ? buildRemuxUrl(sess.remux_url_template, defaultAudioIndex, 0, "copy")
+        : sess.direct_url,
+      nextMode: isRemux ? "copy" : "direct",
+      nextDurationMs: probed.duration_ms ?? sess.duration_ms ?? 0,
+      session: sess,
+      tracks: probed,
+      defaultAudioIndex,
+    };
+  } catch {
+    // 非 Tauri 环境或流服务未就绪时优雅回退原协议
+    return {
+      nextUrl: await resolveFallbackUrl(repoId, fileId),
+      nextMode: "direct",
+      nextDurationMs: 0,
+      session: null,
+      tracks: null,
+      defaultAudioIndex: 0,
+    };
+  }
+}
 
 export async function pickExternalSubtitleFile(): Promise<PlayerSubtitleTrack | null> {
   try {

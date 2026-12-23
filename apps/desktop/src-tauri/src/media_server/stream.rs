@@ -279,10 +279,10 @@ pub(crate) fn serve_remux(
         return;
     };
 
-    if !client_id.is_empty()
+    let child_id = if !client_id.is_empty()
         && let Ok(mut reg) = registry.lock()
     {
-        reg.active_children.insert(client_id.clone(), child);
+        Some(reg.insert_client_child(client_id.clone(), child))
     } else {
         // 无 client_id 时直接持有子进程句柄，函数结束时回收
         let header = format!(
@@ -300,7 +300,7 @@ pub(crate) fn serve_remux(
         let _ = child.kill();
         let _ = child.wait();
         return;
-    }
+    };
 
     let header = format!(
         "HTTP/1.1 200 OK\r\n{CORS_HEADERS}Content-Type: video/mp4\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
@@ -320,8 +320,10 @@ pub(crate) fn serve_remux(
         let _ = sock.flush();
     }
 
-    if let Ok(mut reg) = registry.lock() {
-        reg.kill_client(&client_id);
+    if let Some(id) = child_id
+        && let Ok(mut reg) = registry.lock()
+    {
+        reg.kill_client_if_id(&client_id, id);
     }
 }
 

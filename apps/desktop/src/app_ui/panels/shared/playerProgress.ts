@@ -53,3 +53,31 @@ const SEEK_KEYS = new Set([
 export function isSeekKey(key: string): boolean {
   return SEEK_KEYS.has(key);
 }
+
+/** 构造本地 HTTP fMP4 转封装流 URL（含可选的负向音画偏移 `-itsoffset`）。 */
+export function buildRemuxUrl(
+  template: string,
+  audioIndex: number,
+  startSec: number,
+  mode: "copy" | "transcode",
+  audioOffsetSec = 0,
+): string {
+  const base = template
+    .replace("{audio}", String(audioIndex))
+    .replace("{start}", Math.max(0, startSec).toFixed(3))
+    .replace("{mode}", mode);
+  if (audioOffsetSec < -0.001) {
+    const clamped = Math.max(-2, audioOffsetSec);
+    return `${base}&aoffset=${clamped.toFixed(3)}`;
+  }
+  return base;
+}
+
+/**
+ * 同一 URL 再次请求自动播放时：
+ * - 若元素已具备元数据（`readyState >= 1`），立即归零并播放（不再挂起 `autoPlayRef`）；
+ * - 若仍在加载（`readyState < 1`），保持 `autoPlayRef = true`，待 `loadedmetadata` 触发后再播。
+ */
+export function shouldDeferAutoPlay(readyState: number): boolean {
+  return readyState < 1;
+}

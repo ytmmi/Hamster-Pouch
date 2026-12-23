@@ -9,9 +9,11 @@ import { resolveSourceUrl } from "../shared/mediaUrl";
 import { VolumeIcon } from "./shared/icons";
 import { MoreGridIcon } from "./shared/icons";
 import {
+  buildRemuxUrl,
   clampSeekSeconds,
   isSeekKey,
   readMediaDurationMs,
+  shouldDeferAutoPlay,
   shouldResetDurationForUrl,
 } from "./shared/playerProgress";
 import { formatClock, formatMs } from "./shared/time";
@@ -53,6 +55,7 @@ import { PlayerPerformanceOsd } from "./player/PlayerPerformanceOsd";
 import { PlayerContextMenu } from "./player/PlayerContextMenu";
 import { PlayerSvgFilterDefs } from "./player/PlayerSvgFilter";
 import { usePlayerFrameActions } from "./player/usePlayerFrameActions";
+import { resolvePlayerMediaSource } from "./player/playerActions";
 import { useSubtitleLoader } from "./player/useSubtitleLoader";
 import { createPlayerCanvas, drawVideoFreezeFrame } from "../render/playerCanvas";
 
@@ -66,24 +69,6 @@ const PLAYER_VOLUME_SETTING_KEY = "panel.player.volume";
 const PLAYER_VOLUME_DEFAULT = 100;
 const STAGE_TAP_SLOP_PX = 6;
 const SVG_FILTER_ID = "hp-player-svg-filter";
-
-function buildRemuxUrl(
-  template: string,
-  audioIndex: number,
-  startSec: number,
-  mode: "copy" | "transcode",
-  audioOffsetSec = 0,
-): string {
-  const base = template
-    .replace("{audio}", String(audioIndex))
-    .replace("{start}", Math.max(0, startSec).toFixed(3))
-    .replace("{mode}", mode);
-  if (audioOffsetSec < -0.001) {
-    const clamped = Math.max(-2, audioOffsetSec);
-    return `${base}&aoffset=${clamped.toFixed(3)}`;
-  }
-  return base;
-}
 
 export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.Element {
   const app = useApp();
@@ -153,6 +138,8 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
   const busyRef = useRef(false);
   const stagePressRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const autoPlayRef = useRef(false);
+  const loadTokenRef = useRef(0);
+  const tracksLoadingRef = useRef(false);
   const loadedFileIdRef = useRef<string | null>(null);
   const activeFileIdRef = useRef<string | null>(null);
   const appRef = useRef(app);
@@ -200,6 +187,10 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
   }, []);
 
   const resetSessionStates = useCallback(() => {
+    if (seekTimerRef.current !== null) {
+      window.clearTimeout(seekTimerRef.current);
+      seekTimerRef.current = null;
+    }
     setAbLoop({ pointA: null, pointB: null, enabled: false });
     setAudioDelayMs(0);
     appliedNegOffsetRef.current = 0;
@@ -231,7 +222,24 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
       if (!ctx.repoId) {
         return;
       }
+      if (autoplay && loadedFileIdRef.current === fileId) {
+        if (tracksLoadingRef.current) {
+          autoPlayRef.current = true;
+          return;
+        }
+        const video = videoRef.current;
+        if (videoUrlRef.current && video && streamOffsetRef.current === 0) {
+          autoPlayRef.current = shouldDeferAutoPlay(video.readyState);
+          if (video.readyState >= 1) video.currentTime = 0;
+          void video.play().catch(() => undefined);
+          ctx.status(ctx.t("player.playing"), "ok");
+          return;
+        }
+      }
+      const loadToken = ++loadTokenRef.current;
       busyRef.current = autoplay;
+      autoPlayRef.current = autoplay;
+      tracksLoadingRef.current = true;
       loadedFileIdRef.current = fileId;
       activeFileIdRef.current = fileId;
       resetSessionStates();
@@ -241,80 +249,54 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
 
       try {
         const isAudioFile = ctx.selectedFile?.id === fileId && ctx.selectedFile.media_type === "audio";
-        let nextUrl: string;
-        let nextMode: "direct" | "copy" | "transcode" = "direct";
-        let nextDurationMs = 0;
-
-        if (isAudioFile) {
-          nextUrl = await resolveSourceUrl(ctx.repoId, fileId);
-        } else {
-          try {
-            const [sess, probed] = await Promise.all([
-              api.playerOpenSession({
-                repoId: ctx.repoId,
-                fileId,
-                clientId: clientIdRef.current,
-              }),
-              api.playerProbeTracks({ repoId: ctx.repoId, fileId }),
-            ]);
-            if (loadedFileIdRef.current !== fileId) {
-              return;
-            }
-            setSession(sess);
-            setTracksInfo(probed);
-            nextDurationMs = probed.duration_ms ?? sess.duration_ms ?? 0;
-            const defaultAudio = probed.audio_tracks.find((a) => a.is_default)?.audio_index ?? 0;
-            setActiveAudioIndex(defaultAudio);
-
-            if (sess.playback_mode === "remux") {
-              nextMode = "copy";
-              nextUrl = buildRemuxUrl(sess.remux_url_template, defaultAudio, 0, "copy");
-            } else {
-              nextMode = "direct";
-              nextUrl = sess.direct_url;
-            }
-          } catch {
-            // 非 Tauri 环境或流服务未就绪时优雅回退原协议
-            nextUrl = await resolveSourceUrl(ctx.repoId, fileId);
-          }
-        }
-
-        if (loadedFileIdRef.current !== fileId) {
+        const resolved = await resolvePlayerMediaSource(ctx.repoId, fileId, clientIdRef.current, isAudioFile, (r, id) => resolveSourceUrl(r, id));
+        if (loadTokenRef.current !== loadToken || loadedFileIdRef.current !== fileId) {
           return;
         }
+        setSession(resolved.session);
+        setTracksInfo(resolved.tracks);
+        setActiveAudioIndex(resolved.defaultAudioIndex);
+        const { nextUrl, nextMode, nextDurationMs } = resolved;
+        const shouldAutoPlay = autoplay || autoPlayRef.current;
         setStreamMode(nextMode);
-        autoPlayRef.current = autoplay;
+        autoPlayRef.current = shouldAutoPlay;
         scrubbingRef.current = false;
         scrubValueRef.current = null;
         setPositionMs(0);
         setScrubMs(null);
         setStreamOffsetSec(0);
         if (!shouldResetDurationForUrl(nextUrl, videoUrlRef.current, Boolean(videoRef.current))) {
-          const existingDuration = readMediaDurationMs(videoRef.current?.duration ?? NaN);
+          const video = videoRef.current;
+          const existingDuration = readMediaDurationMs(video?.duration ?? NaN);
           if (existingDuration !== null) {
             setDurationMs(existingDuration);
           } else if (nextDurationMs > 0) {
             setDurationMs(nextDurationMs);
           }
-          autoPlayRef.current = false;
-          if (autoplay && videoRef.current) {
-            videoRef.current.currentTime = 0;
-            void videoRef.current.play().catch(() => undefined);
+          if (shouldAutoPlay && video) {
+            autoPlayRef.current = shouldDeferAutoPlay(video.readyState);
+            if (video.readyState >= 1) video.currentTime = 0;
+            void video.play().catch(() => undefined);
+          } else {
+            autoPlayRef.current = false;
           }
-          if (autoplay) ctx.status(ctx.t("player.playing"), "ok");
+          if (shouldAutoPlay) ctx.status(ctx.t("player.playing"), "ok");
           return;
         }
         setDurationMs(nextDurationMs);
         setVideoUrl(nextUrl);
-        if (autoplay) ctx.status(ctx.t("player.playing"), "ok");
+        if (shouldAutoPlay) ctx.status(ctx.t("player.playing"), "ok");
       } catch (e) {
-        if (autoplay) {
+        if (loadTokenRef.current === loadToken && (autoplay || autoPlayRef.current)) {
           loadedFileIdRef.current = null;
           ctx.status(ctx.t("player.playFailed", { err: errorTextOf(ctx.t, e) }), "error");
         }
       } finally {
-        setTracksLoading(false);
-        busyRef.current = false;
+        if (loadTokenRef.current === loadToken) {
+          tracksLoadingRef.current = false;
+          setTracksLoading(false);
+          busyRef.current = false;
+        }
       }
     },
     [resetSessionStates],
@@ -651,6 +633,10 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
   const onVideoError = () => {
     const sess = sessionRef.current;
     if (sess && streamMode === "copy") {
+      if (seekTimerRef.current !== null) {
+        window.clearTimeout(seekTimerRef.current);
+        seekTimerRef.current = null;
+      }
       const targetSec = Math.max(0, streamOffsetRef.current + (videoRef.current?.currentTime ?? 0));
       autoPlayRef.current = true;
       setStreamMode("transcode");
@@ -681,7 +667,6 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
       return;
     }
     syncDuration();
-    setFreezeVisible(false);
     if (video.videoWidth > 0 && video.videoHeight > 0) {
       setVideoDims({ w: video.videoWidth, h: video.videoHeight });
     }
@@ -697,6 +682,10 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
       }
       void video.play().catch(() => undefined);
     }
+  };
+
+  const onFrameReady = () => {
+    setFreezeVisible(false);
   };
 
   const onTimeUpdate = () => {
@@ -753,14 +742,21 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
         if (seekTimerRef.current !== null) {
           window.clearTimeout(seekTimerRef.current);
         }
-        const wasPlaying = !video.paused;
+        const wasPlaying = !video.paused || autoPlayRef.current;
         seekTimerRef.current = window.setTimeout(() => {
+          seekTimerRef.current = null;
+          const mode: "copy" | "transcode" = streamMode === "transcode" ? "transcode" : "copy";
+          const aOffset = audioDelayMs < 0 ? audioDelayMs / 1000 : 0;
+          const nextUrl = buildRemuxUrl(sess.remux_url_template, activeAudioIndex, seconds, mode, aOffset);
+          if (nextUrl === videoUrlRef.current) {
+            setFreezeVisible(false);
+            if (wasPlaying) void videoRef.current?.play().catch(() => undefined);
+            return;
+          }
           captureFreezeFrame();
           setStreamOffsetSec(seconds);
           autoPlayRef.current = wasPlaying;
-          const mode: "copy" | "transcode" = streamMode === "transcode" ? "transcode" : "copy";
-          const aOffset = audioDelayMs < 0 ? audioDelayMs / 1000 : 0;
-          setVideoUrl(buildRemuxUrl(sess.remux_url_template, activeAudioIndex, seconds, mode, aOffset));
+          setVideoUrl(nextUrl);
         }, 120);
         return;
       }
@@ -967,9 +963,11 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
               style={isAudio ? undefined : videoInlineStyle}
               src={videoUrl}
               crossOrigin={session ? "anonymous" : undefined}
-              preload="metadata"
+              preload={streamMode === "direct" ? "metadata" : "auto"}
               playsInline
               onLoadedMetadata={onLoadedMetadata}
+              onLoadedData={onFrameReady}
+              onPlaying={onFrameReady}
               onDurationChange={syncDuration}
               onTimeUpdate={onTimeUpdate}
               onSeeked={onSeeked}
