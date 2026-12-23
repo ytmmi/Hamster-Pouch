@@ -1336,3 +1336,18 @@ hp-dto -> hp-core（跨层 DTO；由 ts-rs 生成 packages/shared-types）
 - **「全部设置」不是蓝图层**（RFC 0010 决策 7）：它是应用级系统界面，**不进 `blueprints` 表、不受蓝图引擎管辖、不参与布局预设（`layout_presets` / `layout_bindings`）**；设置值只写全局库 `app_settings`，不新增库表。
 - 插件运行时目录不使用 Windows Roaming 目录（插件与原生依赖可能数百 MB）。
 - 文件变更监听采用 watcher + 定期全量校验；watcher 事件丢失必须触发重扫。
+
+## 漫画与作品档案模块（2026-12）
+
+- `crates/hp-manga/`：压缩包（ZIP/CBZ、7z/CB7、RAR/CBR）探测与按页读取、文件夹章节聚合、自然排序、PDF 桥接。
+- `crates/hp-dto/src/work.rs`：漫画、作品档案、阅读会话与父子标签跨层 DTO。
+- `apps/desktop/src-tauri/src/commands/manga/`（`mod.rs` / `pages.rs` / `cover.rs`）：`manga.*` 命令族。
+- `apps/desktop/src-tauri/src/commands/work.rs`：`work.*` 命令族。
+- `apps/desktop/src-tauri/src/mcp/work_tools.rs`：新增面板对应的 MCP 工具集。
+- `apps/desktop/src-tauri/src/assistant/blueprint_guide.rs`：注入 AI 助手 system prompt 的面板对象联动说明。
+- `apps/desktop/src/app_ui/panels/mangapreview/`：漫画预览面板。
+- `apps/desktop/src/app_ui/panels/mangaprofile/`：漫画档案面板。
+- `apps/desktop/src/app_ui/panels/mangareader/`：漫画阅读器面板。
+- `apps/desktop/src/app_ui/panels/bookprofile/`：图书档案面板。
+- `apps/desktop/src/app_ui/panels/workprofile/`：作品档案共享组件（`WorkProfileShell.tsx`）。
+- `apps/desktop/src/app_ui/panels/shared/parentChildTags.ts` / `ParentChildTagSection.tsx`：父子标签预设（`aa：bb cc`）与 A4 去重分区。

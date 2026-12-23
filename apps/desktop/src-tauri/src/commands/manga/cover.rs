@@ -60,11 +60,13 @@ pub(crate) fn manga_cover(
         Ok((row.media_type, abs, first_key))
     });
 
-    api_from_hp(lookup.and_then(|(mt, abs, first_key)| match first_key {
-        None => Ok(None),
-        Some((ch_key, page_key)) => {
-            resolve_page_image(&app, mt, &file_id, &abs, ch_key.as_deref(), &page_key, 640)
-                .map(Some)
+    api_from_hp(lookup.and_then(|(mt, abs, first_key)| {
+        match first_key {
+            None => Ok(None),
+            Some((ch_key, page_key)) => {
+                resolve_page_image(&app, mt, &file_id, &abs, ch_key.as_deref(), &page_key, 640)
+                    .map(Some)
+            }
         }
     }))
 }

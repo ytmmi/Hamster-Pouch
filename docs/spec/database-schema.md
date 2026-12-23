@@ -906,3 +906,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_blueprints_default
 - `undo_json` 的撤销范围与交互方式。
 - 缩略图缓存位置与清理策略（缓存不属于核心 schema，另行处理）。
 - 后续新增媒体类型枚举值时的迁移方式（`media_type` 已存文本、**没有 CHECK 约束**，扩展无需改列结构，仅需数据回填规则）。**已落地两例**：`text`（2026-10，迁移 `repo/0008` 只加 `subtype` 列，`media_type` 取值本身不需要迁移）；**`pdf`（2026-10-11 / D110）——这一例连迁移都不需要**：`media_type` 是裸 TEXT 列、没有 CHECK 约束，新增取值只是扫描器扩展名表加一行 + 默认标记表加一条，**不动任何列结构、不加迁移文件**。这正是第 6 节"后续新增媒体类型枚举值无需改列结构"这条开放点的第二次落地，也说明该口径是可复用的。
+
+## 2026-12 新增迁移（global/0007、repo/0022、repo/0023）
+
+- **全局库 `0007_default_layout_protection.sql`**：将 `媒体-测试` 及旧seeded默认布局规范命名为 `默认`，置 `origin = 'seeded'`，只读保护禁止用户直接修改/删除/重命名。
+- **仓库库 `0022_default_blueprint_origin.sql`**：为 `blueprints` 表新增 `origin TEXT NOT NULL DEFAULT 'user'`，并将旧seeded默认蓝图规范为 `默认` / `origin = 'seeded'`。
+- **仓库库 `0023_work_profiles.sql`**：新增 `work_profiles`（作品显示名/简介覆盖）、`reading_sessions`（阅读进度与时长历史，含 `(file_id, ended_at DESC)` 索引）、`file_mark_dismissed`（自动标记取消记忆，防重扫复活）。三张表均已登记至 `crates/hp-repo/src/purge_repo.rs`。

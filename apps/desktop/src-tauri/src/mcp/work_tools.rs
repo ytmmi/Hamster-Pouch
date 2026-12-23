@@ -16,10 +16,12 @@ fn opt_f64(args: &Value, key: &str) -> Option<f64> {
 }
 
 fn req_str_vec(args: &Value, key: &str) -> Result<Vec<String>, RpcError> {
-    let arr = args
-        .get(key)
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| RpcError::new(super::jsonrpc::INVALID_PARAMS, format!("缺少数组参数: {key}")))?;
+    let arr = args.get(key).and_then(|v| v.as_array()).ok_or_else(|| {
+        RpcError::new(
+            super::jsonrpc::INVALID_PARAMS,
+            format!("缺少数组参数: {key}"),
+        )
+    })?;
     Ok(arr
         .iter()
         .filter_map(|v| v.as_str().map(str::to_string))
@@ -46,7 +48,10 @@ pub(super) fn read_tools() -> Vec<ToolSpec> {
             title: "漫画元信息",
             description: "获取单部漫画的源类型（archive/folder/pdf）、是否加密、总页数、首页键及章节列表。",
             write: false,
-            schema: object(json!({ "fileId": string("漫画文件或目录行 ID。") }), &["fileId"]),
+            schema: object(
+                json!({ "fileId": string("漫画文件或目录行 ID。") }),
+                &["fileId"],
+            ),
         },
         ToolSpec {
             name: "manga_pages",
@@ -66,7 +71,10 @@ pub(super) fn read_tools() -> Vec<ToolSpec> {
             title: "获取作品档案",
             description: "获取漫画/图书作品档案（显示名、简介、标记与阅读统计摘要）。",
             write: false,
-            schema: object(json!({ "fileId": string("作品文件或目录行 ID。") }), &["fileId"]),
+            schema: object(
+                json!({ "fileId": string("作品文件或目录行 ID。") }),
+                &["fileId"],
+            ),
         },
         ToolSpec {
             name: "work_reading_sessions",
@@ -86,7 +94,10 @@ pub(super) fn read_tools() -> Vec<ToolSpec> {
             title: "查询对象标签及父级",
             description: "返回对象上的全部标签（人工 + 自动）及各自的层级父标签名，用于父子标签分组展示。",
             write: false,
-            schema: object(json!({ "fileId": string("对象文件或目录行 ID。") }), &["fileId"]),
+            schema: object(
+                json!({ "fileId": string("对象文件或目录行 ID。") }),
+                &["fileId"],
+            ),
         },
     ]
 }

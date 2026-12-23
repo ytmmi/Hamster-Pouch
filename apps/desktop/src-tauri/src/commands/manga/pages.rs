@@ -26,8 +26,7 @@ fn mime_for_ext(ext: &str) -> &'static str {
 fn cache_file_path(_app: &tauri::AppHandle, cache_key: &str, ext: &str) -> HpResult<PathBuf> {
     let root = app_data_root().map_err(HpError::Io)?;
     let dir = root.join("manga-pages");
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| HpError::Io(format!("创建漫画缓存目录失败: {e}")))?;
+    std::fs::create_dir_all(&dir).map_err(|e| HpError::Io(format!("创建漫画缓存目录失败: {e}")))?;
     let mut hasher = Sha256::new();
     hasher.update(cache_key.as_bytes());
     let digest = format!("{:x}", hasher.finalize());
@@ -37,7 +36,11 @@ fn cache_file_path(_app: &tauri::AppHandle, cache_key: &str, ext: &str) -> HpRes
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect::<String>();
-    let final_ext = if safe_ext.is_empty() { "jpg" } else { &safe_ext };
+    let final_ext = if safe_ext.is_empty() {
+        "jpg"
+    } else {
+        &safe_ext
+    };
     Ok(dir.join(format!("{}.{final_ext}", &digest[..32])))
 }
 

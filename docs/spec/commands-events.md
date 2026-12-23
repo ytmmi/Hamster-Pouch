@@ -853,3 +853,12 @@ manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
 - `filter` 查询的具体 DSL。
 - 进度事件推送频率与批量策略。
 - `plugin.{pluginId}.{action}` 命令请求体的细化字段。
+
+## 2026-12 新增命令族（已包装）
+
+- `blueprint.ensureSeeded`：确保并规范「默认」seeded 蓝图（只读保护，供系统播种与升级）。
+- `file.markFolder`：为源内任意目录打标或取消标记，`enabled = true` 时自动确保 `media_type = 'folder'` 索引行存在，并同步 `file_mark_dismissed`。
+- `tag.fileWithParents`：返回文件的全部标签（人工 + 自动）及层级父标签名。
+- `tag.addParentChild`：为对象添加「父：子1 子2」父子标签并建立层级关系。
+- `manga.list` / `manga.meta` / `manga.pages` / `manga.pageImage` / `manga.cover`：漫画列表（含 A2 祖先折叠）、元信息与章节探测、自然排序页列表、单页提取缓存与封面提取。
+- `work.profile` / `work.updateProfile` / `work.recordReading` / `work.readingSessions`：作品档案读取与编辑、阅读会话与进度统计。

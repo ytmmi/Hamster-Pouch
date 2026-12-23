@@ -2104,3 +2104,15 @@ D262 只解决了"**已登记**的程序根不递归索引"（`program_shallow`�
 
 
 
+
+## 2026-12 漫画 / 作品档案 / 默认只读保护 / 返回上一界面快捷键决策摘要
+
+| 编号 | 决策 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| D-W1 | 「默认」布局与「默认」蓝图只读保护 | 已实现 | 迁移 `global/0007` 与 `repo/0022`；将旧seeded默认名称规范为「默认」（`預設`/`Default`），`origin = 'seeded'` 时禁止直接修改/覆盖/删除/重命名，必须另存为新布局或新蓝图。 |
+| D-W2 | 返回上一界面全局快捷键 | 已实现 | 新增设置键 `ui.shortcut.backInterface`（默认 `Escape`，可自定义），通过 `layerHistory.ts` 维护按仓库隔离的界面层历史栈并弹出上一层。 |
+| D-W3 | 压缩包格式支持（A1） | 已实现 | `crates/hp-manga` 支持 `.zip`/`.cbz`（纯 Rust range-read）、`.7z`/`.cb7`（`sevenz-rust2`）、`.rar`/`.cbr`（`unrar` + Windows `advapi32`）；加密包只入库不自动标 `manga` 且拒绝读取。 |
+| D-W4 | 含图文件夹与多级目录聚合（A2） | 已实现 | 直接含图目录自动建 `media_type = 'folder'` 行并默认标 `manga`（不剪枝子图）；手动标记父目录为 `manga` 时折叠子文件夹/子压缩包为章节；取消标记记入 `file_mark_dismissed` 防重扫复活。 |
+| D-W5 | 蓝图类目扩域与全蓝图控制（A3/A5） | 已实现 | `CLASS_MEDIA_TYPES` 扩为 14 项（新增 `folder`/`archive`/`button`/`tag`）；默认蓝图升至 v11（82 节点 / 76 边），双击 `mangapreview` → `mangaprofile`、双击 `bookpreview` → `bookprofile`，档案页 `read`/`preview` → 对应阅读器，无硬编码 `focusPanel`。 |
+| D-W6 | 父子标签预设与去重（A4） | 已实现 | 支持 `父：子1 子2`（全角 `：` 与半角 `:`，空格分隔多子项）；顶部预设区显示父子分组，底部 `tag` 区仅显示无父标签；接入 `mangaprofile`/`bookprofile`/`programprofile`。 |
+| D-W7 | AI 助手蓝图联动说明（A6） | 已实现 | 仅通过 `assistant/blueprint_guide.rs` 注入 backend `system_prompt`，不在 `AiAssistantPanel` 增加 UI 入口。 |

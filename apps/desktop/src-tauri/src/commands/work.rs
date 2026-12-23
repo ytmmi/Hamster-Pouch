@@ -53,10 +53,7 @@ fn session_to_dto(r: ReadingSessionRow) -> ReadingSessionItem {
     }
 }
 
-fn build_profile_view(
-    db: &hp_repo::RepoDb,
-    file_id: &str,
-) -> hp_core::HpResult<WorkProfileView> {
+fn build_profile_view(db: &hp_repo::RepoDb, file_id: &str) -> hp_core::HpResult<WorkProfileView> {
     let row = db
         .get_file(file_id)?
         .ok_or_else(|| HpError::NotFound(format!("作品不存在: {file_id}")))?;

@@ -67,7 +67,10 @@ fn fold_ancestor_manga_children(rows: Vec<FileIndexRow>) -> Vec<FileIndexRow> {
         .map(|r| {
             (
                 r.source_id.as_str().to_string(),
-                r.relative_path.replace('\\', "/").trim_matches('/').to_string(),
+                r.relative_path
+                    .replace('\\', "/")
+                    .trim_matches('/')
+                    .to_string(),
             )
         })
         .collect();
@@ -126,7 +129,11 @@ pub(crate) fn manga_list(
                 display_name: default_display_name(&r),
                 relative_path: r.relative_path,
                 media_type: r.media_type.as_str().to_string(),
-                marks: r.marks.into_iter().map(|m| m.as_str().to_string()).collect(),
+                marks: r
+                    .marks
+                    .into_iter()
+                    .map(|m| m.as_str().to_string())
+                    .collect(),
                 size: r.size,
                 mtime: r.mtime,
             })
