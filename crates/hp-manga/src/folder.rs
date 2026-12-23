@@ -38,12 +38,12 @@ pub fn list_folder_images(dir: &Path) -> HpResult<Vec<String>> {
     let mut names = Vec::new();
     for entry in read.flatten() {
         let p = entry.path();
-        if p.is_file() && is_manga_image_path(&p) {
-            if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                if !name.starts_with("._") {
-                    names.push(name.to_string());
-                }
-            }
+        if p.is_file()
+            && is_manga_image_path(&p)
+            && let Some(name) = p.file_name().and_then(|n| n.to_str())
+            && !name.starts_with("._")
+        {
+            names.push(name.to_string());
         }
     }
     names.sort_by(|a, b| natural_cmp(a, b));
@@ -62,34 +62,35 @@ pub fn probe_folder(dir: &Path) -> HpResult<FolderProbeResult> {
             continue;
         };
         if p.is_dir() {
-            if let Ok(imgs) = list_folder_images(&p) {
-                if !imgs.is_empty() {
-                    chapters.push(ChapterEntry {
-                        key: name.to_string(),
-                        title: name.to_string(),
-                        kind: ChapterKind::Folder,
-                        page_count: imgs.len(),
-                        cover_hint: imgs.first().map(|img| format!("{name}/{img}")),
-                    });
-                }
+            if let Ok(imgs) = list_folder_images(&p)
+                && !imgs.is_empty()
+            {
+                chapters.push(ChapterEntry {
+                    key: name.to_string(),
+                    title: name.to_string(),
+                    kind: ChapterKind::Folder,
+                    page_count: imgs.len(),
+                    cover_hint: imgs.first().map(|img| format!("{name}/{img}")),
+                });
             }
-        } else if p.is_file() && is_manga_archive_path(&p) {
-            if let Ok(info) = probe_archive(&p) {
-                if info.has_images && !info.encrypted {
-                    let title = p
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or(name)
-                        .to_string();
-                    chapters.push(ChapterEntry {
-                        key: name.to_string(),
-                        title,
-                        kind: ChapterKind::Archive,
-                        page_count: info.image_count,
-                        cover_hint: info.first_image_key,
-                    });
-                }
-            }
+        } else if p.is_file()
+            && is_manga_archive_path(&p)
+            && let Ok(info) = probe_archive(&p)
+            && info.has_images
+            && !info.encrypted
+        {
+            let title = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(name)
+                .to_string();
+            chapters.push(ChapterEntry {
+                key: name.to_string(),
+                title,
+                kind: ChapterKind::Archive,
+                page_count: info.image_count,
+                cover_hint: info.first_image_key,
+            });
         }
     }
     chapters.sort_by(|a, b| natural_cmp(&a.title, &b.title));

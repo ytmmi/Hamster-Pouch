@@ -198,7 +198,7 @@ fn relocate_then_scan_reclaims_the_same_row_by_move_detection() {
         .expect("源在");
     let outcome = scan(&mut db, &relocated, true).expect("重新定位后的扫描失败");
     assert!(!outcome.root_missing, "重新定位后源是可用的");
-    assert_eq!(outcome.indexed, 1, "文件被扫到");
+    assert_eq!(outcome.indexed, 2, "文件与直接含图目录 sub 被扫到");
 
     // 行还在，且是**原来那一行**（id 不变 → 标签 / 评分 / 相册成员都还在）。
     let row = db

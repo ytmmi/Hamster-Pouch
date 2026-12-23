@@ -292,7 +292,12 @@ mod tests {
     fn palette_version_is_read_from_json() {
         assert_eq!(
             palette_version(
-                &serde_json::json!({"version": 2, "colors": [], "locked": false}).to_string()
+                &serde_json::json!({
+                    "version": PALETTE_FORMAT_VERSION,
+                    "colors": [],
+                    "locked": false
+                })
+                .to_string()
             ),
             Some(PALETTE_FORMAT_VERSION)
         );
