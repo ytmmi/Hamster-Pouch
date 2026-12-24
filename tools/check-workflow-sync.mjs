@@ -50,7 +50,8 @@ check(
   missingScripts.length ? `缺失：${missingScripts.join(", ")}` : `共 ${referencedScripts.length} 条`,
 );
 
-// 校验流程文档中引用的关键路径均真实存在
+// 校验流程文档中引用的关键路径均真实存在（豁免 .gitignore 中未入库的本机私人账本）
+const LOCAL_ONLY_PATHS = new Set(["docs/architecture/implementation-status.md"]);
 const referencedPaths = [
   ...new Set(
     [...combined.matchAll(/\b((?:docs|tools|crates|packages)\/[A-Za-z0-9_./-]+\.(?:md|json|mjs))\b/g)].map(
@@ -58,7 +59,9 @@ const referencedPaths = [
     ),
   ),
 ];
-const missingPaths = referencedPaths.filter((p) => !existsSync(join(ROOT, p)));
+const missingPaths = referencedPaths.filter(
+  (p) => !LOCAL_ONLY_PATHS.has(p) && !existsSync(join(ROOT, p)),
+);
 check(
   "流程文档引用的仓库文件均真实存在",
   missingPaths.length === 0,
