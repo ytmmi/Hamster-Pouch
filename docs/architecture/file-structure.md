@@ -1345,9 +1345,9 @@ hp-dto -> hp-core（跨层 DTO；由 ts-rs 生成 packages/shared-types）
 - `apps/desktop/src-tauri/src/commands/work.rs`：`work.*` 命令族。
 - `apps/desktop/src-tauri/src/mcp/work_tools.rs`：新增面板对应的 MCP 工具集。
 - `apps/desktop/src-tauri/src/assistant/blueprint_guide.rs`：注入 AI 助手 system prompt 的面板对象联动说明。
-- `apps/desktop/src/app_ui/panels/mangapreview/`：漫画预览面板。
+- `apps/desktop/src/app_ui/panels/mangapreview/`：漫画预览面板（含 `mangaPreviewHelpers.ts` 封面尺寸/筛选/排序纯逻辑）。
 - `apps/desktop/src/app_ui/panels/mangaprofile/`：漫画档案面板。
 - `apps/desktop/src/app_ui/panels/mangareader/`：漫画阅读器面板。
 - `apps/desktop/src/app_ui/panels/bookprofile/`：图书档案面板。
-- `apps/desktop/src/app_ui/panels/workprofile/`：作品档案共享组件（`WorkProfileShell.tsx`）。
+- `apps/desktop/src/app_ui/panels/workprofile/`：作品档案共享组件（`WorkProfileShell.tsx`、`workProfileHelpers.ts`）。
 - `apps/desktop/src/app_ui/panels/shared/parentChildTags.ts` / `ParentChildTagSection.tsx`：父子标签预设（`aa：bb cc`）与 A4 去重分区。

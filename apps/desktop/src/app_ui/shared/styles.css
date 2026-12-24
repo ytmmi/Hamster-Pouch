@@ -65,8 +65,36 @@
   --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.08);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.12);
   --shadow-lg: 0 16px 48px rgba(15, 23, 42, 0.18);
+  --hud-bg: rgba(252, 252, 253, 0.86);
+  --hud-border: rgba(15, 23, 42, 0.1);
+  --hud-shadow: 0 8px 28px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --surface-card: rgba(255, 255, 255, 0.84);
+  --surface-card-hover: rgba(255, 255, 255, 0.96);
   --motion-fast: 120ms cubic-bezier(0.2, 0, 0, 1);
   --motion-normal: 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-cell,
+  .mp-thumb,
+  .mp-folder,
+  .bp-card,
+  .bp-row,
+  .bp-cover-cell,
+  .bp-art,
+  .wp-hero-cover,
+  .wp-chapter-row,
+  .wp-preview-item,
+  .br-top,
+  .br-footer,
+  .br-rail,
+  .mr-hud-top,
+  .mr-hud-bottom,
+  .mr-rail,
+  .mr-page-img {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
 
 * {
@@ -1481,7 +1509,8 @@ button.danger {
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
-  padding-bottom: 6px;
+  min-height: 40px;
+  padding: 6px 2px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -1539,16 +1568,19 @@ button.danger {
   gap: 6px;
   max-width: 220px;
   min-width: 0;
-  /* 与缩略图单元同款底板：卡片是"可以点进去的东西"，不是纯文字。 */
+  height: var(--control-h-sm);
   background: var(--bg-2);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 3px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0 10px;
   text-align: left;
+  font-size: 12px;
+  transition: background var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast);
 }
 
 .mp-folder:hover {
-  border-color: var(--accent);
+  background: var(--bg-hover);
+  border-color: var(--border);
 }
 
 /*
@@ -1665,12 +1697,17 @@ button.danger {
   flex-direction: column;
   gap: 4px;
   padding: 4px;
-  background: var(--bg-2);
+  background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-lg);
   text-align: center;
   content-visibility: auto;
   contain-intrinsic-size: auto 140px;
+  transition: background var(--motion-fast), border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+
+.mp-cell:hover:not(.selected) {
+  background: var(--bg-hover);
 }
 
 .mp-cell.selected {
@@ -1686,9 +1723,14 @@ button.danger {
   align-items: center;
   justify-content: center;
   background: var(--media-bg);
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   overflow: hidden;
+  transition: transform var(--motion-normal), box-shadow var(--motion-normal);
+}
+
+.mp-cell:hover .mp-thumb {
+  box-shadow: var(--shadow-sm);
 }
 
 .mp-thumb img,
@@ -2233,7 +2275,13 @@ button.danger {
   padding: 0;
   border: none;
   border-radius: var(--radius-full);
-  background: var(--border);
+  background: linear-gradient(
+    to right,
+    var(--accent) 0%,
+    var(--accent) var(--range-pct, 50%),
+    var(--border) var(--range-pct, 50%),
+    var(--border) 100%
+  );
   cursor: pointer;
 }
 
@@ -2285,6 +2333,19 @@ button.danger {
 .mp-dd:disabled {
   opacity: 0.42;
   cursor: not-allowed;
+}
+
+.mp-dd-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  flex: none;
+}
+
+.mp-dd.is-active {
+  border-color: var(--accent);
+  background: var(--bg-selected);
 }
 
 .mp-dd-label,
@@ -2519,23 +2580,49 @@ button.danger {
   overflow: hidden;
 }
 
-.bp-toolbar {
+.bp-panel > .bp-toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 40px;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--border-subtle);
   /* 面板窄到放不下「两个视图页签 + 计数」时换行，而不是把计数挤没。 */
   flex-wrap: wrap;
 }
 
+.bp-view-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--bg-3);
+  border: 1px solid var(--border-subtle);
+}
+
 .bp-view-tab {
   font-size: 12px;
-  padding: 2px 8px;
+  height: 24px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+
+.bp-view-tab:hover:not(.active) {
+  color: var(--fg);
+  background: var(--bg-hover);
 }
 
 .bp-view-tab.active {
-  background: var(--active-bg);
-  color: var(--active-fg);
-  border: 1px solid var(--accent-border);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-weight: 500;
+  box-shadow: var(--shadow-sm);
 }
 
 .bp-count {
@@ -2565,22 +2652,43 @@ button.danger {
   width: 100%;
   /* 书的比例（宽:高 = 2:3）；`contain` 完整显示，**不裁剪**书名。 */
   aspect-ratio: 2 / 3;
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  border: none;
+  border-radius: 2px 6px 6px 2px;
   overflow: hidden;
   background: #ffffff;
   /* 封面容器的投影（用户 2026-10-09 口径）：让书从面板底色里"立"起来。
      用两段阴影（近处实、远处散），比单段更接近纸张叠放的观感。 */
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.18),
-    0 4px 12px rgba(0, 0, 0, 0.16);
+    0 1px 2px rgba(15, 23, 42, 0.14),
+    0 6px 16px rgba(15, 23, 42, 0.12);
+  transition: transform var(--motion-normal), box-shadow var(--motion-normal);
+}
+
+.bp-art::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 8px;
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.18),
+    rgba(255, 255, 255, 0.12) 38%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  pointer-events: none;
 }
 
 /* 深色主题下加重投影：同样的 alpha 在深底上几乎看不见。 */
 .app-root.theme-dark .bp-art {
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.5),
-    0 4px 14px rgba(0, 0, 0, 0.45);
+    0 1px 2px rgba(0, 0, 0, 0.55),
+    0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.bp-card:hover .bp-art,
+.bp-row:hover .bp-art,
+.bp-cover-cell:hover .bp-art {
+  transform: translateY(-2px);
 }
 
 /* 内嵌封面**加载完成**后把打底的文字封面藏起来：否则 `contain` 留出的白边里
@@ -2603,14 +2711,18 @@ button.danger {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px;
+  padding: 12px 10px 12px 14px;
+  box-shadow: inset 3px 0 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
 .bp-textcover-name {
-  color: #fff;
-  font-size: 12px;
-  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.96);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.45;
   text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
   /* 换行由 `wrapCoverName` 给出（`\n` 即硬换行），不交给 CSS 断词。 */
   white-space: pre-line;
   overflow: hidden;
@@ -2627,8 +2739,18 @@ button.danger {
 .bp-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--radius-lg);
+  background: transparent;
   min-width: 0;
+  transition: background var(--motion-fast);
+}
+
+.bp-card:hover:not(.selected),
+.bp-row:hover:not(.selected),
+.bp-cover-cell:hover:not(.selected) {
+  background: var(--bg-hover);
 }
 
 /* 文件名：超长省略号；悬停滚轮横向滚动看全名（位移在 `nextScrollLeft` 里算）。 */
@@ -2782,17 +2904,17 @@ button.danger {
   gap: 4px;
 }
 
-/* 选中态：三种视图（卡片 / 列表 / 封面）**同一份**，取与媒体预览同款的 token
-   （`--sel-border` / `--sel-bg`）。用 `outline` 而不是 `border`：三视图的几何
-   （卡片网格列数、封面模式"固定列宽不拉伸"）都不该因为选中多了 1px 边框而挪位；
+/* 选中态：三种视图（卡片 / 列表 / 封面）**同一份**，对齐媒体预览 D117 选中环口径
+   （`--sel-ring` / `--sel-ring-bg`）。用 `outline` 而不是 `border`：三视图的几何
+   （卡片网格列数、封面模式"固定列宽不拉伸"）都不该因为选中多了边框而挪位；
    `outline-offset: -1px` 让环画在单元内侧，不吃掉 10px 的列/行间距。 */
 .bp-card.selected,
 .bp-row.selected,
 .bp-cover-cell.selected {
-  outline: 1px solid var(--sel-border);
+  outline: 2px solid var(--sel-ring);
   outline-offset: -1px;
-  background: var(--sel-bg);
-  border-radius: 4px;
+  background: var(--sel-ring-bg);
+  border-radius: var(--radius-lg);
 }
 
 /* ===== 查看器面板 ===== */
@@ -3411,10 +3533,13 @@ button.danger {
    这里只覆盖"正文的排版口径"（字号 / 行高 / 字间距 / 段间距 / 对齐 / 亮度）。 */
 
 .br-root {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  /* 阅读区自己撑满，工具栏与进度条不参与滚动。 */
+  padding: 0;
+  gap: 0;
+  /* 阅读区自己撑满，悬浮 HUD 与进度条不参与滚动、也不挤占版面。 */
   overflow: hidden;
 }
 
@@ -3452,12 +3577,29 @@ button.danger {
    **不跟着 `filter: brightness()` 走**：亮度只作用在阅读区（`.br-stage`），
    顶底栏在它外面——这是有意的，进度读数不该随亮度一起变暗。 */
 .br-top {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  z-index: 30;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  background: transparent;
-  flex-shrink: 0;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--hud-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--hud-shadow);
+  transition: opacity var(--motion-normal), transform var(--motion-normal);
+}
+
+.br-top.br-hud-hidden {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
 }
 
 .br-top-title {
@@ -3558,15 +3700,19 @@ button.danger {
 
 .br-rail {
   position: absolute;
-  top: 0;
-  /* 向下延伸穿过 .br-body 与 .br-footer 之间的 8px gap、24px 底栏与 8px 面板底边距，直达面板底部。 */
-  bottom: -40px;
-  z-index: 20;
+  top: 58px;
+  /* 停在悬浮顶栏下方与悬浮底栏上方，避免被 z-index 30 的顶底栏遮挡。 */
+  bottom: 60px;
+  z-index: 32;
   width: 220px;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--bg-raised);
+  background: var(--hud-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top: 1px solid var(--hud-border);
+  border-bottom: 1px solid var(--hud-border);
   /* 浮层必须自带边界与投影，否则与正文糊在一起读不出"这是浮在上面的"。 */
   box-shadow: var(--shadow-md);
 }
@@ -3665,7 +3811,7 @@ button.danger {
   .br-rail-right {
     left: 0;
     top: 48%;
-    bottom: -40px;
+    bottom: 60px;
     width: 100%;
     border-left: 0;
     border-top: 1px solid var(--border);
@@ -4574,14 +4720,55 @@ button.danger {
 
 /* 与顶栏同款：**透明背景、无横线**，自然融入阅读区底色（见 `.br-top` 的说明）。 */
 .br-footer {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: min(360px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  padding: 6px 14px 7px;
+  background: var(--hud-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--hud-shadow);
+  font-size: 11px;
+  transition: opacity var(--motion-normal), transform var(--motion-normal);
+}
+
+.br-footer.br-hud-hidden {
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  pointer-events: none;
+}
+
+.br-footer-progress-track {
+  width: 100%;
+  height: 2px;
+  border-radius: var(--radius-full);
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.br-footer-progress-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  transition: width var(--motion-normal);
+}
+
+.br-footer-items {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-4);
-  height: 24px;
-  padding: 0 var(--space-3);
-  background: transparent;
-  font-size: 11px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .br-footer-item {
@@ -4766,6 +4953,11 @@ button.danger {
   --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.36);
   --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.45);
   --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.56);
+  --hud-bg: rgba(28, 29, 34, 0.86);
+  --hud-border: rgba(255, 255, 255, 0.1);
+  --hud-shadow: 0 10px 32px rgba(0, 0, 0, 0.48), 0 1px 3px rgba(0, 0, 0, 0.28);
+  --surface-card: rgba(34, 37, 42, 0.84);
+  --surface-card-hover: rgba(42, 46, 52, 0.94);
 }
 
 /* ===== dockview 主题强制覆盖（浅色，默认白天） ===== */
@@ -6425,9 +6617,13 @@ button.danger {
   border-color: var(--hover-border);
 }
 
-/* 右侧参数侧栏（严格复用 .br-rail.br-rail-right，仅收口 bottom: 0 停在控制栏上方） */
+/* 右侧参数侧栏（严格复用 .br-rail.br-rail-right，收口 top/bottom 与底色） */
 .player-rail {
+  top: 0;
   bottom: 0;
+  border-top: 0;
+  border-bottom: 0;
+  background: var(--bg-raised);
   width: min(272px, 85%);
 }
 

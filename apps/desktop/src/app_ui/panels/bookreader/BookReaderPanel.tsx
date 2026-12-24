@@ -28,7 +28,7 @@
  * 不必在 effect 里与渲染竞态）。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type MouseEvent } from "react";
 
 import { useApp } from "../../core/AppContext";
 import { getBookReadRequest, subscribeBookRead } from "../../core/bookReadStore";
@@ -140,6 +140,9 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
   const [leftTab, setLeftTab] = useState<ReaderTab>("toc");
   const [railsOpen, setRailsOpen] = useState(false);
   const [railsMounted, setRailsMounted] = useState(false);
+  const [hudHovered, setHudHovered] = useState(false);
+  const [edgeHovered, setEdgeHovered] = useState(false);
+  const [hudPinned, setHudPinned] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   /**
    * **当前可见页**（`{ visibleIndex, offsetInPage }`），由阅读区按 DOM 上报。
@@ -202,20 +205,14 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
   // 阅读时长每一分钟刷新一次（30s 一跳，保证跨分钟时最多晚 30s 更新）。
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 30_000);
-    const showRails = railsOpen || railsMounted;
-  const railsClosing = !railsOpen && railsMounted;
-
-  return () => window.clearInterval(timer);
+    return () => window.clearInterval(timer);
   }, []);
 
   // 全屏状态跟随浏览器（用户按 Esc 退出全屏时按钮文案必须跟着变）。
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement === rootRef.current);
     document.addEventListener("fullscreenchange", onChange);
-    const showRails = railsOpen || railsMounted;
-  const railsClosing = !railsOpen && railsMounted;
-
-  return () => document.removeEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
   // 两栏退场动画：railsOpen 变为 false 的同一帧仍由 railsMounted 保持挂载，
@@ -229,21 +226,22 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
     return () => window.clearTimeout(timer);
   }, [railsOpen]);
 
-  // 按 Escape 收起左右两栏（非全屏时；全屏下 Escape 优先由浏览器用于退出全屏）。
+  // 按 Escape 先收起左右两栏，否则取消悬浮 HUD 固定（非全屏时；全屏下 Escape 优先用于退出全屏）。
   useEffect(() => {
-    if (!railsOpen) return;
+    if (!railsOpen && !hudPinned) return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape" && !document.fullscreenElement) {
         e.preventDefault();
-        setRailsOpen(false);
+        if (railsOpen) {
+          setRailsOpen(false);
+        } else {
+          setHudPinned(false);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    const showRails = railsOpen || railsMounted;
-  const railsClosing = !railsOpen && railsMounted;
-
-  return () => window.removeEventListener("keydown", onKeyDown);
-  }, [railsOpen]);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [railsOpen, hudPinned]);
 
   const toggleFullscreen = useCallback(() => {
     const el = rootRef.current;
@@ -411,6 +409,25 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
     setRailsOpen(false);
   }, []);
 
+  const toggleHudPinned = useCallback(() => {
+    setHudPinned((pinned) => !pinned);
+  }, []);
+
+  const handleRootMouseMove = useCallback((e: MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nearTop = e.clientY - rect.top <= 48;
+    const nearBottom = rect.bottom - e.clientY <= 52;
+    const next = nearTop || nearBottom;
+    setEdgeHovered((prev) => (prev === next ? prev : next));
+  }, []);
+
+  const handleRootMouseLeave = useCallback(() => {
+    setEdgeHovered(false);
+    setHudHovered(false);
+  }, []);
+
+  const hudVisible = railsOpen || hudHovered || edgeHovered || hudPinned;
+
   const emptyText = !file
     ? t("common.noSelection")
     : !isBook
@@ -421,7 +438,12 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
   const railsClosing = !railsOpen && railsMounted;
 
   return (
-    <div className="panel br-root" ref={rootRef}>
+    <div
+      className="panel br-root"
+      ref={rootRef}
+      onMouseMove={handleRootMouseMove}
+      onMouseLeave={handleRootMouseLeave}
+    >
       {/*
         顶部条：章节标题 / 阅读时长 / 「更多」。
         用户 2026-10-18 口径："**删除退出阅读按钮，全屏模式放入更多选项内**"
@@ -430,7 +452,11 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
         全屏是**阅读选项**里的一行动作（见 `ReaderOptionsRail`）。
         顶栏只留"我在读哪一章 / 读了多久"与「更多」。
       */}
-      <div className="br-top">
+      <div
+        className={`br-top${hudVisible ? "" : " br-hud-hidden"}`}
+        onMouseEnter={() => setHudHovered(true)}
+        onMouseLeave={() => setHudHovered(false)}
+      >
         <div className="br-top-title">
           <b>{chapterTitle ?? file?.relative_path ?? ""}</b>
           {chapterTitle && <span className="dim"> · {file?.relative_path}</span>}
@@ -490,6 +516,7 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
           // 两栏收起时不传回调：收起是幂等的空操作，但"点击正文有副作用"这件事
           // 不该在两栏没开时也成立（结构性保证，不靠回调里再判一次）。
           onBodyClick={railsOpen ? collapseRails : undefined}
+          onStageTap={!railsOpen ? toggleHudPinned : undefined}
           onPositionChange={setVisiblePage}
           // 键盘焦点交给阅读区（D228）：方向键翻页挂在 `.br-stage` 上，不把焦点送过去就收不到。
           api={panelApi}
@@ -514,6 +541,9 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
         chapterProgress={chapterProgress === null ? null : chapterProgress.progress}
         chapters={chaptersInfo}
         capped={Boolean(last?.capped) && !book.hasMore}
+        visible={hudVisible}
+        onMouseEnter={() => setHudHovered(true)}
+        onMouseLeave={() => setHudHovered(false)}
         t={t}
       />
     </div>

@@ -410,17 +410,19 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
   return (
     <div className="panel bp-panel" style={style} tabIndex={0} onKeyDown={handlePanelKeyDown}>
       <div className="bp-toolbar">
-        {(["card", "list", "cover"] as const).map((mode) => (
-          <button
-            key={mode}
-            type="button"
-            className={`bp-view-tab${view === mode ? " active" : ""}`}
-            aria-pressed={view === mode}
-            onClick={() => setSessionView(mode)}
-          >
-            {app.t(`book.settings.view.${mode}`)}
-          </button>
-        ))}
+        <div className="bp-view-segmented">
+          {(["card", "list", "cover"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={`bp-view-tab${view === mode ? " active" : ""}`}
+              aria-pressed={view === mode}
+              onClick={() => setSessionView(mode)}
+            >
+              {app.t(`book.settings.view.${mode}`)}
+            </button>
+          ))}
+        </div>
         {/* 封面宽度滑条（媒体预览同款：复用 `mp-size*` 样式类）。三视图都用 coverSize。 */}
         <span className="mp-size">
           <span className="mp-size-label">{app.t("book.settings.coverSize")}</span>
@@ -431,6 +433,11 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
             max={BOOK_COVER_SIZE_MAX}
             step={BOOK_COVER_SIZE_STEP}
             value={coverSize}
+            style={
+              {
+                "--range-pct": `${((coverSize - BOOK_COVER_SIZE_MIN) / (BOOK_COVER_SIZE_MAX - BOOK_COVER_SIZE_MIN)) * 100}%`,
+              } as CSSProperties
+            }
             aria-label={app.t("book.settings.coverSize")}
             title={`${app.t("book.coverSizeHint")} — ${coverSize}px`}
             onChange={(e) => setSessionCoverSize(Number(e.target.value))}

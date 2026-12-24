@@ -211,3 +211,169 @@ export function LanguageSubtitleIcon({ size = 18 }: { size?: number }): JSX.Elem
     </svg>
   );
 }
+
+/** 搜索图标（1.5px 线性风格）。 */
+export function SearchIcon({ size = 14 }: { size?: number }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.6-3.6" />
+    </svg>
+  );
+}
+
+/** 左翻页箭头（1.5px 线性风格）。 */
+export function ChevronLeftIcon({ size = 16 }: { size?: number }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M15 6l-6 6 6 6" />
+    </svg>
+  );
+}
+
+/** 右翻页箭头（1.5px 线性风格）。 */
+export function ChevronRightIcon({ size = 16 }: { size?: number }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+/** 升序排列图标（1.5px 线性风格）。 */
+export function SortAscIcon({ size = 14 }: { size?: number }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M4 18h8M4 12h6M4 6h4" />
+      <path d="M17 18V6m0 0l-3 3m3-3l3 3" />
+    </svg>
+  );
+}
+
+/** 降序排列图标（1.5px 线性风格）。 */
+export function SortDescIcon({ size = 14 }: { size?: number }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M4 6h8M4 12h6M4 18h4" />
+      <path d="M17 6v12m0 0l-3-3m3 3l3-3" />
+    </svg>
+  );
+}
+
+/** 放大图标（1.5px 线性风格）。 */
+export function ZoomInIcon({ size = 15 }: { size?: number }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.6-3.6M11 8v6M8 11h6" />
+    </svg>
+  );
+}
+
+/** 缩小图标（1.5px 线性风格）。 */
+export function ZoomOutIcon({ size = 15 }: { size?: number }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.6-3.6M8 11h6" />
+    </svg>
+  );
+}
+
+/** 展开书本图标（1.5px 线性风格）。 */
+export function BookOpenIcon({ size = 15 }: { size?: number }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H10a2 2 0 0 1 2 2v15a2 2 0 0 0-2-2H4.5A2.5 2.5 0 0 0 2 20.5V5.5z" />
+      <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H14a2 2 0 0 0-2 2v15a2 2 0 0 1 2-2h5.5a2.5 2.5 0 0 1 2.5 2.5V5.5z" />
+    </svg>
+  );
+}

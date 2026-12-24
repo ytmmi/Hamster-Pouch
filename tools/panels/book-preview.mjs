@@ -737,10 +737,10 @@ check(
 );
 check(
   "三种视图的选中态是同一份 CSS（同款 token；用 outline 不吃掉网格间距）",
-  /\.bp-card\.selected,\s*\n\.bp-row\.selected,\s*\n\.bp-cover-cell\.selected\s*\{[\s\S]{0,220}?outline:\s*1px solid var\(--sel-border\)/.test(
+  /\.bp-card\.selected,\s*\n\.bp-row\.selected,\s*\n\.bp-cover-cell\.selected\s*\{[\s\S]{0,220}?outline:\s*2px solid var\(--sel-ring\)/.test(
     stylesSource,
   ) &&
-    /\.bp-card\.selected,[\s\S]{0,220}?background:\s*var\(--sel-bg\)/.test(stylesSource),
+    /\.bp-card\.selected,[\s\S]{0,220}?background:\s*var\(--sel-ring-bg\)/.test(stylesSource),
 );
 
 // 元数据取数：只对需要内嵌封面的书发命令，且有缓存 + in-flight 去重。

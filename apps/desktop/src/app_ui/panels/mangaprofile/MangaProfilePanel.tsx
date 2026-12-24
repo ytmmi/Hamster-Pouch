@@ -31,16 +31,20 @@ export function MangaProfilePanel(): JSX.Element {
     }
     let cancelled = false;
     void (async () => {
-      try {
-        const [info, cover] = await Promise.all([
-          mangaMeta(repoId, fileId),
-          mangaCover(repoId, fileId),
-        ]);
-        if (cancelled) return;
-        setMeta(info);
-        setCoverUrl(cover ? assetUrl(cover.path) : null);
+      const [metaRes, coverRes] = await Promise.allSettled([
+        mangaMeta(repoId, fileId),
+        mangaCover(repoId, fileId),
+      ]);
+      if (cancelled) return;
 
-        if (!info.encrypted) {
+      const cover = coverRes.status === "fulfilled" ? coverRes.value : null;
+      setCoverUrl(cover ? assetUrl(cover.path) : null);
+
+      const info = metaRes.status === "fulfilled" ? metaRes.value : null;
+      setMeta(info);
+
+      if (info && !info.encrypted) {
+        try {
           const chKey = info.chapters[0]?.key ?? null;
           const pageList = await mangaPages(repoId, fileId, chKey);
           if (cancelled) return;
@@ -56,15 +60,11 @@ export function MangaProfilePanel(): JSX.Element {
             }
           }
           if (!cancelled) setPreviews(loaded);
-        } else {
-          setPreviews([]);
+        } catch {
+          if (!cancelled) setPreviews([]);
         }
-      } catch {
-        if (!cancelled) {
-          setMeta(null);
-          setCoverUrl(null);
-          setPreviews([]);
-        }
+      } else {
+        setPreviews([]);
       }
     })();
     return () => {
@@ -133,6 +133,7 @@ export function MangaProfilePanel(): JSX.Element {
       panelId="mangaprofile"
       fileId={fileId}
       coverUrl={coverUrl}
+      coverAspect="3/4"
       chapters={(meta?.chapters ?? []).map((ch) => ({
         key: ch.key,
         title: ch.title,
@@ -143,20 +144,24 @@ export function MangaProfilePanel(): JSX.Element {
       onTagClick={dispatchTag}
       footer={
         fileId ? (
-          <section className="pf-block" data-block="preview-grid">
-            <h2 className="pf-block-title">{t("work.profile.preview")}</h2>
+          <section className="wp-card" data-block="preview-grid">
+            <h2 className="wp-section-title">{t("work.profile.preview")}</h2>
             {previews.length === 0 ? (
-              <span className="pf-collapsed">{t("work.profile.previewEmpty")}</span>
+              <span className="wp-muted">{t("work.profile.previewEmpty")}</span>
             ) : (
-              <div className="manga-preview-grid">
+              <div className="wp-preview-grid">
                 {previews.map((item) => (
                   <button
                     key={item.key}
                     type="button"
-                    className="manga-preview-thumb"
+                    className="wp-preview-item"
                     onClick={() => dispatchPreview(item.index)}
+                    title={t("work.profile.previewPageBadge", { page: item.index + 1 })}
                   >
                     <img src={item.url} alt={`${item.index + 1}`} loading="lazy" />
+                    <span className="wp-preview-badge">
+                      {t("work.profile.previewPageBadge", { page: item.index + 1 })}
+                    </span>
                   </button>
                 ))}
               </div>

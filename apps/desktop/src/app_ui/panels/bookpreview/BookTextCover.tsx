@@ -36,7 +36,7 @@ export function BookTextCover({ name, colorOverride = null }: BookTextCoverProps
   // 看起来像装帧而不是加载占位。
   const background =
     colorOverride ??
-    `linear-gradient(155deg, hsl(${hue} 32% 34%), hsl(${(hue + 26) % 360} 40% 17%))`;
+    `linear-gradient(155deg, hsl(${hue} 28% 36%), hsl(${(hue + 24) % 360} 36% 18%))`;
   return (
     <div className="bp-textcover" style={{ background }}>
       <span className="bp-textcover-name">{lines.join("\n")}</span>

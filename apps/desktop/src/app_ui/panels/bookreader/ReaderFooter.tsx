@@ -45,6 +45,10 @@ export interface ReaderFooterProps {
   chapters: { at: number; total: number } | null;
   /** 受上限所限、只载入了部分正文。 */
   capped: boolean;
+  /** 悬浮 HUD 是否可见（自动隐藏时通过透明度与指针事件控制）。 */
+  visible?: boolean;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
   t: Translate;
 }
 
@@ -53,32 +57,45 @@ export function ReaderFooter({
   chapterProgress,
   chapters,
   capped,
+  visible = true,
+  onMouseEnter,
+  onMouseLeave,
   t,
 }: ReaderFooterProps): JSX.Element {
   // 当前进度两位小数、本章进度一位小数（用户 2026-10-17 口径）。
   const percent = formatProgressPercent(progress, 2);
   const chapterPercent = formatProgressPercent(chapterProgress, 1);
+  const barPct = progress === null ? 0 : Math.min(100, Math.max(0, progress * 100));
   return (
-    <footer className="br-footer">
-      <span className="br-footer-item">
-        {t("bookreader.footer.progress")}
-        <b>{percent ?? t("bookreader.unknown")}</b>
-      </span>
-      {chapterPercent !== null && (
+    <footer
+      className={`br-footer${visible ? "" : " br-hud-hidden"}`}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+    >
+      <div className="br-footer-progress-track" aria-hidden="true">
+        <div className="br-footer-progress-fill" style={{ width: `${barPct}%` }} />
+      </div>
+      <div className="br-footer-items">
         <span className="br-footer-item">
-          {t("bookreader.footer.chapterProgress")}
-          <b>{chapterPercent}</b>
+          {t("bookreader.footer.progress")}
+          <b>{percent ?? t("bookreader.unknown")}</b>
         </span>
-      )}
-      {chapters && (
-        <span className="br-footer-item">
-          {t("bookreader.footer.chapters")}
-          <b>
-            {chapters.at} / {chapters.total}
-          </b>
-        </span>
-      )}
-      {capped && <span className="br-footer-note dim">{t("bookreader.capped")}</span>}
+        {chapterPercent !== null && (
+          <span className="br-footer-item">
+            {t("bookreader.footer.chapterProgress")}
+            <b>{chapterPercent}</b>
+          </span>
+        )}
+        {chapters && (
+          <span className="br-footer-item">
+            {t("bookreader.footer.chapters")}
+            <b>
+              {chapters.at} / {chapters.total}
+            </b>
+          </span>
+        )}
+        {capped && <span className="br-footer-note dim">{t("bookreader.capped")}</span>}
+      </div>
     </footer>
   );
 }

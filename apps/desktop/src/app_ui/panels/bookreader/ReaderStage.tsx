@@ -115,6 +115,10 @@ export interface ReaderStageProps {
    */
   onBodyClick?: () => void;
   /**
+   * 点击**正文区域**且两栏未展开时触发（用于显隐自动隐藏悬浮 HUD）。
+   */
+  onStageTap?: () => void;
+  /**
    * **阅读位置**变化：`{ visibleIndex, offsetInPage }`。
    *
    * 面板据此算绝对位置（`readerPositionFromPage`）→ 进度 / 本章进度 / 章节数。
@@ -145,6 +149,7 @@ export function ReaderStage({
   emptyText,
   fullscreen = false,
   onBodyClick,
+  onStageTap,
   onPositionChange,
   api,
   t,
@@ -577,7 +582,7 @@ export function ReaderStage({
    */
   const handleClick = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {
-      if (!onBodyClick) return;
+      if (!onBodyClick && !onStageTap) return;
       const selection =
         typeof window === "undefined" ? "" : (window.getSelection()?.toString() ?? "");
       const hides = bodyClickHidesRails({
@@ -586,9 +591,14 @@ export function ReaderStage({
         ),
         hasSelection: selection.trim().length > 0,
       });
-      if (hides) onBodyClick();
+      if (!hides) return;
+      if (onBodyClick) {
+        onBodyClick();
+      } else if (onStageTap) {
+        onStageTap();
+      }
     },
-    [onBodyClick],
+    [onBodyClick, onStageTap],
   );
 
   /**

@@ -5,6 +5,7 @@ import {
   clampMangaPage,
   clampMangaZoom,
   mangaProgress,
+  resolveMangaStageClick,
   stepMangaPage,
   visiblePageIndices,
 } from "./mangaReaderHelpers.ts";
@@ -21,5 +22,18 @@ describe("mangaReaderHelpers", () => {
     assert.equal(clampMangaZoom(0.01), 0.25);
     assert.equal(mangaProgress(0, 10), 0.1);
     assert.equal(mangaProgress(9, 10), 1);
+  });
+
+  it("resolves 3-zone stage clicks respecting mode, direction, and railsOpen", () => {
+    assert.equal(resolveMangaStageClick(0.1, "single", "rtl", true), "close-rails");
+    assert.equal(resolveMangaStageClick(0.5, "single", "ltr", true), "close-rails");
+    assert.equal(resolveMangaStageClick(0.1, "strip", "rtl", false), "toggle-hud");
+    assert.equal(resolveMangaStageClick(0.9, "strip", "ltr", false), "toggle-hud");
+    assert.equal(resolveMangaStageClick(0.2, "single", "rtl", false), "next");
+    assert.equal(resolveMangaStageClick(0.8, "single", "rtl", false), "prev");
+    assert.equal(resolveMangaStageClick(0.5, "single", "rtl", false), "toggle-hud");
+    assert.equal(resolveMangaStageClick(0.2, "double", "ltr", false), "prev");
+    assert.equal(resolveMangaStageClick(0.8, "double", "ltr", false), "next");
+    assert.equal(resolveMangaStageClick(0.5, "double", "ltr", false), "toggle-hud");
   });
 });

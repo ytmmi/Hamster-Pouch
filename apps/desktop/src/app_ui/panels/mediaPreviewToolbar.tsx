@@ -28,7 +28,7 @@
  * 走 `menu/useDismissableLayer`（判据在 `menu/dismissLayer.ts`，全应用唯一一份）。
  */
 
-import { useEffect, useRef, useState, type JSX } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type JSX } from "react";
 
 import { ContextMenu } from "../menu/ContextMenu";
 import { useDismissableLayer } from "../menu/useDismissableLayer";
@@ -114,7 +114,7 @@ export function ExtensionFilterDropdown({
       <button
         ref={btnRef}
         type="button"
-        className="mp-dd mp-filter"
+        className={`mp-dd mp-filter${selected.length > 0 ? " is-active" : ""}`}
         aria-haspopup="menu"
         aria-expanded={anchor ? "true" : "false"}
         title={t("media.filter.extHint")}
@@ -127,6 +127,7 @@ export function ExtensionFilterDropdown({
           setAnchor((prev) => (prev ? null : { x: rect.left, y: rect.bottom + 2 }));
         }}
       >
+        {selected.length > 0 && <span className="mp-dd-dot" aria-hidden="true" />}
         {/* 按钮上**只显示「类型」**、不回显已选后缀（用户口径 2026-11-24：选择后顶部类型旁边
             不显示选择的后缀）。勾选状态的唯一去处是弹层里的复选框——与「视图 / 排序」那类
             "永远有一个生效取值"的下拉不同，这里是多选筛，按钮回显会把面板宽度撑成一行后缀清单。 */}
@@ -455,6 +456,11 @@ export function MediaPreviewToolbar({
             max={MEDIA_IMAGE_SIZE_MAX}
             step={MEDIA_IMAGE_SIZE_STEP}
             value={imageSize}
+            style={
+              {
+                "--range-pct": `${((imageSize - MEDIA_IMAGE_SIZE_MIN) / (MEDIA_IMAGE_SIZE_MAX - MEDIA_IMAGE_SIZE_MIN)) * 100}%`,
+              } as CSSProperties
+            }
             disabled={previewMode !== "thumb"}
             aria-label={t("media.settings.imageSize")}
             title={

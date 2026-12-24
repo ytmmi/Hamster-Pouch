@@ -5,9 +5,30 @@
 export type MangaLayoutMode = "single" | "double" | "strip";
 export type MangaDirection = "rtl" | "ltr";
 export type MangaFitMode = "contain" | "width" | "height" | "original";
+export type MangaCanvasBg = "theme" | "dark" | "black";
+export type MangaStageClickAction = "close-rails" | "prev" | "next" | "toggle-hud";
 
 export const MIN_MANGA_ZOOM = 0.25;
 export const MAX_MANGA_ZOOM = 4.0;
+
+/**
+ * 解析舞台三区点击动作：
+ * - 若侧栏已展开：点击任意非交互区先关闭侧栏；
+ * - 条漫模式：点击切换 HUD 显隐；
+ * - 单页/双页模式：左 30% / 右 30% 按 RTL/LTR 翻页，中间 40% 切换 HUD。
+ */
+export function resolveMangaStageClick(
+  clickRatioX: number,
+  mode: MangaLayoutMode,
+  direction: MangaDirection,
+  railsOpen: boolean,
+): MangaStageClickAction {
+  if (railsOpen) return "close-rails";
+  if (mode === "strip") return "toggle-hud";
+  if (clickRatioX < 0.3) return direction === "rtl" ? "next" : "prev";
+  if (clickRatioX > 0.7) return direction === "rtl" ? "prev" : "next";
+  return "toggle-hud";
+}
 
 /** 夹紧页码到 `[0, Math.max(0, total - 1)]`。 */
 export function clampMangaPage(index: number, total: number): number {

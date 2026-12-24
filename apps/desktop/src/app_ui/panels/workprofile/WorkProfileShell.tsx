@@ -1,13 +1,12 @@
 /**
  * 作品档案共享组件（`mangaprofile` 与 `bookprofile` 共用）：
- * - 封面（对象 `cover`）
- * - 行内可编辑标题
- * - 父子属性标签区块（`ParentChildTagSection`：`父：子1 子2`，A4 去重）
- * - 开始 / 继续阅读按钮（对象 `read`）
- * - 章节列表（如果有；点击继承 `read` 的蓝图行为）
- * - 简介（可编辑）
- * - 普通标签区块（对象 `tag`，仅无父标签）
- * - 阅读统计（次数 / 时长 / 进度 / 最近阅读）
+ * - 杂志感柔和封面氛围 Hero + 模块化 Bento 区块
+ * - 封面（对象 `cover`，`2:3` 图书 / `3:4` 漫画）
+ * - 行内可编辑标题（Enter / 失焦提交，Esc 取消）
+ * - 36px 主 CTA（开始/继续阅读）+ 内联阅读进度条
+ * - 父子属性标签区块（`ParentChildTagSection`）
+ * - 可搜索、可正/倒序切换的章节列表
+ * - 简介卡片、普通标签胶囊、阅读统计指标卡
  * - 可选的 `footer` 插槽（漫画档案放入多格预览 `preview`；图书档案留空）
  */
 
@@ -23,11 +22,18 @@ import {
 } from "../../shared/api";
 import { errorTextOf } from "../../shared/api/response";
 import type { TagWithParentsItem, WorkProfileView as WorkProfileDto } from "../../shared/types";
+import { BookOpenIcon, SearchIcon, SortAscIcon, SortDescIcon } from "../shared/icons";
 import { ParentChildTagSection } from "../shared/ParentChildTagSection";
 import {
   WORK_PARENT_TAG_PRESETS,
   partitionFileTags,
 } from "../shared/parentChildTags";
+import {
+  clampProgressPercent,
+  filterAndOrderChapters,
+  formatLastReadTime,
+  formatReadingDuration,
+} from "./workProfileHelpers";
 import "../workPanels.css";
 
 export interface WorkChapterDisplay {
@@ -40,6 +46,8 @@ export interface WorkProfileShellProps {
   panelId: "mangaprofile" | "bookprofile";
   fileId: string | null;
   coverUrl: string | null;
+  coverSlot?: ReactNode;
+  coverAspect?: "2/3" | "3/4";
   chapters?: readonly WorkChapterDisplay[];
   onStartRead: (chapterKey?: string | null) => void;
   onCoverClick: () => void;
@@ -47,18 +55,12 @@ export interface WorkProfileShellProps {
   footer?: ReactNode;
 }
 
-function formatDuration(sec: number): string {
-  if (sec < 60) return `${sec}s`;
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m`;
-  const h = Math.floor(min / 60);
-  return `${h}h ${min % 60}m`;
-}
-
 export function WorkProfileShell({
   panelId,
   fileId,
   coverUrl,
+  coverSlot,
+  coverAspect = "3/4",
   chapters = [],
   onStartRead,
   onCoverClick,
@@ -73,7 +75,16 @@ export function WorkProfileShell({
   const [editingDesc, setEditingDesc] = useState(false);
   const [descDraft, setDescDraft] = useState("");
   const [newTagDraft, setNewTagDraft] = useState("");
+  const [chapterQuery, setChapterQuery] = useState("");
+  const [chapterDesc, setChapterDesc] = useState(false);
+  const [failedCoverSrc, setFailedCoverSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEditingTitle(false);
+    setEditingDesc(false);
+    setChapterQuery("");
+  }, [fileId]);
 
   const reload = useCallback(async () => {
     if (!repoId || !fileId) {
@@ -101,6 +112,11 @@ export function WorkProfileShell({
   }, [reload, refreshKey]);
 
   const partitioned = useMemo(() => partitionFileTags(tags), [tags]);
+
+  const visibleChapters = useMemo(
+    () => filterAndOrderChapters(chapters, chapterQuery, chapterDesc),
+    [chapters, chapterQuery, chapterDesc],
+  );
 
   const saveTitle = async () => {
     setEditingTitle(false);
@@ -153,171 +169,264 @@ export function WorkProfileShell({
 
   const displayTitle = profile?.displayTitle ?? profile?.defaultTitle ?? "";
   const hasProgress = (profile?.reading.readCount ?? 0) > 0;
-  const progressPct = Math.round((profile?.reading.lastProgress ?? 0) * 100);
+  const progressPct = clampProgressPercent(profile?.reading.lastProgress);
+  const durationLabel = formatReadingDuration(profile?.reading.totalDurationSec, {
+    hours: (h, m) => t("work.profile.durationHours", { hours: h, minutes: m }),
+    minutes: (m) => t("work.profile.durationMinutes", { minutes: m }),
+    seconds: (s) => t("work.profile.durationSeconds", { seconds: s }),
+    empty: "—",
+  });
+  const lastReadLabel = formatLastReadTime(profile?.reading.lastReadAt, "—");
 
   return (
-    <div className="panel-shell work-profile-panel" data-panel={panelId}>
+    <div className="panel-shell wp-panel" data-panel={panelId}>
       {error && <div className="pf-error">{error}</div>}
 
-      <div className="work-profile-hero">
-        <button
-          type="button"
-          className="work-profile-cover"
-          onClick={onCoverClick}
-          title={displayTitle}
-        >
-          {coverUrl ? (
-            <img src={coverUrl} alt={displayTitle} />
-          ) : (
-            <div className="manga-card-placeholder">{displayTitle.slice(0, 1) || "?"}</div>
-          )}
-        </button>
-
-        <div className="work-profile-info">
-          {editingTitle ? (
-            <input
-              type="text"
-              className="pf-input work-title-input"
-              value={titleDraft}
-              autoFocus
-              onChange={(e) => setTitleDraft(e.target.value)}
-              onBlur={() => void saveTitle()}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void saveTitle();
-                if (e.key === "Escape") setEditingTitle(false);
-              }}
-            />
-          ) : (
-            <h1 className="work-profile-title" onClick={() => setEditingTitle(true)}>
-              {displayTitle}
-            </h1>
-          )}
-
-          <div className="work-profile-actions">
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => onStartRead(profile?.reading.lastChapterKey ?? null)}
-            >
-              {hasProgress ? t("work.profile.continueReading") : t("work.profile.startReading")}
-            </button>
-          </div>
-
-          <ParentChildTagSection
-            repoId={repoId}
-            fileId={fileId}
-            groups={partitioned.grouped}
-            presets={WORK_PARENT_TAG_PRESETS}
-            onChanged={reload}
-            onSynced={refresh}
-            onError={setError}
-            onTagClick={onTagClick}
+      <div className="wp-hero">
+        {coverUrl && coverUrl !== failedCoverSrc && (
+          <div
+            className="wp-hero-backdrop"
+            style={{ backgroundImage: `url(${JSON.stringify(coverUrl)})` }}
+            aria-hidden="true"
           />
+        )}
+        <div className="wp-hero-inner">
+          <button
+            type="button"
+            className={`wp-hero-cover${coverAspect === "2/3" ? " is-book" : " is-manga"}`}
+            onClick={onCoverClick}
+            title={displayTitle}
+          >
+            {coverSlot ? (
+              coverSlot
+            ) : coverUrl && coverUrl !== failedCoverSrc ? (
+              <img
+                src={coverUrl}
+                alt={displayTitle}
+                onError={() => setFailedCoverSrc(coverUrl)}
+              />
+            ) : (
+              <div className="manga-card-placeholder">{displayTitle.slice(0, 1) || "?"}</div>
+            )}
+          </button>
+
+          <div className="wp-hero-info">
+            {editingTitle ? (
+              <input
+                type="text"
+                className="pf-input wp-title-input"
+                value={titleDraft}
+                autoFocus
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={() => void saveTitle()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void saveTitle();
+                  if (e.key === "Escape") {
+                    setTitleDraft(displayTitle);
+                    setEditingTitle(false);
+                  }
+                }}
+              />
+            ) : (
+              <h1
+                className="wp-title"
+                title={t("work.profile.editHint")}
+                onClick={() => setEditingTitle(true)}
+              >
+                {displayTitle}
+              </h1>
+            )}
+
+            <ParentChildTagSection
+              repoId={repoId}
+              fileId={fileId}
+              groups={partitioned.grouped}
+              presets={WORK_PARENT_TAG_PRESETS}
+              onChanged={reload}
+              onSynced={refresh}
+              onError={setError}
+              onTagClick={onTagClick}
+            />
+
+            <div className="wp-cta-row">
+              <button
+                type="button"
+                className="wp-cta-btn"
+                onClick={() => onStartRead(profile?.reading.lastChapterKey ?? null)}
+              >
+                <BookOpenIcon size={16} />
+                <span>
+                  {hasProgress ? t("work.profile.continueReading") : t("work.profile.startReading")}
+                </span>
+              </button>
+
+              {progressPct > 0 && (
+                <div className="wp-cta-progress">
+                  <div className="wp-progress-track">
+                    <div className="wp-progress-fill" style={{ width: `${progressPct}%` }} />
+                  </div>
+                  <span className="wp-progress-text">
+                    {t("work.profile.progressLabel", { percent: progressPct })}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
-      {chapters.length > 0 && (
-        <section className="pf-block" data-block="chapters">
-          <h2 className="pf-block-title">{t("work.profile.chapters")}</h2>
-          <div className="work-chapter-list">
-            {chapters.map((ch) => (
-              <button
-                key={ch.key}
-                type="button"
-                className="work-chapter-item"
-                onClick={() => onStartRead(ch.key)}
-              >
-                <span>{ch.title}</span>
-                {ch.subtitle && <span className="pf-collapsed">{ch.subtitle}</span>}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section className="pf-block" data-block="description">
-        <h2 className="pf-block-title">{t("work.profile.description")}</h2>
-        {editingDesc ? (
-          <textarea
-            className="pf-textarea"
-            value={descDraft}
-            autoFocus
-            rows={4}
-            onChange={(e) => setDescDraft(e.target.value)}
-            onBlur={() => void saveDesc()}
-          />
-        ) : (
-          <div
-            className="work-profile-desc"
-            onClick={() => setEditingDesc(true)}
-          >
-            {profile?.description || (
-              <span className="pf-collapsed">{t("work.profile.descriptionPlaceholder")}</span>
-            )}
-          </div>
+      <div className="wp-body">
+        {profile && (
+          <section className="wp-card wp-card-stats" data-block="stats">
+            <h2 className="wp-section-title">{t("work.profile.stats")}</h2>
+            <div className="wp-metrics-grid">
+              <div className="wp-metric-card">
+                <span className="wp-metric-label">{t("work.profile.readCount")}</span>
+                <strong className="wp-metric-value">{profile.reading.readCount}</strong>
+              </div>
+              <div className="wp-metric-card">
+                <span className="wp-metric-label">{t("work.profile.duration")}</span>
+                <strong className="wp-metric-value">{durationLabel}</strong>
+              </div>
+              <div className="wp-metric-card">
+                <span className="wp-metric-label">{t("work.profile.progress")}</span>
+                <strong className="wp-metric-value">{progressPct}%</strong>
+                <div className="wp-progress-track wp-metric-bar">
+                  <div className="wp-progress-fill" style={{ width: `${progressPct}%` }} />
+                </div>
+              </div>
+              <div className="wp-metric-card">
+                <span className="wp-metric-label">{t("work.profile.lastRead")}</span>
+                <strong className="wp-metric-value wp-metric-date">{lastReadLabel}</strong>
+              </div>
+            </div>
+          </section>
         )}
-      </section>
 
-      <section className="pf-block" data-block="plain-tags">
-        <h2 className="pf-block-title">{t("work.tags.plainSectionTitle")}</h2>
-        <div className="pf-chips">
-          {partitioned.plain.map((tag) => (
-            <span key={tag.tagId} className="pf-chip pf-chip-tag">
-              <button
-                type="button"
-                className="pf-chip-link"
-                onClick={() => onTagClick(tag as TagWithParentsItem)}
-              >
-                {tag.name}
-              </button>
-              <button
-                type="button"
-                className="tag-pill-x"
-                title={t("tag.removeTitle")}
-                aria-label={t("tag.removeTitle")}
-                onClick={() => void removePlainTag(tag.name)}
-              >
-                ✕
-              </button>
-            </span>
-          ))}
-          <input
-            type="text"
-            className="pf-input work-tag-input"
-            value={newTagDraft}
-            placeholder="+"
-            onChange={(e) => setNewTagDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void addPlainTag();
-              }
-            }}
-          />
-        </div>
-      </section>
+        <section className="wp-card" data-block="description">
+          <h2 className="wp-section-title">{t("work.profile.description")}</h2>
+          {editingDesc ? (
+            <textarea
+              className="pf-textarea wp-desc-textarea"
+              value={descDraft}
+              autoFocus
+              rows={4}
+              onChange={(e) => setDescDraft(e.target.value)}
+              onBlur={() => void saveDesc()}
+            />
+          ) : (
+            <div className="wp-desc" onClick={() => setEditingDesc(true)}>
+              {profile?.description || (
+                <span className="wp-muted">{t("work.profile.descriptionPlaceholder")}</span>
+              )}
+            </div>
+          )}
+        </section>
 
-      {profile && (
-        <section className="pf-block" data-block="stats">
-          <h2 className="pf-block-title">{t("work.profile.stats")}</h2>
-          <div className="work-stats-grid">
-            <div>
-              <span className="pf-collapsed">{t("work.profile.readCount")}</span>
-              <strong>{profile.reading.readCount}</strong>
+        {chapters.length > 0 && (
+          <section className="wp-card" data-block="chapters">
+            <div className="wp-section-head">
+              <div className="wp-section-title-group">
+                <h2 className="wp-section-title">{t("work.profile.chapters")}</h2>
+                <span className="wp-count-pill">
+                  {t("work.profile.chapterCount", { count: chapters.length })}
+                </span>
+              </div>
+              <div className="wp-chapter-tools">
+                <div className="wp-chapter-search">
+                  <span className="wp-chapter-search-icon" aria-hidden="true">
+                    <SearchIcon size={12} />
+                  </span>
+                  <input
+                    type="search"
+                    value={chapterQuery}
+                    onChange={(e) => setChapterQuery(e.target.value)}
+                    placeholder={t("work.profile.chapterSearch")}
+                    aria-label={t("work.profile.chapterSearch")}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="wp-order-btn"
+                  onClick={() => setChapterDesc((v) => !v)}
+                  title={
+                    chapterDesc
+                      ? t("work.profile.chapterOrderDesc")
+                      : t("work.profile.chapterOrderAsc")
+                  }
+                >
+                  {chapterDesc ? <SortDescIcon size={13} /> : <SortAscIcon size={13} />}
+                  <span>
+                    {chapterDesc
+                      ? t("work.profile.chapterOrderDesc")
+                      : t("work.profile.chapterOrderAsc")}
+                  </span>
+                </button>
+              </div>
             </div>
-            <div>
-              <span className="pf-collapsed">{t("work.profile.duration")}</span>
-              <strong>{formatDuration(profile.reading.totalDurationSec)}</strong>
-            </div>
-            <div>
-              <span className="pf-collapsed">{t("work.profile.progress")}</span>
-              <strong>{progressPct}%</strong>
-            </div>
+
+            {visibleChapters.length === 0 ? (
+              <div className="wp-muted">{t("work.profile.chaptersEmptySearch")}</div>
+            ) : (
+              <div className="wp-chapter-list">
+                {visibleChapters.map((ch) => (
+                  <button
+                    key={ch.key}
+                    type="button"
+                    className="wp-chapter-row"
+                    onClick={() => onStartRead(ch.key)}
+                  >
+                    <span className="wp-chapter-title">{ch.title}</span>
+                    {ch.subtitle && <span className="wp-chapter-sub">{ch.subtitle}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        <section className="wp-card" data-block="plain-tags">
+          <h2 className="wp-section-title">{t("work.tags.plainSectionTitle")}</h2>
+          <div className="wp-tags-row">
+            {partitioned.plain.map((tag) => (
+              <span key={tag.tagId} className="pf-chip pf-chip-tag">
+                <button
+                  type="button"
+                  className="pf-chip-link"
+                  onClick={() => onTagClick(tag as TagWithParentsItem)}
+                >
+                  {tag.name}
+                </button>
+                <button
+                  type="button"
+                  className="tag-pill-x"
+                  title={t("tag.removeTitle")}
+                  aria-label={t("tag.removeTitle")}
+                  onClick={() => void removePlainTag(tag.name)}
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+            <input
+              type="text"
+              className="pf-input wp-tag-input"
+              value={newTagDraft}
+              placeholder={t("work.profile.addTagPlaceholder")}
+              aria-label={t("work.profile.addTagPlaceholder")}
+              onChange={(e) => setNewTagDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void addPlainTag();
+                }
+              }}
+            />
           </div>
         </section>
-      )}
 
-      {footer}
+        {footer}
+      </div>
     </div>
   );
 }

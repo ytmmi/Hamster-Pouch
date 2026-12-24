@@ -1,11 +1,20 @@
 /**
  * 漫画预览面板（`mangapreview`）：
- * - 显示默认打上 `manga` 标记的含图文件夹、无加密含图压缩包，及手动标记为 `manga` 的对象；
- * - 第一张图像作为封面，文件夹名或文件名作为显示名称；
+ * - 极简去框画廊风：封面直接悬浮于画布之上，圆角微阴影 + 悬停轻微浮起 + 毛玻璃格式角标；
+ * - 工具条含分段类型筛选、带图标搜索框（可一键清除）、计数、会话封面尺寸滑条与排序下拉；
  * - 单击选中并上报蓝图，双击上报蓝图（由蓝图系统决定跳转，不硬编码 `focusPanel`）。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type JSX,
+  type MouseEvent,
+} from "react";
 
 import { useApp } from "../../core/AppContext";
 import { ContextMenu } from "../../menu/ContextMenu";
@@ -18,9 +27,38 @@ import {
 } from "../../shared/api";
 import { assetUrl } from "../../shared/assetUrl";
 import { errorTextOf } from "../../shared/api/response";
+import { ToolbarDropdown, type DropdownOption } from "../mediaPreviewDropdown";
+import { SearchIcon } from "../shared/icons";
+import {
+  MANGA_COVER_SIZE_DEFAULT,
+  MANGA_COVER_SIZE_MAX,
+  MANGA_COVER_SIZE_MIN,
+  MANGA_COVER_SIZE_STEP,
+  clampMangaCoverSize,
+  filterAndSortMangaItems,
+  type MangaFilter,
+  type MangaSortDir,
+  type MangaSortKey,
+} from "./mangaPreviewHelpers";
 import "../workPanels.css";
 
-type MangaFilter = "all" | "folder" | "archive" | "pdf";
+const FILTER_OPTIONS: ReadonlyArray<readonly [MangaFilter, "manga.preview.filterAll" | "manga.preview.filterFolder" | "manga.preview.filterArchive" | "manga.preview.filterPdf"]> = [
+  ["all", "manga.preview.filterAll"],
+  ["folder", "manga.preview.filterFolder"],
+  ["archive", "manga.preview.filterArchive"],
+  ["pdf", "manga.preview.filterPdf"],
+];
+
+const SORT_KEY_LABELS: Record<MangaSortKey, "manga.preview.sortName" | "manga.preview.sortTime" | "manga.preview.sortSize"> = {
+  name: "manga.preview.sortName",
+  mtime: "manga.preview.sortTime",
+  size: "manga.preview.sortSize",
+};
+
+const SORT_DIR_LABELS: Record<MangaSortDir, "manga.preview.sortAsc" | "manga.preview.sortDesc"> = {
+  asc: "manga.preview.sortAsc",
+  desc: "manga.preview.sortDesc",
+};
 
 export function MangaPreviewPanel(): JSX.Element {
   const app = useApp();
@@ -29,10 +67,14 @@ export function MangaPreviewPanel(): JSX.Element {
   const [covers, setCovers] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState<MangaFilter>("all");
   const [query, setQuery] = useState("");
+  const [sortKey, setSortKey] = useState<MangaSortKey>("name");
+  const [sortDir, setSortDir] = useState<MangaSortDir>("asc");
+  const [coverSize, setCoverSize] = useState<number>(MANGA_COVER_SIZE_DEFAULT);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; item: MangaListItem } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const requestedCoversRef = useRef<Set<string>>(new Set());
 
   useDismissableLayer({
     active: menu !== null,
@@ -61,15 +103,21 @@ export function MangaPreviewPanel(): JSX.Element {
     void reload();
   }, [reload, refreshKey]);
 
+  useEffect(() => {
+    requestedCoversRef.current.clear();
+    setCovers({});
+  }, [repoId]);
+
   // 懒加载尚未获取的封面路径。
   useEffect(() => {
     if (!repoId || items.length === 0) return;
     let cancelled = false;
-    const missing = items.filter((item) => covers[item.id] === undefined);
+    const missing = items.filter((item) => !requestedCoversRef.current.has(item.id));
     if (missing.length === 0) return;
     void (async () => {
-      for (const item of missing.slice(0, 48)) {
+      for (const item of missing) {
         if (cancelled) break;
+        requestedCoversRef.current.add(item.id);
         try {
           const cover = await mangaCover(repoId, item.id);
           if (cancelled) break;
@@ -87,16 +135,37 @@ export function MangaPreviewPanel(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [repoId, items, covers]);
+  }, [repoId, items]);
 
-  const visibleItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if (filter !== "all" && item.media_type !== filter) return false;
-      if (q && !item.display_name.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [items, filter, query]);
+  const visibleItems = useMemo(
+    () => filterAndSortMangaItems(items, filter, query, sortKey, sortDir),
+    [items, filter, query, sortKey, sortDir],
+  );
+
+  const sortOptions: DropdownOption[] = useMemo(
+    () => [
+      ...(["name", "mtime", "size"] as const).map((key) => ({
+        value: key,
+        label: t(SORT_KEY_LABELS[key]),
+        selected: sortKey === key,
+      })),
+      ...(["asc", "desc"] as const).map((dir, index) => ({
+        value: dir,
+        label: t(SORT_DIR_LABELS[dir]),
+        selected: sortDir === dir,
+        ruleBefore: index === 0,
+      })),
+    ],
+    [sortKey, sortDir, t],
+  );
+
+  const handleChooseSort = useCallback((value: string) => {
+    if (value === "asc" || value === "desc") {
+      setSortDir(value);
+    } else if (value === "name" || value === "mtime" || value === "size") {
+      setSortKey(value);
+    }
+  }, []);
 
   const selectAndDispatch = useCallback(
     (item: MangaListItem, trigger: "click" | "double_click") => {
@@ -142,42 +211,104 @@ export function MangaPreviewPanel(): JSX.Element {
     }
   };
 
+  const rangePct = `${((coverSize - MANGA_COVER_SIZE_MIN) / (MANGA_COVER_SIZE_MAX - MANGA_COVER_SIZE_MIN)) * 100}%`;
+  const panelStyle = { "--manga-cover-size": `${coverSize}px` } as CSSProperties;
+  const hasFilters = filter !== "all" || query.trim().length > 0;
+
   return (
-    <div className="panel-shell manga-preview-panel">
+    <div className="panel-shell manga-preview-panel" style={panelStyle}>
       <div className="manga-preview-toolbar">
         <div className="manga-filter-group">
-          {(
-            [
-              ["all", "manga.preview.filterAll"],
-              ["folder", "manga.preview.filterFolder"],
-              ["archive", "manga.preview.filterArchive"],
-              ["pdf", "manga.preview.filterPdf"],
-            ] as const
-          ).map(([key, labelKey]) => (
+          {FILTER_OPTIONS.map(([key, labelKey]) => (
             <button
               key={key}
               type="button"
-              className={`menu-item small${filter === key ? " active" : ""}`}
+              className={`manga-seg-btn${filter === key ? " active" : ""}`}
+              aria-pressed={filter === key}
               onClick={() => setFilter(key)}
             >
               {t(labelKey)}
             </button>
           ))}
         </div>
-        <input
-          type="search"
-          className="manga-search-input"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("panel.mangapreview")}
-        />
+
+        <div className="manga-search-wrap">
+          <span className="manga-search-icon" aria-hidden="true">
+            <SearchIcon size={13} />
+          </span>
+          <input
+            type="search"
+            className="manga-search-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("manga.preview.searchPlaceholder")}
+            aria-label={t("manga.preview.searchPlaceholder")}
+          />
+          {query && (
+            <button
+              type="button"
+              className="manga-search-clear"
+              onClick={() => setQuery("")}
+              aria-label={t("manga.preview.clearSearch")}
+              title={t("manga.preview.clearSearch")}
+            >
+              ×
+            </button>
+          )}
+        </div>
+
+        <span className="mp-count">{t("manga.preview.count", { count: visibleItems.length })}</span>
+
+        <div className="manga-toolbar-right">
+          <span className="mp-size">
+            <span className="mp-size-label">{t("manga.preview.coverSize")}</span>
+            <input
+              type="range"
+              className="mp-size-range"
+              min={MANGA_COVER_SIZE_MIN}
+              max={MANGA_COVER_SIZE_MAX}
+              step={MANGA_COVER_SIZE_STEP}
+              value={coverSize}
+              style={{ "--range-pct": rangePct } as CSSProperties}
+              aria-label={t("manga.preview.coverSize")}
+              title={`${t("manga.preview.coverSize")} — ${coverSize}px`}
+              onChange={(e) => setCoverSize(clampMangaCoverSize(Number(e.target.value)))}
+            />
+            <span className="mp-size-value">{coverSize}</span>
+          </span>
+          <ToolbarDropdown
+            labelKey="manga.preview.sort"
+            currentLabel={`${t(SORT_KEY_LABELS[sortKey])} · ${t(SORT_DIR_LABELS[sortDir])}`}
+            options={sortOptions}
+            t={t}
+            onSelect={handleChooseSort}
+          />
+        </div>
       </div>
 
       {error && <div className="pf-error">{error}</div>}
 
       <div className="manga-preview-body">
         {!loading && visibleItems.length === 0 ? (
-          <div className="panel-empty">{t("manga.preview.empty")}</div>
+          <div className="manga-empty-state">
+            <div className="manga-empty-title">
+              {hasFilters && items.length > 0
+                ? t("manga.preview.emptyFiltered")
+                : t("manga.preview.empty")}
+            </div>
+            {hasFilters && items.length > 0 && (
+              <button
+                type="button"
+                className="manga-empty-reset"
+                onClick={() => {
+                  setFilter("all");
+                  setQuery("");
+                }}
+              >
+                {t("manga.preview.filterAll")}
+              </button>
+            )}
+          </div>
         ) : (
           <div className="manga-card-grid">
             {visibleItems.map((item) => {
