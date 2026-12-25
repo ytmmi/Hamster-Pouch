@@ -435,12 +435,12 @@ fn default_blueprint_fixture_validates() {
     let errors = graph.validate();
     assert!(errors.is_empty(), "默认蓝图校验失败: {errors:?}");
     // 数量随随包「出厂布局」走：布局增删面板时这里与夹具一并更新（D155）。
-    assert_eq!(graph.nodes.len(), 90, "默认蓝图应有 90 个节点");
-    assert_eq!(graph.edges.len(), 84, "默认蓝图应有 84 条边");
+    assert_eq!(graph.nodes.len(), 143, "默认蓝图应有 143 个节点");
+    assert_eq!(graph.edges.len(), 142, "默认蓝图应有 142 条边");
     assert_eq!(
         graph.default_version,
-        Some(12),
-        "加入音乐预览与音乐播放器、相册 music 标记联动链后升版（v12）"
+        Some(13),
+        "对齐新默认布局、补齐浮层连线/最小尺寸与相册/源 10 项标记切换链后升版（v13）"
     );
     assert_eq!(graph.schema_version, BLUEPRINT_SCHEMA_VERSION);
 
@@ -515,13 +515,18 @@ fn default_blueprint_fixture_validates() {
             .iter()
             .find(|n| n.key == edge.to)
             .expect("边端点必须存在");
-        assert_eq!(
-            target.node_type,
-            NodeType::LayoutBlock,
-            "界面节点只应连布局块，实际连到 {}",
+        assert!(
+            matches!(target.node_type, NodeType::LayoutBlock | NodeType::Overlay),
+            "界面节点只应连布局块或浮层，实际连到 {}",
             edge.to
         );
     }
+    assert!(
+        graph.edges.iter().any(|e| e.from == "ui"
+            && e.to == "ov_1"
+            && e.edge_kind == hp_core::EdgeKind::Contains),
+        "浮层 ov_1 应接入界面节点 ui（消除未接通告警）"
+    );
 
     // 结构：布局块 ⊃ 标签组 ⊃ 控件（**标签组优先**）。
     // 中栏：一个标签组 g_media，布局块不直接连成员控件。
@@ -534,13 +539,73 @@ fn default_blueprint_fixture_validates() {
             && e.to != "g_media"),
         "中栏（blk_center）应只包含标签组，不应直接连控件"
     );
-    for member in ["c_media", "c_player", "c_music"] {
+    for member in [
+        "c_media",
+        "c_player",
+        "c_music",
+        "c_musicpreview",
+        "c_1_3",
+        "c_mp",
+        "c_mr",
+        "c_1_5",
+        "c_1_6",
+        "c_pp",
+        "c_pf",
+        "c_mf",
+        "c_bp",
+    ] {
         assert!(
             graph.edges.iter().any(|e| e.from == "g_media"
                 && e.to == member
                 && e.edge_kind == hp_core::EdgeKind::Contains),
             "g_media 应包含 {member}"
         );
+    }
+    // 相册（o_1）与源（o_src_click）应具备完整的 10 项系统标记单击切换链。
+    let mark_targets = [
+        ("media", "c_media"),
+        ("image", "c_media"),
+        ("video", "c_media"),
+        ("audio", "c_media"),
+        ("document", "c_1_5"),
+        ("text", "c_1_5"),
+        ("book", "c_1_5"),
+        ("music", "c_musicpreview"),
+        ("manga", "c_mp"),
+        ("program", "c_pp"),
+    ];
+    for obj_key in ["o_1", "o_src_click"] {
+        for (mark_name, expected_panel_key) in mark_targets {
+            let mark_node = graph
+                .nodes
+                .iter()
+                .find(|n| {
+                    n.node_type == NodeType::Mark
+                        && n.object.as_deref() == Some(obj_key)
+                        && n.mark.as_deref() == Some(mark_name)
+                })
+                .unwrap_or_else(|| panic!("{obj_key} 缺少标记节点 {mark_name}"));
+            let on_edge = graph
+                .edges
+                .iter()
+                .find(|e| e.from == mark_node.key && e.edge_kind == hp_core::EdgeKind::On)
+                .unwrap_or_else(|| panic!("{obj_key}/{mark_name} 缺少 on 边"));
+            let fire_edge = graph
+                .edges
+                .iter()
+                .find(|e| e.from == on_edge.to && e.edge_kind == hp_core::EdgeKind::Fires)
+                .unwrap_or_else(|| panic!("{obj_key}/{mark_name} 缺少 fires 边"));
+            let action = graph
+                .nodes
+                .iter()
+                .find(|n| n.key == fire_edge.to)
+                .expect("动作节点必须存在");
+            assert_eq!(
+                action.target.as_deref(),
+                Some(expected_panel_key),
+                "{obj_key}/{mark_name} 动作目标不匹配"
+            );
+        }
     }
     // 右栏：一个标签组 g_inspector + 直接挂载的独立面板（无标签组）。
     assert!(graph.edges.iter().any(|e| e.from == "blk_right"

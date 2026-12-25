@@ -29,6 +29,7 @@
 pub(crate) mod blueprint_tools;
 pub(crate) mod http;
 pub(crate) mod jsonrpc;
+pub(crate) mod layout_tools;
 pub(crate) mod player_tools;
 pub(crate) mod protocol;
 pub(crate) mod tools;

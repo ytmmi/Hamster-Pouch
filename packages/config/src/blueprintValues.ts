@@ -34,8 +34,11 @@ export const BLUEPRINT_SCHEMA_VERSION = 3;
  *   与一条链 `c_pp ⊃ k_program ⊃ o_program_dbl → e_program_dbl → a_open_profile`——
  *   58 节点 / 54 边。**只画现状已硬编码的那一条联动**（双击程序 → 打开程序档案），
  *   按游戏 / 工具分流的落点**不预置**（D32：默认图只复现现状，不预置用户没要的行为）。
+ * - **13**（2026-12-25）：经内置 MCP 实机校验（0 错误 / 0 告警）并直接写入默认蓝图：
+ *   2 层 / 143 节点 / 142 边。`g_media` 对齐新默认布局收纳全部 13 个中栏内容与档案面板，
+ *   `ov_1` 接入 `ui` 并修正最小宽度 240，补全 `albums` 与 `sources` 的 10 项系统标记单击切换链。
  */
-export const DEFAULT_BLUEPRINT_VERSION = 12;
+export const DEFAULT_BLUEPRINT_VERSION = 13;
 
 /**
  * **宿主内置**节点类型取值域（RFC 0007 决策 1 / D46/D47/D50）——封闭清单，**12 种**。

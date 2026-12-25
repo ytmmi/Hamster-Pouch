@@ -59,7 +59,7 @@ pub(super) fn string(desc: &str) -> Value {
 }
 
 /// 字符串数组参数声明。
-fn string_array(desc: &str) -> Value {
+pub(super) fn string_array(desc: &str) -> Value {
     json!({ "type": "array", "items": { "type": "string" }, "description": desc })
 }
 
@@ -303,6 +303,7 @@ pub(crate) fn list() -> Vec<ToolSpec> {
         },
     ];
     specs.extend(super::blueprint_tools::read_tools());
+    specs.extend(super::layout_tools::read_tools());
     specs.extend(super::player_tools::read_tools());
     specs.extend(super::work_tools::read_tools());
     specs.extend(vec![
@@ -452,6 +453,7 @@ pub(crate) fn list() -> Vec<ToolSpec> {
         },
     ]);
     specs.extend(super::blueprint_tools::write_tools());
+    specs.extend(super::layout_tools::write_tools());
     specs.extend(super::player_tools::write_tools());
     specs.extend(super::work_tools::write_tools());
     specs
@@ -484,7 +486,7 @@ pub(super) fn req_str(args: &Value, key: &str) -> Result<String, RpcError> {
 }
 
 /// 取一个必填字符串数组参数。
-fn req_str_list(args: &Value, key: &str) -> Result<Vec<String>, RpcError> {
+pub(super) fn req_str_list(args: &Value, key: &str) -> Result<Vec<String>, RpcError> {
     let array = args
         .get(key)
         .and_then(Value::as_array)
@@ -819,16 +821,19 @@ pub(crate) fn call(
         .and_then(to_json),
         other => match super::blueprint_tools::call(app, repo_id.clone(), other, &args) {
             Some(res) => res?,
-            None => match super::player_tools::call(app, repo_id.clone(), other, &args) {
+            None => match super::layout_tools::call(app, repo_id.clone(), other, &args) {
                 Some(res) => res?,
-                None => match super::work_tools::call(app, repo_id, other, &args) {
+                None => match super::player_tools::call(app, repo_id.clone(), other, &args) {
                     Some(res) => res?,
-                    None => {
-                        return Err(RpcError::new(
-                            INTERNAL_ERROR,
-                            format!("工具 {other} 有定义但缺少执行分支"),
-                        ));
-                    }
+                    None => match super::work_tools::call(app, repo_id, other, &args) {
+                        Some(res) => res?,
+                        None => {
+                            return Err(RpcError::new(
+                                INTERNAL_ERROR,
+                                format!("工具 {other} 有定义但缺少执行分支"),
+                            ));
+                        }
+                    },
                 },
             },
         },

@@ -101,8 +101,9 @@ fn initialize_result() -> Value {
             "version": crate::version::app_version(),
         },
         "instructions": "仓鼠颊是本机资源管理软件。这里的工具作用在「当前在应用里打开的仓库」上：\
-    先用 repo_current 确认仓库，再用 file_query / source_tree / tag_tree 了解内容。\
-    写操作（重命名、移入回收站、复制、移动、打标、评分、相册增删）需要用户在设置里打开「允许写操作」。\
+    先用 repo_current 确认仓库，再用 file_query / source_tree / tag_tree / layout_list / blueprint_list 了解内容。\
+    布局与蓝图联动维护时，先用 layout_get_default / layout_get 读取层布局结构，再用 blueprint_validate 校验并保存蓝图、用 layout_set_blueprints 绑定蓝图 ID。\
+    写操作（重命名、移入回收站、复制、移动、打标、评分、相册增删、布局与蓝图修改）需要用户在设置里打开「允许写操作」。\
     文件用 fileId（稳定 ID）标识，不是路径；需要绝对路径时用 file_path。",
     })
 }

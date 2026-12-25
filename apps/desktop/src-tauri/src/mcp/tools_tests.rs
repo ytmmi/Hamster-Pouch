@@ -98,6 +98,10 @@ fn write_tools_are_explicitly_flagged() {
         "blueprint_set_default",
         "blueprint_template_install",
         "blueprint_current_layer_set",
+        "layout_save",
+        "layout_set_blueprints",
+        "layout_set_default",
+        "layout_bind_repo",
         "setting_set",
         "setting_reset",
         "player_close_session",
@@ -170,6 +174,34 @@ fn blueprint_tools_are_registered_with_correct_write_flags() {
         "player_capture_frame",
         "player_play",
         "player_control",
+    ] {
+        assert!(find(name).write, "{name} 应为写工具");
+    }
+}
+
+/// 布局工具的读写权限标记校验：4 个只读、4 个写操作。
+#[test]
+fn layout_tools_are_registered_with_correct_write_flags() {
+    let specs = list();
+    let find = |name: &str| {
+        specs
+            .iter()
+            .find(|spec| spec.name == name)
+            .unwrap_or_else(|| panic!("MCP 工具表缺少 {name}"))
+    };
+    for name in [
+        "layout_list",
+        "layout_get",
+        "layout_get_default",
+        "layout_blueprints",
+    ] {
+        assert!(!find(name).write, "{name} 应为只读工具");
+    }
+    for name in [
+        "layout_save",
+        "layout_set_blueprints",
+        "layout_set_default",
+        "layout_bind_repo",
     ] {
         assert!(find(name).write, "{name} 应为写工具");
     }

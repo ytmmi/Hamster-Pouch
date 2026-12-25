@@ -357,6 +357,8 @@ apps/desktop/src/app_ui/
                           #   + `currentLayers`/`subscribeBlueprintRuntime`（D124 界面页标签条订阅）
     blueprintLayout.ts    # 蓝图 → dockview 对账（**只对账当前层**；默认可见标签、组收起/展开与尺寸记忆）
     blueprintSync.ts      # 保存布局时把 dockview 结构增量同步进蓝图（D59）
+    blueprintSyncHelper.ts # 布局 → 蓝图增量同步纯函数（兼容 Dockview panels 数组形态并按层去重）
+    blueprintSync.test.ts # blueprintSyncHelper 单元测试（array panel id / 同层复用 / 多层隔离）
     blueprintRevision.ts  # 跨窗口"已保存"令牌
     blueprintLint.ts      # 由图结构派生「未接通」节点（画布灰显）；含 D108 结构父缺失
                           #   （布局块/标签组/面板 无 contains 入边）、D138 scope↔trigger 错配

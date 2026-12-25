@@ -639,7 +639,7 @@ libmpv 播放路径 2026-09 起休眠（播放器面板改走 DOM `<video>`，�
 
 **HTTP 端点**（同一端口）：`POST /mcp` 收发 JSON-RPC 2.0、`GET /mcp` 打开 SSE 通道（只发保活注释）、`DELETE /mcp` 结束会话、`GET /health` 免鉴权探活。
 
-**MCP 工具表**（`tools/list`，共 26 个；写工具 10 个）：只读 —— `repo_list`、`repo_current`、`file_query`、`file_metadata`、`file_path`、`source_list`、`source_tree`、`tag_list`、`tag_tree`、`file_tags`、`album_list`、`album_members`、`book_meta`、`book_toc`、`book_content`、`setting_list`；写 —— `file_rename`、`file_trash`、`file_set_marks`、`file_copy`、`file_move`、`tag_add`、`tag_remove`、`rating_set`、`album_add_members`、`album_remove_members`。**每个工具都是对既有 `#[tauri::command]` 函数的直接调用**，因此 MCP 与界面是同一套语义与错误串。
+**MCP 工具表**（`tools/list`，共 74 个；写工具 32 个）：覆盖仓库/文件/媒体源/标签/相册/图书/设置/Python 运行时/统计/蓝图/布局/播放器/漫画与作品档案等域，其中布局域新增 8 个工具——只读：`layout_list`、`layout_get`、`layout_get_default`、`layout_blueprints`；写：`layout_save`、`layout_set_blueprints`、`layout_set_default`、`layout_bind_repo`（`layout_save` 与 `layout_set_blueprints` 在开发版允许更新受保护默认预设，正式版保持保护）。蓝图域含 12 个工具（6 只读：`blueprint_list` / `blueprint_get` / `blueprint_get_default` / `blueprint_validate` / `blueprint_template_list` / `blueprint_current_layer_get`；6 写：`blueprint_create` / `blueprint_save` / `blueprint_delete` / `blueprint_set_default` / `blueprint_template_install` / `blueprint_current_layer_set`）。**每个工具都是对既有 `#[tauri::command]` 或同口径仓储函数的直接调用**，因此 MCP 与界面是同一套语义与错误串。
 
 ### 3.17 `interfacePages.*`（垂直界面页的页面组）
 

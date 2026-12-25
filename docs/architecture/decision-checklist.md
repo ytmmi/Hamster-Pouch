@@ -2144,3 +2144,11 @@ D262 只解决了"**已登记**的程序根不递归索引"（`program_shallow`�
 | D-M2 | 独立文件收藏表 `file_favorites`（迁移 0024）与跨面板同步 | 已实现 | 与 `ratings` / `file_marks` / `tags` 正交，已登记 `purge_repo.rs` 的 `DERIVED_TABLES` 与 `SourceDataCounts`；前端通过 `createStore` 版 `favoriteStore.ts` 实现 `musicpreview` 与 `music` 播放器实时乐观同步。 |
 | D-M3 | 蓝图 v12 联动与 `player` / `music` 精准分流 | 已实现 | `DEFAULT_BLUEPRINT_VERSION` 升至 12（90 节点 / 84 边）：`c_musicpreview` 双击音频 → `show c_music` + `play: true`，`albums` 点击带 `music` 标记项 → `show c_musicpreview`，`c_media` 双击音频维持 `c_player`（D167）；`blueprintEngine` / `blueprintExecutor` 的 `playFile` 增传 `targetPanelId`，`mediaPreviewSelection.ts` 与 `MusicPreviewPanel.tsx` 上报分别携带 `panelId: "media"` / `"musicpreview"` 彻底防串线。 |
 | D-M4 | 音乐播放器规划功能实装（取消标签自定义色晕） | 已实现 | 实装交互式收藏按钮（`aria-pressed`、暖金星标/玫瑰红心双态，防焦点窃取保持 D174 传输按钮计数）、同步歌词点击跳转（仅设 `audio.currentTime`，**严格保持当前播放/暂停态**）、`musicQueueStore` 队列跟随与玻璃拟态右侧滑出抽屉（`MusicQueueDrawer.tsx`，使用 `useDismissableLayer` 遵守 D257）。**已取消**：「通过标签定义颜色晕」（用户明确取消，色晕保持封面主导色/自定义纯色覆盖 → 浅色兜底）。 |
+
+## 2026-12 MCP 布局工具补齐、蓝图同步修复与默认蓝图 v13 一体化
+
+| 编号 | 决策 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| D-BP1 | 修复 `blueprintSync.ts` 将 Dockview `group.panels` 数组当对象取键的缺陷 | 已实现 | 抽取零依赖纯函数模块 `blueprintSyncHelper.ts`（`panelIdsOfGroup` / `diffGroupsIntoBlueprint`）并在 `blueprintSync.test.ts` 补齐单测，消除 `panel_id: "0".."12"` 脏控件节点，并按目标层限定 `panel_id` 去重。 |
+| D-BP2 | 内置 MCP 服务新增 `layout_*` 布局预设与绑定工具集（8 个） | 已实现 | 新增 `apps/desktop/src-tauri/src/mcp/layout_tools.rs`（只读：`layout_list` / `layout_get` / `layout_get_default` / `layout_blueprints`；写：`layout_save` / `layout_set_blueprints` / `layout_set_default` / `layout_bind_repo`），MCP 总工具数达 74 个（写工具 32 个）；`layout_save` 与 `layout_set_blueprints` 在开发版允许更新受保护默认预设，正式版保持只读保护。 |
+| D-BP3 | 默认蓝图升至 v13 并经真实 MCP 全流程实机校验与落盘 | 已实现 | `DEFAULT_BLUEPRINT_VERSION` 12 → 13（2 层 / 143 节点 / 142 边，0 错误 / 0 告警）：`g_media` 统一收纳中栏全部 13 个面板（含 `programprofile` / `mangaprofile` / `bookprofile` / `mangareader`），`ov_1` 接入 `ui` 并修正最小尺寸 240×600，保留全部 v12 预览/档案/阅读器联动，并补全 `albums` 与 `sources` 的 10 项系统标记单击切换链（宽类在前、专类在后）；默认布局 `""` 层快照与 `l_main` 对齐并同步回 `layoutDefault.ts` 与 `default_blueprint.json`。 |

@@ -11,10 +11,9 @@
  * 保存走 `blueprint.save` 命令，因此后端会广播 `blueprint.changed`（D59 要求）。
  */
 
-import type { BlueprintGraph, BlueprintNode, BlueprintEdge } from "@hamster-pouch/config";
+import type { BlueprintGraph } from "@hamster-pouch/config";
 import {
   forUserSave,
-  hasLayers,
   isSyncBlueprintEnabled,
   makeEmptyBlueprint,
   normalizeLayersForSave,
@@ -25,6 +24,9 @@ import type { DockviewApi } from "dockview-react";
 
 import * as api from "./api";
 import { currentLayerKey } from "./blueprintRuntime";
+import { diffGroupsIntoBlueprint, panelIdsOfGroup } from "./blueprintSyncHelper";
+
+export { diffGroupsIntoBlueprint, panelIdsOfGroup };
 
 /** 由当前 dockview 结构推导需要补进蓝图的控件/组节点与边。 */
 export function diffLayoutIntoBlueprint(
@@ -32,103 +34,10 @@ export function diffLayoutIntoBlueprint(
   doc: BlueprintGraph,
   layerKey?: string | null,
 ): BlueprintGraph {
-  const groups = dv.groups;
-  const existingKeys = new Set(doc.nodes.map((n) => n.key));
-  // 文档已显式分层时，新节点必须带 layer（否则后端按硬错误拒绝）。
-  const layer = hasLayers(doc) ? layerKey ?? doc.layers?.[0]?.key : undefined;
-  const panelIdSet = new Set(
-    doc.nodes
-      .filter((n) => n.type === "control")
-      .map((n) => n.panel_id)
-      .filter((v): v is string => !!v),
-  );
-
-  const nodes = [...doc.nodes];
-  const edges = [...doc.edges];
-
-  /** 确保控件节点存在（panel_id 维度去重）。 */
-  const ensureControl = (panelId: string): string | null => {
-    if (!panelId || panelIdSet.has(panelId)) {
-      return null;
-    }
-    const base = `c_${panelId.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-    let key = base;
-    let i = 1;
-    while (existingKeys.has(key)) {
-      i += 1;
-      key = `${base}_${i}`;
-    }
-    const node: BlueprintNode = {
-      key,
-      type: "control",
-      ...(layer ? { layer } : {}),
-      panel_id: panelId,
-      ...(panelTitleKeyOf(panelId) ? { title_key: panelTitleKeyOf(panelId)! } : {}),
-      position: { x: 60 + nodes.length * 20, y: 60 + nodes.length * 20 },
-    };
-    existingKeys.add(key);
-    panelIdSet.add(panelId);
-    nodes.push(node);
-    return key;
-  };
-
-  for (const group of groups) {
-    const panelIds = Object.keys(group.panels);
-    if (panelIds.length === 0) {
-      continue;
-    }
-    // 单面板组：只确保控件节点存在。
-    if (panelIds.length === 1) {
-      ensureControl(panelIds[0]);
-      continue;
-    }
-    // 多面板组：确保标签组节点 + 成员 contains 边。
-    const base = `g_layout_${String(group.id).replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-    let groupKey = base;
-    let i = 1;
-    while (existingKeys.has(groupKey)) {
-      i += 1;
-      groupKey = `${base}_${i}`;
-    }
-    const groupNode: BlueprintNode = {
-      key: groupKey,
-      type: "group",
-      ...(layer ? { layer } : {}),
-      mode: "independent",
-      default_visible: [],
-      position: { x: 60 + nodes.length * 20, y: 60 + nodes.length * 20 },
-    };
-    existingKeys.add(groupKey);
-    nodes.push(groupNode);
-    for (const panelId of panelIds) {
-      const controlKey = ensureControl(panelId) ?? findControlKey(doc, panelId);
-      if (!controlKey) {
-        continue;
-      }
-      // 结构：标签组包含面板控件（contains 组→控件，D59）。
-      const exists = edges.some(
-        (e) => e.from === groupKey && e.to === controlKey && e.kind === "contains",
-      );
-      if (!exists) {
-        edges.push({
-          from: groupKey,
-          to: controlKey,
-          kind: "contains",
-          order: edges.length + 1,
-        });
-      }
-    }
-  }
-
-  return { ...doc, nodes, edges };
-}
-
-/** 在图中按 panel_id 找控件节点 key。 */
-function findControlKey(doc: BlueprintGraph, panelId: string): string | null {
-  const n = doc.nodes.find(
-    (x) => x.type === "control" && x.panel_id === panelId,
-  );
-  return n ? n.key : null;
+  return diffGroupsIntoBlueprint(dv.groups, doc, {
+    layerKey,
+    titleKeyOf: (panelId) => panelTitleKeyOf(panelId) ?? undefined,
+  });
 }
 
 /**
@@ -150,7 +59,7 @@ export async function syncBlueprintFromLayout(
   try {
     // 同步进**当前层**（D51/D53）：新节点归属该层。
     const layerKey = currentLayerKey();
-    let docJson = await api.blueprintGetDefault({ repoId });
+    const docJson = await api.blueprintGetDefault({ repoId });
     let doc: BlueprintGraph = docJson
       ? (JSON.parse(docJson) as BlueprintGraph)
       : makeEmptyBlueprint();
