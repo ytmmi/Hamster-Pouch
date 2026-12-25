@@ -62,7 +62,9 @@ import {
 } from "./hazeQuality";
 import { HazeSurface } from "../../render/HazeSurface";
 import type { HazeGpuState, HazeSurfaceMode } from "../../render/useHazeGpu";
+import type { FileItem } from "../../shared/types";
 import type { MusicStyle } from "./musicStyle";
+import { MusicQueueDrawer, MusicQueueToggleButton } from "./MusicQueueDrawer";
 import type { RepeatMode } from "./queueView";
 import { formatClock, formatMs, formatRemaining } from "../shared/time";
 import { isSeekKey } from "../shared/playerProgress";
@@ -104,6 +106,24 @@ export interface MusicStageProps {
   artist: string | null;
   /** 后端给的封面色（空数组 = 用兜底色晕）。 */
   hazeColors: readonly string[];
+  /** 用户自定义纯色封面（`#rrggbb`；仅无图片时生效）。 */
+  coverColor?: string | null;
+  /** 当前曲目是否已收藏。 */
+  favorited?: boolean;
+  /** 切换当前曲目收藏态。 */
+  onToggleFavorite?: () => void;
+  /** 点击同步歌词行跳转（保持当前播放/暂停状态）。 */
+  onSeekToLyric?: (timeMs: number) => void;
+  /** 播放队列文件列表。 */
+  queueFiles?: readonly FileItem[];
+  /** 当前文件 ID（用于队列高亮）。 */
+  currentFileId?: string | null;
+  /** 已收藏文件 ID 集合（用于队列星标）。 */
+  favoriteIds?: ReadonlySet<string>;
+  /** 在队列抽屉中点选曲目播放。 */
+  onSelectQueueFile?: (fileId: string) => void;
+  /** 在队列抽屉中切换某曲目收藏态。 */
+  onToggleQueueFavorite?: (fileId: string) => void;
   /** 解析后的歌词；`null` = 没有歌词文件（整块不渲染）。 */
   lyrics: LrcDoc | null;
   /** 当前播放位置（歌词高亮 + 进度条）。粒度是 `timeupdate` 的 ~4Hz，只够驱动"换句"。 */
@@ -179,6 +199,8 @@ export function MusicStage(props: MusicStageProps) {
   const effectiveQuality = hazeFallbackQuality(hazeQuality);
   const [surfaceReady, setSurfaceReady] = useState(false);
   const [gpuFailed, setGpuFailed] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const queueBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!gpuRequested) setGpuFailed(false);
@@ -291,11 +313,21 @@ export function MusicStage(props: MusicStageProps) {
           <div className="player-card">
             {/* 缺封面时**不缩排、不省略**：同一块画布，内容换成曲名（D167）。 */}
             <div className="player-art">
-              <CoverVisual coverUrl={props.coverUrl} title={props.title} className="player-cover" />
+              <CoverVisual
+                coverUrl={props.coverUrl}
+                coverColor={props.coverColor ?? null}
+                title={props.title}
+                className="player-cover"
+              />
             </div>
             <div className="player-card-head">
               <TrackHeading title={props.title} artist={props.artist} />
-              <FavoriteIcon shape="star" t={t} />
+              <FavoriteIcon
+                shape="star"
+                favorited={props.favorited}
+                onToggle={props.onToggleFavorite}
+                t={t}
+              />
             </div>
             <SeekBar
               variant="haze"
@@ -320,6 +352,7 @@ export function MusicStage(props: MusicStageProps) {
             active={activeIndex}
             fillRef={fill.fillRef}
             onBands={fill.onBands}
+            onSeekToLyric={props.onSeekToLyric}
             variant="haze"
             t={t}
           />
@@ -338,15 +371,16 @@ export function MusicStage(props: MusicStageProps) {
               {props.artist ? <span className="player-info-artist">{props.artist}</span> : null}
             </div>
             <Lyrics
-            items={items}
-            start={visible.start}
-            end={visible.end}
-            active={activeIndex}
-            fillRef={fill.fillRef}
-            onBands={fill.onBands}
-            variant="disc"
-            t={t}
-          />
+              items={items}
+              start={visible.start}
+              end={visible.end}
+              active={activeIndex}
+              fillRef={fill.fillRef}
+              onBands={fill.onBands}
+              onSeekToLyric={props.onSeekToLyric}
+              variant="disc"
+              t={t}
+            />
           </div>
           {/*
             控制区固定在**面板底部**、宽度只占左侧列（用户 2026-11-13 D168 裁决：
@@ -377,6 +411,7 @@ export function MusicStage(props: MusicStageProps) {
             <div className="player-disc" data-playing={playing ? "true" : "false"}>
               <CoverVisual
                 coverUrl={props.coverUrl}
+                coverColor={props.coverColor ?? null}
                 title={props.title}
                 className="player-disc-cover"
                 label={false}
@@ -385,6 +420,29 @@ export function MusicStage(props: MusicStageProps) {
           </div>
         </div>
       )}
+
+      {props.queueFiles && props.onSelectQueueFile && props.onToggleQueueFavorite ? (
+        <>
+          <MusicQueueToggleButton
+            open={queueOpen}
+            buttonRef={queueBtnRef}
+            onClick={() => setQueueOpen((prev) => !prev)}
+            t={t}
+          />
+          <MusicQueueDrawer
+            open={queueOpen}
+            styleVariant={style}
+            triggerRef={queueBtnRef}
+            files={props.queueFiles}
+            currentFileId={props.currentFileId ?? null}
+            favoriteIds={props.favoriteIds ?? new Set()}
+            onClose={() => setQueueOpen(false)}
+            onSelectFile={props.onSelectQueueFile}
+            onToggleFavorite={props.onToggleQueueFavorite}
+            t={t}
+          />
+        </>
+      ) : null}
     </div>
   );
 }
@@ -403,11 +461,13 @@ export function MusicStage(props: MusicStageProps) {
  */
 function CoverVisual({
   coverUrl,
+  coverColor = null,
   title,
   className,
   label = true,
 }: {
   coverUrl: string | null;
+  coverColor?: string | null;
   title: string;
   className: string;
   /** 占位上是否写字。样式 2 传 `false`：圆心不写曲名。 */
@@ -417,7 +477,11 @@ function CoverVisual({
     return <img className={className} src={coverUrl} alt="" draggable={false} />;
   }
   return (
-    <span className={`${className} is-placeholder`} aria-hidden="true">
+    <span
+      className={`${className} is-placeholder`}
+      style={coverColor ? { background: coverColor } : undefined}
+      aria-hidden="true"
+    >
       {label ? <span className="player-cover-name">{title}</span> : null}
     </span>
   );
@@ -614,7 +678,12 @@ function Transport(props: MusicStageProps) {
           {next}
         </div>
         <div className="player-transport-side player-transport-side-end">
-          <FavoriteIcon shape="heart" t={t} />
+          <FavoriteIcon
+            shape="heart"
+            favorited={props.favorited}
+            onToggle={props.onToggleFavorite}
+            t={t}
+          />
         </div>
       </div>
     );
@@ -928,6 +997,7 @@ function Lyrics({
   active,
   fillRef,
   onBands,
+  onSeekToLyric,
   variant,
   t,
 }: {
@@ -937,6 +1007,7 @@ function Lyrics({
   active: number;
   fillRef: RefObject<HTMLDivElement | null>;
   onBands: (bands: LyricBand[] | null) => void;
+  onSeekToLyric?: (timeMs: number) => void;
   variant: MusicStyle;
   t: MusicStageProps["t"];
 }) {
@@ -948,6 +1019,7 @@ function Lyrics({
         const distance = active < 0 ? index + 1 : index - active;
         const isActive = index === active;
         const indent = variant === "haze" && !isActive ? lyricIndent(distance) : 0;
+        const clickable = Boolean(onSeekToLyric && item.timeMs >= 0);
         // 当前句的填充由 `useLyricFill` 每帧直接写进那个元素的样式（不经过 React）：
         // 这里只负责把元素挂上去，并把它量到的行数报回去。
         return (
@@ -955,7 +1027,10 @@ function Lyrics({
             key={`${item.timeMs}-${index}`}
             className={isActive ? "player-lyric is-active" : "player-lyric"}
             data-distance={Math.min(Math.max(distance, 0), 3)}
+            data-clickable={clickable ? "true" : undefined}
+            title={clickable ? t("music.lyric.seekHint") : undefined}
             style={indent > 0 ? { marginLeft: `${indent}cqw` } : undefined}
+            onClick={clickable ? () => onSeekToLyric?.(item.timeMs) : undefined}
           >
             {isActive ? (
               <ActiveLyricLine text={item.main} fillRef={fillRef} onBands={onBands} />

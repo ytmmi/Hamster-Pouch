@@ -804,12 +804,18 @@ check(
     !/min-height: 30cqh/.test(stylesSource),
 );
 check(
-  "D166：收藏只是图标（非交互 `span`，不是 disabled 按钮——禁用会暗示「现在不能用」）",
+  "D166：收藏已升级为可交互按钮（含 aria-pressed、data-favorited 与防焦点窃取）",
   (() => {
     const start = musicIconsSrc.indexOf("function FavoriteIcon");
     const end = musicIconsSrc.indexOf("function PlayIcon");
     const body = start >= 0 && end > start ? musicIconsSrc.slice(start, end) : "";
-    return body.includes("<span") && body.includes('role="img"') && !body.includes("<button");
+    return (
+      body.includes("<button") &&
+      body.includes("aria-pressed={favorited}") &&
+      body.includes("tabIndex={-1}") &&
+      body.includes("onMouseDown={preventButtonFocus}") &&
+      body.includes("onKeyDown={blockButtonKeys}")
+    );
   })(),
 );
 check(
@@ -826,11 +832,37 @@ check(
     ),
 );
 check(
-  "D168：收藏爱心是空心描边（实心红留给「已收藏」，而收藏功能尚未实装）",
+  "D168：收藏爱心与星标支持空心/实心双态（filled ? currentColor : none）",
   (() => {
     const start = musicIconsSrc.indexOf("function HeartIcon");
     const body = start >= 0 ? musicIconsSrc.slice(start) : "";
-    return body.includes('fill="none"') && body.includes('stroke="currentColor"');
+    return (
+      body.includes('fill={filled ? "currentColor" : "none"}') &&
+      body.includes('stroke="currentColor"')
+    );
+  })(),
+);
+
+check(
+  "音乐播放器规划实装：同步歌词点击跳转不改变播放/暂停态、队列抽屉用 useDismissableLayer、队列接入 musicQueueStore",
+  (() => {
+    const drawerSrc = readFileSync(
+      join(ROOT, "apps/desktop/src/app_ui/panels/music/MusicQueueDrawer.tsx"),
+      "utf8",
+    );
+    const queueHookSrc = readFileSync(
+      join(ROOT, "apps/desktop/src/app_ui/panels/music/useMusicQueue.ts"),
+      "utf8",
+    );
+    const seekBlockStart = musicPanelSrc.indexOf("const handleSeekToLyric");
+    const seekBlock =
+      seekBlockStart >= 0 ? musicPanelSrc.slice(seekBlockStart, seekBlockStart + 420) : "";
+    return (
+      seekBlock.includes("audio.currentTime = clamped;") &&
+      !/\.play\(|\.pause\(/.test(seekBlock) &&
+      drawerSrc.includes("useDismissableLayer") &&
+      queueHookSrc.includes("useMusicQueueOverride")
+    );
   })(),
 );
 check(

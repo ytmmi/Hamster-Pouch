@@ -1,11 +1,14 @@
 /**
  * 音乐播放器面板的队列（`kind = "audio"`）。
  *
- * 队列实现与媒体播放器（`kind = "video"`）共用一份：`panels/playableQueue.ts`。
- * 这里只把类型与"只收音频"这一档固定下来，面板侧不必再传 `kind`。
+ * 优先消费「音乐预览」面板通过 `musicQueueStore` 发布的当前可见（已筛选 + 已排序）队列；
+ * 当同仓库无发布队列或队列为空时，无缝回落到 `usePlayableQueue(app, panelApi, "audio")`。
  */
 
+import { useMemo } from "react";
+
 import type { AppContextValue } from "../../core/AppContext";
+import { useMusicQueueOverride } from "../../core/musicQueueStore";
 import type { PanelRenderCtx } from "../../core/panelRegistry";
 import { usePlayableQueue, type PlayableQueue } from "../playableQueue";
 
@@ -15,10 +18,30 @@ export const QUEUE_PAGE_LIMIT = 1000;
 /** 音乐面板的队列：当前范围里的**音频** + 当前位置。 */
 export type MusicQueue = PlayableQueue;
 
-/** 加载并跟踪音频队列（仓库 / 相册 / 源 / 子目录 / 刷新计数变化即重载）。 */
+/** 加载并跟踪音频队列（仓库 / 相册 / 源 / 子目录 / 刷新计数变化即重载，并跟随音乐预览队列）。 */
 export function useMusicQueue(
   app: AppContextValue,
   panelApi?: PanelRenderCtx["api"],
 ): MusicQueue {
-  return usePlayableQueue(app, panelApi, "audio");
+  const fallback = usePlayableQueue(app, panelApi, "audio");
+  const override = useMusicQueueOverride();
+
+  return useMemo(() => {
+    if (
+      app.repoId &&
+      override.repoId === app.repoId &&
+      override.files.length > 0
+    ) {
+      const files = [...override.files];
+      const currentId = app.selectedFile?.id ?? null;
+      const index = currentId ? files.findIndex((f) => f.id === currentId) : -1;
+      return {
+        files,
+        index,
+        loading: false,
+        truncated: false,
+      };
+    }
+    return fallback;
+  }, [app.repoId, app.selectedFile?.id, override.repoId, override.files, fallback]);
 }

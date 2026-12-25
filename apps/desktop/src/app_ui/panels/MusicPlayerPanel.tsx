@@ -51,6 +51,8 @@ import { clampVolume } from "./shared/volume";
 import { usePlaybackStatsTracker } from "./shared/usePlaybackStatsTracker";
 import { publishSettingChanged } from "../core/settingChangeStore";
 import { useApp } from "../core/AppContext";
+import { toggleFavorite, useFavorites } from "../core/favoriteStore";
+import { setMusicPlaybackState } from "../core/musicPlaybackStateStore";
 import { getMusicPlayRequest, subscribeMusicPlay } from "../core/musicPlayStore";
 import type { PanelRenderCtx } from "../core/panelRegistry";
 import { MusicStage } from "./music/MusicStage";
@@ -92,6 +94,7 @@ const MUSIC_VOLUME_DEFAULT = 100;
 /** 取料（封面 / 歌词 / 色晕）的空值：没有音频、取料失败都回落它。 */
 const EMPTY_MEDIA: PanelMedia = {
   coverUrl: null,
+  coverColor: null,
   lyrics: null,
   hazeColors: [],
   tagTitle: null,
@@ -101,6 +104,8 @@ const EMPTY_MEDIA: PanelMedia = {
 interface PanelMedia {
   /** 封面 URL（`convertFileSrc` 过的本地路径）；`null` = 没有封面。 */
   coverUrl: string | null;
+  /** 用户自定义纯色封面（`#rrggbb`）；`null` = 无纯色覆盖。 */
+  coverColor: string | null;
   /** 解析后的歌词；`null` = 没有歌词文件。 */
   lyrics: LrcDoc | null;
   /** 封面色（空数组 = 用兜底色晕）。 */
@@ -212,6 +217,15 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
   const hazeQuality = normalizeHazeQuality(usePanelSettingValue("music", "hazeQuality", panelApi));
   /** 可播放队列（"上一首 / 下一首"的范围）。 */
   const queue = useMusicQueue(app, panelApi);
+  /** 收藏集合（与音乐预览共享 `file_favorites`）。 */
+  const favorites = useFavorites(app.repoId);
+
+  // 广播当前播放态给音乐预览面板的播放指示角标。
+  useEffect(() => {
+    setMusicPlaybackState(isAudio ? (selectedFile?.id ?? null) : null, isAudio && playing);
+  }, [isAudio, selectedFile?.id, playing]);
+
+  useEffect(() => () => setMusicPlaybackState(null, false), []);
 
   /**
    * 音量（百分比 0–100）。走面板设置的**标准读取路径**：`usePanelSettingValue`
@@ -440,6 +454,7 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
         if (mediaGenerationRef.current !== generation) return;
         setMedia({
           coverUrl: assetUrlOrNull(result.cover_path),
+          coverColor: result.cover_color ?? null,
           lyrics: result.lyrics_text ? parseLrc(result.lyrics_text) : null,
           hazeColors: result.haze_colors ?? [],
           tagTitle: result.title ?? null,
@@ -604,6 +619,43 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
    * 收成一处是刻意的：定位入口若各写一遍 `currentTime = ...`，夹紧范围就会各写
    * 一遍，迟早出现"进度条能拖到末帧、别处点不到"这类不一致。
    */
+  /** 点击同步歌词行跳转播放头（严格保持当前播放/暂停状态）。 */
+  const handleSeekToLyric = useCallback((timeMs: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const targetSec = Math.max(0, timeMs / 1000);
+    const clamped =
+      Number.isFinite(audio.duration) && audio.duration > 0
+        ? Math.min(targetSec, audio.duration)
+        : targetSec;
+    audio.currentTime = clamped;
+    setPositionMs(Math.round(clamped * 1000));
+  }, []);
+
+  /** 切换指定曲目的收藏态。 */
+  const handleToggleFavorite = useCallback(
+    (fileId: string) => {
+      if (!app.repoId) return;
+      void toggleFavorite(app.repoId, fileId).catch((err: unknown) => {
+        app.status(err instanceof Error ? err.message : String(err), "error");
+      });
+    },
+    [app],
+  );
+
+  /** 在队列抽屉中选择曲目并立即播放。 */
+  const handleSelectQueueFile = useCallback(
+    (fileId: string) => {
+      const target = queue.files.find((f) => f.id === fileId);
+      if (target) {
+        app.setSelectedIds(new Set([target.id]));
+        app.setSelectedFile(target);
+      }
+      void loadAndPlay(fileId, true);
+    },
+    [app, queue.files, loadAndPlay],
+  );
+
   const commitSeek = useCallback((ms: number) => {
     const audio = audioRef.current;
     if (!audio) {
@@ -756,9 +808,20 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
             hazeQuality={hazeQuality}
             hazeBaseColor={hazeBaseColor}
             coverUrl={media.coverUrl}
+            coverColor={media.coverColor}
             title={title}
             artist={artist}
             hazeColors={media.hazeColors}
+            favorited={selectedFile ? favorites.ids.has(selectedFile.id) : false}
+            onToggleFavorite={
+              selectedFile ? () => handleToggleFavorite(selectedFile.id) : undefined
+            }
+            onSeekToLyric={handleSeekToLyric}
+            queueFiles={queue.files}
+            currentFileId={selectedFile?.id ?? null}
+            favoriteIds={favorites.ids}
+            onSelectQueueFile={handleSelectQueueFile}
+            onToggleQueueFavorite={handleToggleFavorite}
             lyrics={media.lyrics}
             positionMs={displayPosition}
             readPositionMs={readPositionMs}

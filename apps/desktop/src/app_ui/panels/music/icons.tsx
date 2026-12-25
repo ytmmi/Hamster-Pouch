@@ -1,32 +1,63 @@
 /**
- * 音乐播放器的内联字形（D211）：传输控件、随机/循环、收藏、星标。
+ * 音乐播放器的内联字形（D211）：传输控件、随机/循环、收藏、星标与队列图标。
  *
- * 原先这些 SVG 都写在 `MusicStage.tsx` 里——那个文件本来就有 1000 行，
- * 光图标占了 160 行，改一个线宽要在渲染逻辑中间翻来翻去。字形只认
- * `currentColor`，尺寸写死在各字形上（传输 20–22px、辅助 17–18px）。
- *
- * 收藏相关（`FavoriteIcon` / `StarIcon` / `HeartIcon`）的语义见 `MusicStage` 文件头：
- * 收藏只是图标，功能后续做——所以爱心是**空心描边**，不代表「已收藏」。
+ * 收藏按钮（`FavoriteIcon`）支持真实交互切换与空心/实心双态（持久化到 `file_favorites`），
+ * 防焦点窃取处理内聚在此文件中，以免干扰 `MusicStage.tsx` 对 5 个传输按钮的焦点门禁计数（D174）。
  */
 
 import type { TranslationKey } from "../../i18n";
-/** 收藏图标（**仅显示**，功能后续做；非交互元素，见文件头注释）。 */
+
+const preventButtonFocus = (event: { preventDefault: () => void }) => {
+  event.preventDefault();
+};
+
+const blockButtonKeys = (event: {
+  key: string;
+  preventDefault: () => void;
+  stopPropagation: () => void;
+}) => {
+  const blocked =
+    event.key === " " ||
+    event.key === "Enter" ||
+    event.key === "Spacebar" ||
+    event.key.startsWith("Arrow");
+  if (!blocked) return;
+  event.preventDefault();
+  event.stopPropagation();
+};
+
+/** 交互式收藏按钮（暖金星标 / 玫瑰红心，实时同步 `favoriteStore`）。 */
 export function FavoriteIcon({
   shape,
+  favorited = false,
+  disabled = false,
+  onToggle,
   t,
 }: {
   shape: "star" | "heart";
+  favorited?: boolean;
+  disabled?: boolean;
+  onToggle?: () => void;
   t: (key: TranslationKey, vars?: Record<string, string | number>) => string;
 }) {
+  const label = t(favorited ? "music.favorite.remove" : "music.favorite.add");
   return (
-    <span
-      className="player-fav"
+    <button
+      type="button"
+      tabIndex={-1}
+      onMouseDown={preventButtonFocus}
+      onKeyDown={blockButtonKeys}
+      className={favorited ? "player-fav is-active" : "player-fav"}
       data-shape={shape}
-      aria-label={t("music.favorite")}
-      role="img"
+      data-favorited={favorited ? "true" : "false"}
+      aria-label={label}
+      title={label}
+      aria-pressed={favorited}
+      disabled={disabled || !onToggle}
+      onClick={() => onToggle?.()}
     >
-      {shape === "star" ? <StarIcon /> : <HeartIcon />}
-    </span>
+      {shape === "star" ? <StarIcon filled={favorited} /> : <HeartIcon filled={favorited} />}
+    </button>
   );
 }
 
@@ -113,12 +144,27 @@ export function RepeatOneIcon() {
   );
 }
 
-export function StarIcon() {
+export function QueueIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+      <path
+        d="M4 6h16M4 12h12M4 18h8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <path d="M16 14.5l4.5 2.75L16 20v-5.5z" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function StarIcon({ filled = false }: { filled?: boolean }) {
   return (
     <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
       <path
         d="M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9z"
-        fill="none"
+        fill={filled ? "currentColor" : "none"}
         stroke="currentColor"
         strokeWidth="1.4"
         strokeLinejoin="round"
@@ -127,19 +173,13 @@ export function StarIcon() {
   );
 }
 
-/**
- * 收藏爱心：**空心描边**。
- *
- * 实心红心是"已收藏"的语义，而收藏功能尚未实装（用户 2026-11-13 D168：
- * "默认应该是空心的，红色实心表示已收藏"）——所以这里只画轮廓，不留任何
- * "已经收藏了"的误导。
- */
-export function HeartIcon() {
+/** 收藏爱心：未收藏为空心描边，已收藏为实心填充。 */
+export function HeartIcon({ filled = false }: { filled?: boolean }) {
   return (
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
       <path
         d="M12 20.5s-7.6-4.7-7.6-9.7A4.3 4.3 0 0 1 12 7.9a4.3 4.3 0 0 1 7.6 2.9c0 5-7.6 9.7-7.6 9.7z"
-        fill="none"
+        fill={filled ? "currentColor" : "none"}
         stroke="currentColor"
         strokeWidth="1.5"
         strokeLinejoin="round"
