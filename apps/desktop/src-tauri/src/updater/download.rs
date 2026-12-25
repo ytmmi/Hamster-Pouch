@@ -74,6 +74,14 @@ pub(crate) fn staging_dir() -> Result<PathBuf, UpdateError> {
     Ok(updates_dir()?.join("staging"))
 }
 
+/// `pending.json` 里记录的一条附属组件交接项。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingComponent {
+    pub name: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
 /// `pending.json`：下载完成后写的交接单（决策 6）。
 #[derive(Debug, Clone)]
 pub(crate) struct PendingInfo {
@@ -82,16 +90,29 @@ pub(crate) struct PendingInfo {
     pub size: u64,
     pub downloaded_at: String,
     pub assets_rev: String,
+    pub components: Vec<PendingComponent>,
 }
 
 impl PendingInfo {
     pub(crate) fn to_json(&self) -> String {
+        let comps: Vec<serde_json::Value> = self
+            .components
+            .iter()
+            .map(|c| {
+                serde_json::json!({
+                    "name": c.name,
+                    "sha256": c.sha256,
+                    "size": c.size,
+                })
+            })
+            .collect();
         serde_json::json!({
             "version": self.version,
             "sha256": self.sha256,
             "size": self.size,
             "downloaded_at": self.downloaded_at,
             "assets_rev": self.assets_rev,
+            "components": comps,
         })
         .to_string()
     }
@@ -100,12 +121,28 @@ impl PendingInfo {
     pub(crate) fn read(path: &Path) -> Option<Self> {
         let raw = std::fs::read_to_string(path).ok()?;
         let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+        let components = v
+            .get("components")
+            .and_then(|x| x.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        Some(PendingComponent {
+                            name: item.get("name")?.as_str()?.to_string(),
+                            sha256: item.get("sha256")?.as_str()?.to_string(),
+                            size: item.get("size")?.as_u64()?,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         Some(Self {
             version: v.get("version")?.as_str()?.to_string(),
             sha256: v.get("sha256")?.as_str()?.to_string(),
             size: v.get("size")?.as_u64()?,
             downloaded_at: v.get("downloaded_at")?.as_str().unwrap_or("").to_string(),
             assets_rev: v.get("assets_rev")?.as_str().unwrap_or("").to_string(),
+            components,
         })
     }
 }
@@ -356,12 +393,19 @@ mod tests {
             size: 42,
             downloaded_at: "2026-11-26T00:00:00Z".into(),
             assets_rev: "0123456789abcdef".into(),
+            components: vec![PendingComponent {
+                name: "hp_heif.dll".into(),
+                sha256: "b".repeat(64),
+                size: 100,
+            }],
         };
         std::fs::write(&path, info.to_json()).unwrap();
         let back = PendingInfo::read(&path).expect("必须能读回");
         assert_eq!(back.version, info.version);
         assert_eq!(back.size, info.size);
         assert_eq!(back.sha256, info.sha256);
+        assert_eq!(back.components.len(), 1);
+        assert_eq!(back.components[0].name, "hp_heif.dll");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

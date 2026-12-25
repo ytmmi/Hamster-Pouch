@@ -277,7 +277,10 @@ pub(crate) fn read_page_by_media_type(
 ) -> HpResult<BookContentResult> {
     // PDF 先判**媒体类型**：`%PDF-` 兜底认出来的 PDF 可能带任意扩展名。
     if media_type == MediaType::Pdf {
-        return read_pdf_page(src_path, offset, ctx.cache, ctx.hash);
+        let Some(worker) = ctx.doc_worker else {
+            return Ok(empty_content());
+        };
+        return read_pdf_page(src_path, offset, ctx.cache, ctx.hash, worker);
     }
     match ext {
         "epub" => read_epub_page(src_path, offset, ctx.cache, ctx.hash),
@@ -436,23 +439,34 @@ pub(crate) fn read_pdf_page(
     page: u32,
     cache: &hp_media::ThumbnailCache,
     hash: &str,
+    doc_worker: &crate::doc_worker::DocWorkerClient,
 ) -> HpResult<BookContentResult> {
-    // 打开失败（损坏 / 加密）= 没有正文（**不是错误**）：查看器显示占位。
-    let Some(pdf) = hp_pdf::open_pdf_file(src_path)? else {
-        return Ok(empty_content());
-    };
-    let total = hp_pdf::page_count(&pdf) as u32;
+    let count_res = doc_worker.call(
+        "pdf.page_count",
+        serde_json::json!({ "path": src_path.to_string_lossy().to_string() }),
+    )?;
+    let total = count_res.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
     if total == 0 {
         return Ok(empty_content());
     }
-    // 游标越界（写坏 / 文件变小）→ 回落**最后一页**而不是报错：
-    // 与 `parse_cursor` 的"翻页游标不该成为新的错误来源"同一条口径。
     let index = page.min(total - 1) as usize;
 
-    let path = cache.path_for_book_content_image(hash, index as u32, 0, hp_pdf::PDF_COVER_EXT);
+    let path = cache.path_for_book_content_image(hash, index as u32, 0, "jpg");
     if !path.exists() {
-        let Some(jpeg) = hp_pdf::render_page_jpeg(&pdf, index, hp_pdf::PDF_PAGE_WIDTH) else {
-            // 单页渲染失败不该让整个查看器变成错误态：这一页给一个空块。
+        cache.ensure_dir_for(hash)?;
+        let render_res = doc_worker.call(
+            "pdf.render_page",
+            serde_json::json!({
+                "path": src_path.to_string_lossy().to_string(),
+                "page_index": index,
+                "out_path": path.to_string_lossy().to_string(),
+            }),
+        )?;
+        let rendered = render_res
+            .get("ok")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if !rendered {
             return Ok(BookContentResult {
                 format: "pdf".into(),
                 encoding: None,
@@ -465,9 +479,7 @@ pub(crate) fn read_pdf_page(
                 capped: false,
                 page_break_before: false,
             });
-        };
-        cache.ensure_dir_for(hash)?;
-        write_atomic(&path, &jpeg)?;
+        }
     }
 
     let block = BookBlockItem {

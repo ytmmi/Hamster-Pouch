@@ -115,6 +115,13 @@ pub(crate) fn decode_thumbnail_src(
             .map_err(|fe| HpError::Io(format!("解码图片失败: 超大图走 ffmpeg 有界失败: {fe}")));
     }
 
+    #[cfg(not(feature = "libheif"))]
+    if crate::decode::is_avif_family(src)
+        && let Ok(img) = crate::heif_loader::decode_heif_file(src)
+    {
+        return Ok(img);
+    }
+
     let reader = ImageReader::open(src)
         .map_err(|e| HpError::Io(format!("打开图片失败: {e}")))?
         .with_guessed_format()

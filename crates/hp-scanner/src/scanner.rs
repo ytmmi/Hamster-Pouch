@@ -83,8 +83,11 @@ pub struct ScanOutcome {
     pub root_missing: bool,
 }
 
+/// 扫描期压缩包漫画探测回调（由宿主注入，避免 `hp-scanner` 直接依赖 `hp-manga`）。
+pub type ArchiveMangaProbe = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
 /// 扫描选项。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ScanOptions {
     /// 是否全量重算哈希（false 时用 size/mtime 快速通过）。
     pub full: bool,
@@ -96,6 +99,21 @@ pub struct ScanOptions {
     pub thumbnail_cache: Option<ThumbnailCache>,
     /// 外部进程超时。
     pub video_timeout: Duration,
+    /// 可选：压缩包是否包含未加密漫画图像的探测回调（`None` 时跳过自动打标）。
+    pub archive_manga_probe: Option<ArchiveMangaProbe>,
+}
+
+impl std::fmt::Debug for ScanOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScanOptions")
+            .field("full", &self.full)
+            .field("ffmpeg_bin", &self.ffmpeg_bin)
+            .field("ffprobe_bin", &self.ffprobe_bin)
+            .field("thumbnail_cache", &self.thumbnail_cache)
+            .field("video_timeout", &self.video_timeout)
+            .field("archive_manga_probe", &self.archive_manga_probe.is_some())
+            .finish()
+    }
 }
 
 impl Default for ScanOptions {
@@ -106,6 +124,7 @@ impl Default for ScanOptions {
             ffprobe_bin: None,
             thumbnail_cache: None,
             video_timeout: Duration::from_secs(30),
+            archive_manga_probe: None,
         }
     }
 }

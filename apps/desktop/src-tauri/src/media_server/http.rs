@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -87,7 +86,7 @@ pub(crate) fn serve_loop(
     running: Arc<AtomicBool>,
     token: String,
     registry: Arc<Mutex<MediaRegistry>>,
-    ffmpeg_bin: Option<PathBuf>,
+    ffmpeg: Arc<crate::ffmpeg_resolver::FfmpegRuntime>,
 ) {
     while running.load(Ordering::Acquire) {
         match listener.accept() {
@@ -98,7 +97,7 @@ pub(crate) fn serve_loop(
                 let _ = sock.set_nodelay(true);
                 let r_tok = token.clone();
                 let r_reg = Arc::clone(&registry);
-                let r_ff = ffmpeg_bin.clone();
+                let r_ff = ffmpeg.ffmpeg_bin();
                 std::thread::spawn(move || {
                     handle_connection(sock, &r_tok, &r_reg, r_ff.as_deref());
                 });

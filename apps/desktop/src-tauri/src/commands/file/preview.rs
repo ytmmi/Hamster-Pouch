@@ -240,7 +240,7 @@ pub(crate) async fn thumb_get(
                     file.content_hash,
                     file.media_type,
                     (*state.thumb_cache).clone(),
-                    (*state.ffmpeg_bin).clone(),
+                    state.ffmpeg.ffmpeg_bin(),
                     file.width.zip(file.height),
                     file.size,
                 ))
@@ -275,6 +275,7 @@ pub(crate) async fn thumb_get(
             cache.path_for_format(&hash, format)
         };
         if thumb_path.exists() {
+            hp_media::touch_mtime_throttled(&thumb_path, std::time::Duration::from_secs(600));
             return Ok(Some(thumb_path.to_string_lossy().to_string()));
         }
 
@@ -298,6 +299,8 @@ pub(crate) async fn thumb_get(
         .unwrap_or(false);
 
         if generated && thumb_path.exists() {
+            let written = std::fs::metadata(&thumb_path).map(|m| m.len()).unwrap_or(0);
+            state.cache_manager.record_write(written);
             Ok(Some(thumb_path.to_string_lossy().to_string()))
         } else {
             Ok(None)
@@ -335,7 +338,7 @@ pub(crate) async fn preview_get(
                     file.content_hash,
                     file.media_type,
                     (*state.thumb_cache).clone(),
-                    (*state.ffmpeg_bin).clone(),
+                    state.ffmpeg.ffmpeg_bin(),
                 ))
             })?;
 
@@ -348,6 +351,7 @@ pub(crate) async fn preview_get(
 
         let preview_path = cache.path_for_preview(&hash);
         if preview_path.exists() {
+            hp_media::touch_mtime_throttled(&preview_path, std::time::Duration::from_secs(600));
             return Ok(Some(preview_path.to_string_lossy().to_string()));
         }
 
@@ -369,6 +373,10 @@ pub(crate) async fn preview_get(
         .unwrap_or(false);
 
         if generated && preview_path.exists() {
+            let written = std::fs::metadata(&preview_path)
+                .map(|m| m.len())
+                .unwrap_or(0);
+            state.cache_manager.record_write(written);
             Ok(Some(preview_path.to_string_lossy().to_string()))
         } else {
             Ok(None)

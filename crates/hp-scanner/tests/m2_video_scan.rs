@@ -41,6 +41,7 @@ fn options(ffmpeg: PathBuf, ffprobe: PathBuf, cache: hp_media::ThumbnailCache) -
         full: false,
         ffmpeg_bin: Some(ffmpeg),
         ffprobe_bin: Some(ffprobe),
+        archive_manga_probe: None,
         thumbnail_cache: Some(cache),
         video_timeout: Duration::from_secs(20),
     }

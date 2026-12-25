@@ -74,10 +74,21 @@ export function artifactBase({
   platform = PLATFORM,
   arch = ARCH,
   method = METHOD,
+  variant = "",
 } = {}) {
   // 先按 semver 校验（非法版本号不能进文件名），再摘掉 `+构建元数据`。
   const bare = normalizeAnyVersion(version).split("+")[0];
   const segments = [product, `v${bare}`, platform, arch, method];
+  if (variant) {
+    const normalized = String(variant).trim().toLowerCase();
+    if (normalized === "full") {
+      segments.push("Full");
+    } else if (normalized === "lite") {
+      segments.push("Lite");
+    } else {
+      throw new Error(`产物变体不合法：${JSON.stringify(variant)}（只接受 full 或 lite）`);
+    }
+  }
   for (const segment of segments) {
     if (!SEGMENT_RE.test(segment)) {
       throw new Error(
@@ -218,11 +229,17 @@ function main(argv) {
   const args = [...argv];
   let withZip = false;
   let version = null;
+  let variant = "";
 
   while (args.length) {
     const arg = args.shift();
     if (arg === "--zip") {
       withZip = true;
+      continue;
+    }
+    if (arg === "--variant") {
+      variant = String(args.shift() ?? "").trim();
+      if (!variant) throw new Error("--variant 缺少变体参数（full 或 lite）");
       continue;
     }
     if (arg === "--version" || arg === "--set") {
@@ -238,7 +255,7 @@ function main(argv) {
   }
 
   const resolved = version ? normalizeAnyVersion(version) : readAppVersion();
-  const base = artifactBase({ version: resolved });
+  const base = artifactBase({ version: resolved, variant });
   console.log(withZip ? `${base}.zip` : base);
   return 0;
 }
@@ -246,7 +263,7 @@ function main(argv) {
 const USAGE = `用法：
   node tools/artifact-name.mjs                      # 当前版本的产物基名
   node tools/artifact-name.mjs --zip                # 同上，带 .zip
-  node tools/artifact-name.mjs --version <v> [--zip]
+  node tools/artifact-name.mjs --version <v> [--variant full|lite] [--zip]
   node tools/artifact-name.mjs --self-test`;
 
 // 仅在被直接执行时跑 CLI；被 `import` 引入时只暴露纯函数（与 version.mjs 同口径）。

@@ -1,0 +1,13 @@
+[package]
+name = "hp-heif-ffi"
+version.workspace = true
+edition.workspace = true
+description = "HEIC/HEIF/AVIF 独立解码动态库（隔离 libheif/aom/libde265 静态体量）"
+
+[lib]
+name = "hp_heif"
+crate-type = ["cdylib"]
+
+[dependencies]
+libheif-rs = { version = "3", features = ["image"] }
+image = "0.25"

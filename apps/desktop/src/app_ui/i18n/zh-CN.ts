@@ -7,9 +7,9 @@ import { zhCNIface } from "./zh-CN.iface";
 import { zhCNWork } from "./zh-CN.work";
 import { zhCNPreview } from "./zh-CN.preview";
 import { ZH_CN_MUSIC } from "./zh-CN.music";
-import { statsZhCN } from "./stats"; import { playerZhCN } from "./playerKeys";
+import { statsZhCN } from "./stats"; import { playerZhCN } from "./playerKeys"; import { systemStorageZhCN } from "./systemStorage";
 export const zhCN = {
-  ...zhCNSource, ...zhCNProgram, ...zhCNMediaColor, ...zhCNAi, ...zhCNIface, ...zhCNWork, ...zhCNPreview, ...ZH_CN_MUSIC, ...playerZhCN,
+  ...zhCNSource, ...zhCNProgram, ...zhCNMediaColor, ...zhCNAi, ...zhCNIface, ...zhCNWork, ...zhCNPreview, ...ZH_CN_MUSIC, ...playerZhCN, ...systemStorageZhCN,
 
   "app.name": "仓鼠颊",
 

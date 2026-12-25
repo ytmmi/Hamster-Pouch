@@ -34,21 +34,36 @@ function sha256Of(path) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-function artifactZipName(version) {
-  return execFileSync("node", [join(ROOT, "tools", "artifact-name.mjs"), "--version", version, "--zip"], {
-    encoding: "utf8",
-  }).trim();
+function artifactZipName(version, variant = "full") {
+  return execFileSync(
+    "node",
+    [join(ROOT, "tools", "artifact-name.mjs"), "--version", version, "--variant", variant, "--zip"],
+    { encoding: "utf8" },
+  ).trim();
 }
 
 /**
  * 组装 manifest。**纯函数**：输入都是已取好的值，自检直接喂夹具。
  *
- * `exeUrlBase` 用 GitHub Release 的下载前缀；资产与 zip 在同一个 tag 下。
+ * 保持 `schema: 1` 向后兼容：新增可选字段 `components`（`hp-doc-worker.exe` / `hp_heif.dll`）
+ * 与 `lite_package`（无内置 FFmpeg 包）。
  */
-export function buildManifest({ version, publishedAt, exeSize, exeSha, zipSha, zipName, assetsRev, migrations }) {
+export function buildManifest({
+  version,
+  publishedAt,
+  exeSize,
+  exeSha,
+  zipSha,
+  zipName,
+  liteZipSha,
+  liteZipName,
+  components = [],
+  assetsRev,
+  migrations,
+}) {
   const tag = `v${version}`;
   const base = `https://github.com/ytmmi/Hamster-Pouch/releases/download/${tag}`;
-  return {
+  const out = {
     schema: 1,
     version,
     published_at: publishedAt,
@@ -58,6 +73,18 @@ export function buildManifest({ version, publishedAt, exeSize, exeSha, zipSha, z
     migrations: Boolean(migrations),
     notes_url: `https://github.com/ytmmi/Hamster-Pouch/releases/tag/${tag}`,
   };
+  if (liteZipSha && liteZipName) {
+    out.lite_package = { url: `${base}/${liteZipName}`, sha256: liteZipSha };
+  }
+  if (Array.isArray(components) && components.length > 0) {
+    out.components = components.map((c) => ({
+      name: c.name,
+      url: `${base}/${c.name}`,
+      size: c.size,
+      sha256: c.sha256,
+    }));
+  }
+  return out;
 }
 
 function selfTest() {
@@ -100,6 +127,7 @@ function main() {
 
   const releaseDir = resolve(get("--release-dir") ?? "");
   const zipPath = get("--zip") ? resolve(get("--zip")) : undefined;
+  const liteZipPath = get("--lite-zip") ? resolve(get("--lite-zip")) : undefined;
   const out = resolve(ROOT, get("--out") ?? "latest.json");
 
   const versions = JSON.parse(readFileSync(join(ROOT, "tools", "versions.json"), "utf8"));
@@ -108,6 +136,19 @@ function main() {
 
   const exePath = join(releaseDir, "hamster-pouch-desktop.exe");
   if (!existsSync(exePath)) throw new Error(`未找到 exe：${exePath}`);
+
+  // 可选收集拆分后的核心组件（hp-doc-worker.exe / hp_heif.dll）
+  const components = [];
+  for (const compName of ["hp-doc-worker.exe", "hp_heif.dll"]) {
+    const compPath = join(releaseDir, compName);
+    if (existsSync(compPath)) {
+      components.push({
+        name: compName,
+        size: statSync(compPath).size,
+        sha256: sha256Of(compPath),
+      });
+    }
+  }
 
   // assets_rev **读入**而不是重算：两处各算一次必然漂移。
   const revPath = join(releaseDir, "data", "system", "assets-rev.txt");
@@ -128,7 +169,10 @@ function main() {
     exeSize: statSync(exePath).size,
     exeSha: sha256Of(exePath),
     zipSha: sha256Of(zipPath),
-    zipName: artifactZipName(version),
+    zipName: artifactZipName(version, "full"),
+    liteZipSha: liteZipPath && existsSync(liteZipPath) ? sha256Of(liteZipPath) : undefined,
+    liteZipName: liteZipPath && existsSync(liteZipPath) ? artifactZipName(version, "lite") : undefined,
+    components,
     assetsRev,
     migrations: Boolean(get("--migrations")),
   });

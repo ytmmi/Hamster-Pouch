@@ -2,10 +2,11 @@
 
 use std::io::Write;
 use std::path::Path;
+use std::sync::Arc;
 
 use hp_core::{MediaType, Source};
 use hp_repo::RepoDb;
-use hp_scanner::{ScanOptions, Scanner};
+use hp_scanner::{ArchiveMangaProbe, ScanOptions, Scanner};
 
 fn make_png(path: &Path) {
     let img = image::RgbImage::from_fn(16, 16, |x, y| image::Rgb([x as u8, y as u8, 42]));
@@ -100,7 +101,15 @@ fn scans_archives_and_image_folders_and_respects_dismissed_marks() {
         .unwrap();
 
     let scanner = Scanner::new();
-    let opts = ScanOptions::default();
+    let probe: ArchiveMangaProbe = Arc::new(|p: &Path| {
+        hp_manga::probe_archive(p)
+            .map(|r| r.has_images && !r.encrypted)
+            .unwrap_or(false)
+    });
+    let opts = ScanOptions {
+        archive_manga_probe: Some(probe.clone()),
+        ..ScanOptions::default()
+    };
     scanner
         .scan_source(&mut db, &source, &opts, &mut |_| {})
         .expect("首次扫描失败");
@@ -143,6 +152,7 @@ fn scans_archives_and_image_folders_and_respects_dismissed_marks() {
 
     let full_opts = ScanOptions {
         full: true,
+        archive_manga_probe: Some(probe),
         ..ScanOptions::default()
     };
     scanner

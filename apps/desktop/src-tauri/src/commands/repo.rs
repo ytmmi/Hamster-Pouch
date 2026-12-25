@@ -529,10 +529,54 @@ pub(crate) fn setting_set(
         // 其它设置键不触发（避免无关改动也去读一遍配置）。
         if key.starts_with("mcp.") {
             crate::mcp::reload(&app);
+        } else if key.starts_with("media.ffmpeg")
+            || key.starts_with("media.ffprobe")
+            || key.starts_with("cache.")
+        {
+            apply_runtime_settings(&state);
         }
         Ok(SettingOkResult { ok: true })
     })();
     api_from_hp(outcome)
+}
+
+/// 从全局库读取 `media.ffmpeg*` / `media.ffprobe*` / `cache.*` 并热应用到运行时组件。
+pub(crate) fn apply_runtime_settings(state: &AppState) {
+    let Ok(guard) = global_guard(state) else {
+        return;
+    };
+    let Ok(g) = global(&guard) else {
+        return;
+    };
+    let get_str = |k: &str| -> String {
+        g.get_setting(k)
+            .ok()
+            .flatten()
+            .and_then(|raw| decode_setting_value(&raw).as_str().map(|s| s.to_string()))
+            .unwrap_or_default()
+    };
+    let get_u32 = |k: &str, default: u32| -> u32 {
+        g.get_setting(k)
+            .ok()
+            .flatten()
+            .and_then(|raw| decode_setting_value(&raw).as_u64())
+            .map(|n| n.min(u32::MAX as u64) as u32)
+            .unwrap_or(default)
+    };
+    let ff = get_str("media.ffmpegPath");
+    let fp = get_str("media.ffprobePath");
+    state.ffmpeg.reload(&ff, &fp);
+
+    let cfg = crate::cache_manager::CachePolicyConfig {
+        manga_max_mb: get_u32("cache.mangaMaxMB", 512),
+        manga_ttl_days: get_u32("cache.mangaTtlDays", 7),
+        thumb_max_mb: get_u32("cache.thumbMaxMB", 1024),
+        thumb_ttl_days: get_u32("cache.thumbTtlDays", 30),
+        player_max_mb: get_u32("cache.playerMaxMB", 256),
+        player_ttl_days: get_u32("cache.playerTtlDays", 7),
+        log_max_mb: get_u32("cache.logMaxMB", 5),
+    };
+    state.cache_manager.update_policy(cfg);
 }
 
 /// setting.list：列出全部设置值（`{ items: [{ key, value }] }`；**不新增库表**）。
@@ -587,6 +631,11 @@ pub(crate) fn setting_reset(
         // 不在这里重应用就会留下一个"设置里是关的、服务还在跑"的双真相（D119 ⑦）。
         if key.starts_with("mcp.") {
             crate::mcp::reload(&app);
+        } else if key.starts_with("media.ffmpeg")
+            || key.starts_with("media.ffprobe")
+            || key.starts_with("cache.")
+        {
+            apply_runtime_settings(&state);
         }
         Ok(SettingOkResult { ok: true })
     })();

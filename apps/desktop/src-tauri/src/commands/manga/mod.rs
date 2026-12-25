@@ -151,41 +151,82 @@ pub(crate) fn manga_meta(
 ) -> ApiResponse<MangaMetaView> {
     api_from_hp(with_repo(&state, &repo_id, |db| {
         let (row, abs) = resolve_manga_path(db, &file_id)?;
+        let abs_str = abs.to_string_lossy().to_string();
         match row.media_type {
             MediaType::Archive => {
-                let probe = hp_manga::probe_archive(&abs)?;
+                let probe = state.doc_worker.call(
+                    "manga.probe_archive",
+                    serde_json::json!({ "path": abs_str }),
+                )?;
                 Ok(MangaMetaView {
                     file_id,
                     source_kind: "archive".into(),
-                    encrypted: probe.encrypted,
-                    page_count: probe.image_count,
-                    first_page_key: probe.first_image_key,
+                    encrypted: probe
+                        .get("encrypted")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                    page_count: probe
+                        .get("image_count")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0) as usize,
+                    first_page_key: probe
+                        .get("first_image_key")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string()),
                     chapters: Vec::new(),
                 })
             }
             MediaType::Folder => {
-                let probe = hp_manga::probe_folder(&abs)?;
+                let probe = state
+                    .doc_worker
+                    .call("manga.probe_folder", serde_json::json!({ "path": abs_str }))?;
                 let chapters: Vec<MangaChapterItem> = probe
-                    .chapters
-                    .into_iter()
-                    .map(|c| MangaChapterItem {
-                        key: c.key,
-                        title: c.title,
-                        kind: match c.kind {
-                            hp_manga::ChapterKind::Folder => "folder".into(),
-                            hp_manga::ChapterKind::Archive => "archive".into(),
-                        },
-                        page_count: c.page_count,
-                        cover_hint: c.cover_hint,
+                    .get("chapters")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .map(|c| MangaChapterItem {
+                                key: c
+                                    .get("key")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                title: c
+                                    .get("title")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                kind: c
+                                    .get("kind")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("folder")
+                                    .to_string(),
+                                page_count: c
+                                    .get("page_count")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    as usize,
+                                cover_hint: c
+                                    .get("cover_hint")
+                                    .and_then(|v| v.as_str())
+                                    .map(|s| s.to_string()),
+                            })
+                            .collect()
                     })
-                    .collect();
-                let total_pages = if probe.direct_image_count > 0 {
-                    probe.direct_image_count
+                    .unwrap_or_default();
+                let direct_count = probe
+                    .get("direct_image_count")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as usize;
+                let total_pages = if direct_count > 0 {
+                    direct_count
                 } else {
                     chapters.iter().map(|c| c.page_count).sum()
                 };
                 let first_page_key = probe
-                    .first_image
+                    .get("first_image")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
                     .or_else(|| chapters.first().and_then(|c| c.cover_hint.clone()));
                 Ok(MangaMetaView {
                     file_id,
@@ -197,7 +238,14 @@ pub(crate) fn manga_meta(
                 })
             }
             MediaType::Pdf => {
-                let count = hp_manga::probe_pdf_page_count(&abs).unwrap_or(0);
+                let res = state
+                    .doc_worker
+                    .call(
+                        "manga.probe_pdf_page_count",
+                        serde_json::json!({ "path": abs_str }),
+                    )
+                    .unwrap_or(serde_json::Value::Null);
+                let count = res.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
                 Ok(MangaMetaView {
                     file_id,
                     source_kind: "pdf".into(),

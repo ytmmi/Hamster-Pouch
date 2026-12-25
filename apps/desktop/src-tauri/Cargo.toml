@@ -7,6 +7,14 @@ description = "仓鼠颊桌面应用壳（Tauri 桥接层）"
 # 独立于根 workspace（Tauri 应用自带构建配置，避免与库 workspace 特性合并）
 [workspace]
 
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+# MUST keep unwind: std::panic::catch_unwind is used in commands/task_shell.rs and hp-scanner/scan_pool.rs.
+panic = "unwind"
+
 [build-dependencies]
 tauri-build = { version = "2.7.4", features = [] }
 
@@ -32,11 +40,8 @@ hp-scanner = { path = "../../../crates/hp-scanner" }
 hp-media = { path = "../../../crates/hp-media" }
 # 电子书（EPUB）元数据与封面解析：`book.meta` 命令用（`crates/hp-book`）。
 hp-book = { path = "../../../crates/hp-book" }
-# PDF 的首页封面 / 逐页栅格化 / 元数据：`book.meta` 与 `book.content` 用（`crates/hp-pdf`）。
-# 纯 Rust 实现（`hayro`），不引入 pdfium / mupdf 那类运行期原生库（D20）。
-hp-pdf = { path = "../../../crates/hp-pdf" }
-# 漫画压缩包（zip/cbz/7z/cb7/rar/cbr）、文件夹章节聚合与自然排序。
-hp-manga = { path = "../../../crates/hp-manga" }
+# PDF 与漫画解析已拆至独立子进程 `hp-doc-worker.exe`（`crates/hp-doc-worker`），
+# 主程序不再静态链接 `hp-pdf` / `hp-manga`。
 hp-album = { path = "../../../crates/hp-album" }
 hp-fsops = { path = "../../../crates/hp-fsops" }
 hp-plugin-host = { path = "../../../crates/hp-plugin-host" }

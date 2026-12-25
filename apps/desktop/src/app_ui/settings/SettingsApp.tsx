@@ -36,6 +36,7 @@ import { AboutPanel } from "./AboutPanel";
 import { AiProviderSettings } from "./AiProviderSettings";
 import { McpServiceStatus } from "./McpServiceStatus";
 import { RenderBackendStatus } from "./RenderBackendStatus";
+import { SystemStoragePanel } from "./SystemStoragePanel";
 import {
   allSettingCategories,
   decodeSettingValue,
@@ -305,12 +306,13 @@ export function SettingsApp({
               </div>
             )}
             {!query.trim() && category === "ai" && <AiProviderSettings />}
-            {!query.trim() && detailEmpty && category !== "about" && (
+            {!query.trim() && detailEmpty && category !== "about" && category !== "system" && (
               <span className="placeholder">{t("settings.empty")}</span>
             )}
             {!query.trim() &&
               !detailEmpty &&
               category !== "about" &&
+              category !== "system" &&
               sections.map((section) => {
                 const subsections = groupSectionDecls(section.decls);
                 const renderDeclList = (decls: readonly SettingDecl[]) =>
@@ -401,6 +403,13 @@ export function SettingsApp({
               不是"一行一个设置项"的通用排版。它下面唯一的设置项 `ui.autoCheckUpdate`
               由 `AboutPanel` 画成更新卡片里的胶囊开关，所以上面那段通用渲染对它关掉。
             */}
+            {!query.trim() && category === "system" && (
+              <SystemStoragePanel
+                t={t}
+                values={values}
+                onReloadSettings={reload}
+              />
+            )}
             {!query.trim() && category === "about" && (
               <AboutPanel
                 t={t}

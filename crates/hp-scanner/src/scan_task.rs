@@ -363,8 +363,10 @@ pub fn compute(prepared: &Prepared, options: &ScanOptions) -> Computed {
             if prepared.excluded {
                 return Computed::default();
             }
-            let auto_manga = hp_manga::probe_archive(&prepared.path)
-                .map(|p| p.has_images && !p.encrypted)
+            let auto_manga = options
+                .archive_manga_probe
+                .as_deref()
+                .map(|probe| probe(&prepared.path))
                 .unwrap_or(false);
             Computed {
                 thumb_status: Some(ThumbStatus::NotGenerated),

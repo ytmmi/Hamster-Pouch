@@ -20,6 +20,7 @@ import { enIface } from "./en.iface";
 import { enWork } from "./en.work";
 import { enPreview } from "./en.preview";
 import { statsEn } from "./stats";
+import { systemStorageEn } from "./systemStorage";
 
 export const en: Record<keyof DictZhCN, string> = {
   ...enSource, ...EN_MUSIC,
@@ -30,6 +31,7 @@ export const en: Record<keyof DictZhCN, string> = {
   ...enWork,
   ...enPreview,
   ...playerEn,
+  ...systemStorageEn,
 
   "app.name": "Hamster Pouch",
 

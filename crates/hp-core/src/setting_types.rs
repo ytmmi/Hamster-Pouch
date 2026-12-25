@@ -40,6 +40,8 @@ pub enum SettingCategory {
     Mcp,
     /// AI 助手：供应商配置、上下文压缩与沙箱权限策略。
     Ai,
+    /// 系统与存储：运行时缓存配额/TTL 清理、日志轮转与 FFmpeg 路径解析。
+    System,
     /// 关于：版本号、构建时间、许可证、GitHub 链接与更新检查（D140）。
     ///
     /// 它只有**一个**真正的设置项（自动检查更新开关），其余是运行时事实
@@ -50,8 +52,8 @@ pub enum SettingCategory {
 }
 
 impl SettingCategory {
-    /// 全部大类（顺序固定：界面 / 蓝图 / 面板 / 插件 / 语言 / MCP / AI / 关于）。
-    pub const ALL: [SettingCategory; 8] = [
+    /// 全部大类（顺序固定：界面 / 蓝图 / 面板 / 插件 / 语言 / MCP / AI / 系统与存储 / 关于）。
+    pub const ALL: [SettingCategory; 9] = [
         SettingCategory::Interface,
         SettingCategory::Blueprint,
         SettingCategory::Panel,
@@ -59,6 +61,7 @@ impl SettingCategory {
         SettingCategory::Language,
         SettingCategory::Mcp,
         SettingCategory::Ai,
+        SettingCategory::System,
         SettingCategory::About,
     ];
 
@@ -71,6 +74,7 @@ impl SettingCategory {
             SettingCategory::Language => "language",
             SettingCategory::Mcp => "mcp",
             SettingCategory::Ai => "ai",
+            SettingCategory::System => "system",
             SettingCategory::About => "about",
         }
     }
@@ -84,6 +88,7 @@ impl SettingCategory {
             "language" => Some(SettingCategory::Language),
             "mcp" => Some(SettingCategory::Mcp),
             "ai" => Some(SettingCategory::Ai),
+            "system" => Some(SettingCategory::System),
             "about" => Some(SettingCategory::About),
             _ => None,
         }

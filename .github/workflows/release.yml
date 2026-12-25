@@ -190,6 +190,8 @@ jobs:
           missing=()
           for p in \
             "$REL/hamster-pouch-desktop.exe" \
+            "$REL/hp_heif.dll" \
+            "$REL/hp-doc-worker.exe" \
             "$REL/external-cli/ffmpeg/bin/ffmpeg.exe" \
             "$REL/external-cli/ffmpeg/bin/ffprobe.exe" \
             "$REL/plugins/system" \
@@ -253,22 +255,29 @@ jobs:
           set -euo pipefail
           cd "$GITHUB_WORKSPACE"
           node tools/artifact-name.mjs --self-test
-          NAME="$(node tools/artifact-name.mjs --version "$VERSION")"
-          ZIP_NAME="$(node tools/artifact-name.mjs --version "$VERSION" --zip)"
+          NAME="$(node tools/artifact-name.mjs --version "$VERSION" --variant full)"
+          ZIP_NAME="$(node tools/artifact-name.mjs --version "$VERSION" --variant full --zip)"
+          LITE_NAME="$(node tools/artifact-name.mjs --version "$VERSION" --variant lite)"
+          LITE_ZIP_NAME="$(node tools/artifact-name.mjs --version "$VERSION" --variant lite --zip)"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "zip=apps/desktop/src-tauri/target/release/dist/$ZIP_NAME" >> "$GITHUB_OUTPUT"
+          echo "lite_zip=apps/desktop/src-tauri/target/release/dist/$LITE_ZIP_NAME" >> "$GITHUB_OUTPUT"
           cd apps/desktop/src-tauri/target/release
-          rm -rf "$NAME"
+          rm -rf "$NAME" "$LITE_NAME"
           mv release "$NAME"
+          cp -r "$NAME" "$LITE_NAME"
+          rm -rf "$LITE_NAME/external-cli"
           mkdir -p dist
           # 7-Zip 在 windows-latest 上随镜像提供（也有可能在 PATH 里找不到，
           # 因此直接给绝对路径兜底）；比 Compress-Archive 快得多，且不受
           # PowerShell 那条 2GB/路径长度的小脾气影响。
           SEVENZ="$(command -v 7z || echo '/c/Program Files/7-Zip/7z.exe')"
           ZIP="dist/$ZIP_NAME"
-          rm -f "$ZIP"
+          LITE_ZIP="dist/$LITE_ZIP_NAME"
+          rm -f "$ZIP" "$LITE_ZIP"
           "$SEVENZ" a -tzip -mx=3 "$ZIP" "$NAME" > /dev/null
-          ls -lh "$ZIP"
+          "$SEVENZ" a -tzip -mx=3 "$LITE_ZIP" "$LITE_NAME" > /dev/null
+          ls -lh "$ZIP" "$LITE_ZIP"
           # 解压后的顶层目录就是 $NAME/，解压即得可运行文件夹。
           # 注意：7-Zip 在 Windows 上列出的路径分隔符是 "\"，所以这里不用
           # 带分隔符的字面串断言，而是分别匹配顶层目录名与 exe 文件名。
@@ -276,7 +285,11 @@ jobs:
             echo "::error::zip 里找不到 $NAME 下的 hamster-pouch-desktop.exe"
             exit 1
           fi
-          echo "zip 内容自检通过：$ZIP_NAME"
+          if ! "$SEVENZ" l "$LITE_ZIP" | grep -F "$LITE_NAME" | grep -F "hamster-pouch-desktop.exe" > /dev/null; then
+            echo "::error::Lite zip 里找不到 $LITE_NAME 下的 hamster-pouch-desktop.exe"
+            exit 1
+          fi
+          echo "zip 内容自检通过：$ZIP_NAME / $LITE_ZIP_NAME"
 
       - name: 上传主包 artifact
         uses: actions/upload-artifact@v4
@@ -312,12 +325,14 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v$VERSION"
-          ZIP="apps/desktop/src-tauri/target/release/dist/$(node tools/artifact-name.mjs --version "$VERSION" --zip)"
+          ZIP="apps/desktop/src-tauri/target/release/dist/$(node tools/artifact-name.mjs --version "$VERSION" --variant full --zip)"
+          LITE_ZIP="apps/desktop/src-tauri/target/release/dist/$(node tools/artifact-name.mjs --version "$VERSION" --variant lite --zip)"
           shopt -s nullglob
-          # 裸 exe 也作为资产（RFC 0012 决策 2）：自更新只下这一个文件，
-          # 与 zip 里那份**同源**（package-build 复制的是同一个文件）⇒ 一个哈希管两处。
+          # 裸 exe 与拆分组件也作为资产（RFC 0012）：自更新差异下载发生变化的二进制。
           BARE_EXE="apps/desktop/src-tauri/target/release/$NAME/hamster-pouch-desktop.exe"
-          FILES=("$ZIP" "$BARE_EXE" plugins-dist/*.zip)
+          DOC_WORKER="apps/desktop/src-tauri/target/release/$NAME/hp-doc-worker.exe"
+          HEIF_DLL="apps/desktop/src-tauri/target/release/$NAME/hp_heif.dll"
+          FILES=("$ZIP" "$LITE_ZIP" "$BARE_EXE" "$DOC_WORKER" "$HEIF_DLL" plugins-dist/*.zip)
           # fail-closed：缺了任何一个资产就别建 Release（残包比不发布更糟）。
           for f in "${FILES[@]}"; do
             [ -e "$f" ] || { echo "::error::发布资产缺失：$f"; exit 1; }
@@ -356,6 +371,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           NAME: ${{ steps.zip.outputs.name }}
           ZIP: ${{ steps.zip.outputs.zip }}
+          LITE_ZIP: ${{ steps.zip.outputs.lite_zip }}
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE"
@@ -364,6 +380,7 @@ jobs:
           node tools/gen-manifest.mjs \
             --release-dir "apps/desktop/src-tauri/target/release/$NAME" \
             --zip "$ZIP" \
+            --lite-zip "$LITE_ZIP" \
             --out latest.json
           # 发布期门禁：version 必须与 tools/versions.json 的 release 逐字一致。
           # 这条就是 RFC §5 第 4 条「忘记改 latest.json 的版本号会让流程失败」。

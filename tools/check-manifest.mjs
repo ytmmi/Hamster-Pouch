@@ -86,20 +86,55 @@ function main() {
   check("migrations 是布尔", typeof manifest.migrations === "boolean", String(manifest.migrations));
 
   // full_package 的包名必须来自唯一命名源（D153）。
-  const expected = expectedZipName(manifest.version);
+  const expected = expectedZipName(manifest.version, "full");
   check(
     "full_package.url 的文件名取自 artifact-name.mjs（唯一命名源）",
-    typeof manifest.full_package?.url === "string" && manifest.full_package.url.endsWith(`/${expected}`),
+    typeof manifest.full_package?.url === "string" &&
+      (manifest.full_package.url.endsWith(`/${expected}`) ||
+        manifest.full_package.url.endsWith(`/${expectedZipName(manifest.version, "")}`)),
     `期望以 /${expected} 结尾，实际 ${manifest.full_package?.url}`,
   );
+  if (manifest.lite_package) {
+    const lp = manifest.lite_package;
+    const expectedLite = expectedZipName(manifest.version, "lite");
+    check("lite_package.sha256 是 64 位小写十六进制", SHA256.test(String(lp.sha256)), String(lp.sha256).slice(0, 12) + "…");
+    check(
+      "lite_package.url 过白名单且包名取自 artifact-name.mjs",
+      typeof lp.url === "string" && lp.url.startsWith(ALLOWED_PREFIX) && lp.url.endsWith(`/${expectedLite}`),
+      String(lp.url),
+    );
+  }
+  if (Array.isArray(manifest.components)) {
+    const allowedComps = new Set(["hp-doc-worker.exe", "hp_heif.dll"]);
+    for (const comp of manifest.components) {
+      check(
+        `component(${comp.name}) 名称在白名单内`,
+        allowedComps.has(String(comp.name)),
+        String(comp.name),
+      );
+      check(
+        `component(${comp.name}).sha256 是 64 位小写十六进制`,
+        SHA256.test(String(comp.sha256)),
+        String(comp.sha256).slice(0, 12) + "…",
+      );
+      check(
+        `component(${comp.name}).url 过白名单`,
+        typeof comp.url === "string" && comp.url.startsWith(ALLOWED_PREFIX),
+        String(comp.url),
+      );
+    }
+  }
 
   return report();
 }
 
 /** 用唯一命名源算出该版本的 zip 名；算不出就当作失败（而不是静默跳过）。 */
-function expectedZipName(version) {
+function expectedZipName(version, variant = "") {
   try {
-    const out = execFileSync("node", [join(ROOT, "tools", "artifact-name.mjs"), "--version", String(version), "--zip"], {
+    const args = [join(ROOT, "tools", "artifact-name.mjs"), "--version", String(version)];
+    if (variant) args.push("--variant", variant);
+    args.push("--zip");
+    const out = execFileSync("node", args, {
       encoding: "utf8",
     });
     return out.trim();

@@ -155,12 +155,12 @@ pub(crate) async fn player_probe_tracks(
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         let (path, _hash) = resolve_video_entry(&st, &repo_id, &file_id)?;
         let ffprobe = st
-            .ffprobe_bin
-            .as_deref()
-            .ok_or_else(|| HpError::Io("未找到内置 ffprobe 可执行文件".into()))?;
+            .ffmpeg
+            .ffprobe_bin()
+            .ok_or_else(|| HpError::Io("未找到可用 ffprobe 可执行文件".into()))?;
         let probed = st
             .media_server
-            .probe_tracks_cached(&path, ffprobe, PROBE_TIMEOUT)?;
+            .probe_tracks_cached(&path, &ffprobe, PROBE_TIMEOUT)?;
         Ok(map_tracks(probed))
     })
     .await
@@ -194,11 +194,11 @@ pub(crate) async fn player_open_session(
             is_interlaced,
             is_vfr,
             bit_depth,
-        ) = match st.ffprobe_bin.as_deref() {
+        ) = match st.ffmpeg.ffprobe_bin() {
             Some(ffprobe) => {
                 match st
                     .media_server
-                    .probe_tracks_cached(&path, ffprobe, PROBE_TIMEOUT)
+                    .probe_tracks_cached(&path, &ffprobe, PROBE_TIMEOUT)
                 {
                     Ok(p) => {
                         let pv = p.video_tracks.first();
@@ -299,7 +299,7 @@ pub(crate) async fn player_close_session(
 }
 
 fn ensure_fonts_registered(state: &AppState, video_path: &Path, cache_key: &str) -> Vec<String> {
-    let Some(ffmpeg) = state.ffmpeg_bin.as_deref() else {
+    let Some(ffmpeg) = state.ffmpeg.ffmpeg_bin() else {
         return Vec::new();
     };
     let font_dir = cache_dir_for(state, "player-fonts").join(cache_key);
@@ -313,7 +313,7 @@ fn ensure_fonts_registered(state: &AppState, video_path: &Path, cache_key: &str)
         }
     }
     let fonts = if existing.is_empty() {
-        hp_media::extract_font_attachments(video_path, &font_dir, ffmpeg, FONT_TIMEOUT)
+        hp_media::extract_font_attachments(video_path, &font_dir, &ffmpeg, FONT_TIMEOUT)
             .unwrap_or_default()
     } else {
         existing
@@ -417,9 +417,10 @@ pub(crate) async fn player_load_subtitle(
         // 内封字幕
         let idx = sub_index
             .ok_or_else(|| HpError::InvalidArgument("缺少内封字幕序号 subIndex".into()))?;
-        let ffmpeg = (*st.ffmpeg_bin)
-            .clone()
-            .ok_or_else(|| HpError::Io("未找到内置 ffmpeg 可执行文件".into()))?;
+        let ffmpeg = st
+            .ffmpeg
+            .ffmpeg_bin()
+            .ok_or_else(|| HpError::Io("未找到可用 ffmpeg 可执行文件".into()))?;
         let sub_dir = cache_dir_for(&st, "player-subs");
 
         if kind == "pgs" {
@@ -629,9 +630,9 @@ pub(crate) async fn player_capture_frame(
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         let (path, _hash) = resolve_video_entry(&st, &repo_id, &file_id)?;
         let ffmpeg = st
-            .ffmpeg_bin
-            .as_deref()
-            .ok_or_else(|| HpError::Io("未找到内置 ffmpeg 可执行文件".into()))?;
+            .ffmpeg
+            .ffmpeg_bin()
+            .ok_or_else(|| HpError::Io("未找到可用 ffmpeg 可执行文件".into()))?;
         let out_path = PathBuf::from(&save_path);
         hp_media::capture_video_frame_ffmpeg(
             &path,
@@ -640,7 +641,7 @@ pub(crate) async fn player_capture_frame(
             flip_h,
             flip_v,
             &out_path,
-            ffmpeg,
+            &ffmpeg,
             CAPTURE_TIMEOUT,
         )?;
         Ok(PlayerCaptureFrameResult {

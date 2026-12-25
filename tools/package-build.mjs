@@ -257,17 +257,22 @@ async function placeDir(src, dest, exclude = new Set(), prefix = "", allowLink =
  *  缺失语义。它已随风化通道整体移除——D162 移出资产、D163 删除休眠代码、D242 清掉打包链
  *  里最后一圈分支。）
  */
-async function placeBundledRuntime(targetRoot, mode, allowLink) {
+async function placeBundledRuntime(targetRoot, mode, allowLink, includeFfmpeg = true) {
   // release 目录不按时间戳（固定 `release\`），复用同一目录时会留下上一次的陈旧文件；
   // 先清掉这些子树的旧内容，保证产物是本次规则的确定性结果（dev 目录每次新建，无此问题）。
   await rm(join(targetRoot, "external-cli"), { recursive: true, force: true });
   await rm(join(targetRoot, "plugins", "system"), { recursive: true, force: true });
-  const external = await placeDir(join(EXTERNAL_CLI, "ffmpeg"), join(targetRoot, "external-cli", "ffmpeg"), FFMPEG_EXCLUDE, "", allowLink);
+  const external = includeFfmpeg
+    ? await placeDir(join(EXTERNAL_CLI, "ffmpeg"), join(targetRoot, "external-cli", "ffmpeg"), FFMPEG_EXCLUDE, "", allowLink)
+    : { files: 0, bytes: 0, links: 0 };
   const plugins = await placeDir(BUNDLED_PLUGINS, join(targetRoot, "plugins", "system"), new Set(), "", allowLink);
 
   console.log(
-    `[package-build]   随包资产(${mode}): external-cli\\ffmpeg\\ ${external.files} 文件 / ${fmtMB(external.bytes)}` +
-      `，plugins\\system\\ ${plugins.files} 文件 / ${fmtMB(plugins.bytes)}`,
+    `[package-build]   随包资产(${mode}): ` +
+      (includeFfmpeg
+        ? `external-cli\\ffmpeg\\ ${external.files} 文件 / ${fmtMB(external.bytes)}，`
+        : "external-cli\\ffmpeg\\ 已省略（Lite 变体），") +
+      `plugins\\system\\ ${plugins.files} 文件 / ${fmtMB(plugins.bytes)}`,
   );
   return { external, plugins };
 }
@@ -280,19 +285,25 @@ async function placeBundledRuntime(targetRoot, mode, allowLink) {
  * 却找不到 ffmpeg"的包，比直接失败糟得多——那正是本次修复前的状态。
  * 这里断言的是**运行时的真实判据**：`find_upwards` 从 exe 目录第一跳能否命中。
  */
-function verifyBundledRuntime(targetRoot, { allowLink }) {
+function verifyBundledRuntime(targetRoot, { allowLink, includeFfmpeg = true }) {
   const problems = [];
   const mustExist = [
-    ["external-cli/ffmpeg/bin/ffmpeg.exe", "file"],
-    ["external-cli/ffmpeg/bin/ffprobe.exe", "file"],
-    ["external-cli/ffmpeg/LICENSE.txt", "file"],
-    ["external-cli/ffmpeg/bin/avcodec-62.dll", "file"],
-    ["external-cli/ffmpeg/bin/avdevice-62.dll", "file"],
-    ["external-cli/ffmpeg/bin/avfilter-11.dll", "file"],
-    ["external-cli/ffmpeg/bin/avformat-62.dll", "file"],
-    ["external-cli/ffmpeg/bin/avutil-60.dll", "file"],
-    ["external-cli/ffmpeg/bin/swresample-6.dll", "file"],
-    ["external-cli/ffmpeg/bin/swscale-9.dll", "file"],
+    ["hp_heif.dll", "file"],
+    ["hp-doc-worker.exe", "file"],
+    ...(includeFfmpeg
+      ? [
+          ["external-cli/ffmpeg/bin/ffmpeg.exe", "file"],
+          ["external-cli/ffmpeg/bin/ffprobe.exe", "file"],
+          ["external-cli/ffmpeg/LICENSE.txt", "file"],
+          ["external-cli/ffmpeg/bin/avcodec-62.dll", "file"],
+          ["external-cli/ffmpeg/bin/avdevice-62.dll", "file"],
+          ["external-cli/ffmpeg/bin/avfilter-11.dll", "file"],
+          ["external-cli/ffmpeg/bin/avformat-62.dll", "file"],
+          ["external-cli/ffmpeg/bin/avutil-60.dll", "file"],
+          ["external-cli/ffmpeg/bin/swresample-6.dll", "file"],
+          ["external-cli/ffmpeg/bin/swscale-9.dll", "file"],
+        ]
+      : []),
     ["plugins/system/python-core/plugin.manifest", "file"],
     // python-core 是**随包分发的 Python 运行时**：只有清单没有解释器/启动器，就等于
     // 装了个跑不起来的插件（用户装了 Python 插件却得不到任何反馈）。两份产物都不入库
@@ -324,28 +335,32 @@ function verifyBundledRuntime(targetRoot, { allowLink }) {
     const ok = kind === "file" ? Boolean(st?.isFile()) : Boolean(st?.isDirectory());
     if (!ok) problems.push(`缺 ${rel}${missingHints[rel] ? `（${missingHints[rel]}）` : ""}`);
   }
-  // 排除项必须真的不在包里（否则"子集"名不副实，白占体积）。
-  for (const rel of FFMPEG_MUST_BE_ABSENT) {
-    const p = join(targetRoot, "external-cli", "ffmpeg", ...rel.split("/"));
-    if (existsSync(p)) problems.push(`不该带却带了 ${rel}`);
-  }
-  // 反向断言：bin\ 下源目录里的每个 DLL 都必须进包（防"白名单漏项"式回归）。
-  const binSrc = join(EXTERNAL_CLI, "ffmpeg", "bin");
-  const binDst = join(targetRoot, "external-cli", "ffmpeg", "bin");
-  if (existsSync(binSrc)) {
-    for (const name of readdirSync(binSrc)) {
-      if (FFMPEG_EXCLUDE.has(`bin/${name}`)) continue;
-      if (!existsSync(join(binDst, name))) problems.push(`bin\\ 下漏了 ${name}`);
+  if (includeFfmpeg) {
+    // 排除项必须真的不在包里（否则"子集"名不副实，白占体积）。
+    for (const rel of FFMPEG_MUST_BE_ABSENT) {
+      const p = join(targetRoot, "external-cli", "ffmpeg", ...rel.split("/"));
+      if (existsSync(p)) problems.push(`不该带却带了 ${rel}`);
     }
-  }
-  // 落盘策略必须与包类型一致：dev 期望硬链接、release 期望真实复制。
-  // 断言"至少有一个链接"而非逐文件相等——跨卷时 link 会合法地回退成复制。
-  const linked = countHardLinks(join(targetRoot, "external-cli"));
-  if (allowLink && linked === 0) {
-    problems.push("dev 包期望硬链接，实测 0 个（是否与源不同卷？）");
-  }
-  if (!allowLink && linked > 0) {
-    problems.push(`release 包不应有硬链接，实测 ${linked} 个`);
+    // 反向断言：bin\ 下源目录里的每个 DLL 都必须进包（防"白名单漏项"式回归）。
+    const binSrc = join(EXTERNAL_CLI, "ffmpeg", "bin");
+    const binDst = join(targetRoot, "external-cli", "ffmpeg", "bin");
+    if (existsSync(binSrc)) {
+      for (const name of readdirSync(binSrc)) {
+        if (FFMPEG_EXCLUDE.has(`bin/${name}`)) continue;
+        if (!existsSync(join(binDst, name))) problems.push(`bin\\ 下漏了 ${name}`);
+      }
+    }
+    // 落盘策略必须与包类型一致：dev 期望硬链接、release 期望真实复制。
+    // 断言"至少有一个链接"而非逐文件相等——跨卷时 link 会合法地回退成复制。
+    const linked = countHardLinks(join(targetRoot, "external-cli"));
+    if (allowLink && linked === 0) {
+      problems.push("dev 包期望硬链接，实测 0 个（是否与源不同卷？）");
+    }
+    if (!allowLink && linked > 0) {
+      problems.push(`release 包不应有硬链接，实测 ${linked} 个`);
+    }
+  } else if (existsSync(join(targetRoot, "external-cli"))) {
+    problems.push("Lite 变体不得包含 external-cli/");
   }
   if (problems.length > 0) {
     console.error(`[package-build] 包内随包资产自检失败（${targetRoot}）：\n  ${problems.join("\n  ")}`);
@@ -424,6 +439,36 @@ function parsePipeline(argv) {
   return pipeline;
 }
 const pipeline = parsePipeline(process.argv.slice(2));
+function parseVariant(argv) {
+  let variant = "full";
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--variant") {
+      variant = String(argv[i + 1] ?? "").trim().toLowerCase();
+      i += 1;
+    } else if (argv[i].startsWith("--variant=")) {
+      variant = argv[i].slice("--variant=".length).trim().toLowerCase();
+    }
+  }
+  if (variant !== "full" && variant !== "lite") {
+    console.error(`[package-build] 未知变体: ${variant}（只能是 full / lite）`);
+    process.exit(1);
+  }
+  return variant;
+}
+const variant = parseVariant(process.argv.slice(2));
+const includeFfmpeg = variant === "full";
+const SIDE_BINS = [
+  ["hp_heif.dll", join(ROOT, "target", "release", "hp_heif.dll")],
+  ["hp-doc-worker.exe", join(ROOT, "target", "release", "hp-doc-worker.exe")],
+];
+async function placeSideBins(targetRoot, allowLink) {
+  for (const [name, src] of SIDE_BINS) {
+    if (!existsSync(src)) {
+      throw new Error(`缺少拆分组件 ${src}，请先执行 cargo build --release -p hp-heif-ffi -p hp-doc-worker`);
+    }
+    await placeFile(src, join(targetRoot, name), allowLink);
+  }
+}
 console.log("[package-build] 管线: " + pipeline);
 if (pipeline === "dev") {
   console.log("[package-build] 开发包（X.Y.Z.A-Alpha）：带用户数据，不改发布版本");
@@ -538,9 +583,10 @@ if (pipeline === "dev") {
   // 随包运行时资产：external-cli\（ffmpeg 运行时子集）+ plugins\system\（随包插件来源）。
   // 放在 exe 同级 —— 与仓库内布局同构，find_upwards 从 exe 目录第一跳即命中。
   // dev 包走硬链接（零额外占用），见 placeFile。
-  const devBundled = await placeBundledRuntime(devDir, "硬链接优先", true);
+  await placeSideBins(devDir, true);
+  const devBundled = await placeBundledRuntime(devDir, "硬链接优先", true, includeFfmpeg);
   devSize += devBundled.external.bytes + devBundled.plugins.bytes;
-  verifyBundledRuntime(devDir, { allowLink: true });
+  verifyBundledRuntime(devDir, { allowLink: true, includeFfmpeg });
 
   // 开发包同样写：读取方只认「exe 旁边有没有这个文件」，开发期也要能走到整包判定。
   await writeAssetsRev(devDir, "开发包");
@@ -562,7 +608,7 @@ if (pipeline === "dev") {
   let systemPlugins = [];
   if (dataStat?.isDirectory()) {
     await cp(DATA, join(relDir, "data"), { recursive: true });
-    for (const sub of ["user", "thumbnails"]) {
+    for (const sub of ["user", "thumbnails", "manga-pages", "cache", "updates"]) {
       await rm(join(relDir, "data", sub), { recursive: true, force: true });
     }
     await rm(join(relDir, "data", "debug.log"), { force: true });
@@ -685,8 +731,9 @@ if (pipeline === "dev") {
   // 随包运行时资产：与开发包同源同内容，但**真实复制**（release 是可分发实体，
   // 不依赖本机 NTFS 硬链接）。`plugins\system\` 与 `data\plugins\` 是两回事：
   // 后者是**已安装**的运行时插件目录，前者是 `plugin.installBundled` 的**随包来源**根。
-  const relBundled = await placeBundledRuntime(relDir, "真实复制", false);
-  verifyBundledRuntime(relDir, { allowLink: false });
+  await placeSideBins(relDir, false);
+  const relBundled = await placeBundledRuntime(relDir, "真实复制", false, includeFfmpeg);
+  verifyBundledRuntime(relDir, { allowLink: false, includeFfmpeg });
 
   // `assets_rev`（RFC 0012 决策 4 的**写入方**）：铺完发布包、资产齐了之后算一次，
   // 写到 `data\system\assets-rev.txt` 随包发布。客户端只在下**载前**读它一次，

@@ -230,10 +230,7 @@ pub(super) fn call(
         "manga_cover" => (|| {
             let file_id = req_str(args, "fileId")?;
             Ok(flatten(crate::commands::manga::cover::manga_cover(
-                repo_id,
-                file_id,
-                state,
-                app.clone(),
+                repo_id, file_id, state,
             ))
             .and_then(to_json))
         })(),
@@ -264,7 +261,6 @@ pub(super) fn call(
                     opt_str(args, "chapterKey"),
                     page_key,
                     state,
-                    app.clone(),
                 ))
                 .and_then(to_json),
             )

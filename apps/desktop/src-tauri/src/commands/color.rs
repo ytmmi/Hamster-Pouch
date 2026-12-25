@@ -102,10 +102,11 @@ fn run_color_extract(
             return Err(HpError::InvalidArgument("色彩参考仅支持图片".into()));
         }
         let path = resolve_file_path(db, &file)?;
+        let ff_bin = state.ffmpeg.ffmpeg_bin();
         let palette = extract_palette(
             &path,
             0,
-            state.ffmpeg_bin.as_deref(),
+            ff_bin.as_deref(),
             std::time::Duration::from_secs(30),
         )?;
         // JSON 形态只有一份实现（`hp_media::encode_palette_json`）：`version` 必须写进去
@@ -207,7 +208,8 @@ fn run_color_ensure_batch(
                     .map(|h| state.thumb_cache.path_for_image(h))
                     .filter(|p| p.exists());
                 let target = thumb.as_deref().unwrap_or(&item.abs_path);
-                extract_palette(target, 0, state.ffmpeg_bin.as_deref(), timeout)
+                let ff_bin = state.ffmpeg.ffmpeg_bin();
+                extract_palette(target, 0, ff_bin.as_deref(), timeout)
                     .ok()
                     .map(|p| p.colors)
             }
@@ -217,11 +219,10 @@ fn run_color_ensure_batch(
                     .as_deref()
                     .map(|h| state.thumb_cache.path_for_video(h));
                 let existing_thumb = thumb_path.as_ref().filter(|p| p.exists());
+                let ff_bin = state.ffmpeg.ffmpeg_bin();
                 if let Some(tp) = existing_thumb {
                     extract_palette(tp, 0, None, timeout).ok().map(|p| p.colors)
-                } else if let (Some(ffmpeg), Some(tp)) =
-                    (state.ffmpeg_bin.as_deref(), thumb_path.as_ref())
-                {
+                } else if let (Some(ffmpeg), Some(tp)) = (ff_bin.as_deref(), thumb_path.as_ref()) {
                     if let Some(parent) = tp.parent() {
                         let _ = std::fs::create_dir_all(parent);
                     }

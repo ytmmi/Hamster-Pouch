@@ -23,10 +23,12 @@ pub(crate) fn wire_event(logical: &str) -> String {
 pub(crate) fn diag_log(message: &str) {
     use std::io::Write;
     let Ok(dir) = app_data_root() else { return };
+    let log_path = dir.join("debug.log");
+    hp_media::rotate_log_if_needed(&log_path, 5 * 1024 * 1024);
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(dir.join("debug.log"))
+        .open(&log_path)
     {
         let _ = writeln!(f, "{message}");
     }

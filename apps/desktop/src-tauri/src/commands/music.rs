@@ -189,7 +189,7 @@ pub(crate) async fn music_cover(
                     file.content_hash,
                     cov,
                     (*state.thumb_cache).clone(),
-                    (*state.ffmpeg_bin).clone(),
+                    state.ffmpeg.ffmpeg_bin(),
                 ))
             })?;
 
@@ -296,7 +296,7 @@ pub(crate) async fn music_clear_cover(
                 src,
                 file.content_hash,
                 (*state.thumb_cache).clone(),
-                (*state.ffmpeg_bin).clone(),
+                state.ffmpeg.ffmpeg_bin(),
             ))
         })?;
 

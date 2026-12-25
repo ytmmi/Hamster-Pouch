@@ -101,7 +101,8 @@ impl PluginInstaller {
                 dest.display()
             )));
         }
-        copy_dir(src_dir, &dest)?;
+        let try_hard_link = matches!(source, InstallSource::Bundled { .. });
+        copy_dir(src_dir, &dest, try_hard_link)?;
 
         if let InstallSource::Git { url, rev, .. } = source {
             write_lock(&dest, url, rev)?;
@@ -135,7 +136,8 @@ impl PluginInstaller {
             return Ok((installed, true));
         }
 
-        copy_dir(src_dir, &dest)?;
+        let try_hard_link = matches!(source, InstallSource::Bundled { .. });
+        copy_dir(src_dir, &dest, try_hard_link)?;
 
         if let InstallSource::Git { url, rev, .. } = source {
             write_lock(&dest, url, rev)?;
@@ -289,8 +291,9 @@ fn write_lock(dir: &Path, url: &str, rev: &str) -> HpResult<()> {
     Ok(())
 }
 
-/// 递归复制目录（含子目录与文件）。
-fn copy_dir(src: &Path, dest: &Path) -> HpResult<()> {
+/// 递归复制目录（含子目录与文件）。随包系统插件优先硬链接以消除 `python-core` 等双份占用，
+/// 跨卷或受限时自动回退 `fs::copy`。
+fn copy_dir(src: &Path, dest: &Path, try_hard_link: bool) -> HpResult<()> {
     std::fs::create_dir_all(dest).map_err(|e| HpError::Io(format!("创建插件目录失败: {e}")))?;
     let entries =
         std::fs::read_dir(src).map_err(|e| HpError::Io(format!("读取插件源目录失败: {e}")))?;
@@ -299,7 +302,9 @@ fn copy_dir(src: &Path, dest: &Path) -> HpResult<()> {
         let from = entry.path();
         let to = dest.join(entry.file_name());
         if from.is_dir() {
-            copy_dir(&from, &to)?;
+            copy_dir(&from, &to, try_hard_link)?;
+        } else if try_hard_link && std::fs::hard_link(&from, &to).is_ok() {
+            continue;
         } else {
             std::fs::copy(&from, &to).map_err(|e| HpError::Io(format!("复制插件文件失败: {e}")))?;
         }

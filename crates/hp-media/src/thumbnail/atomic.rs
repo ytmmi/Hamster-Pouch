@@ -41,3 +41,8 @@ pub(crate) fn commit(temp: &Path, target: &Path) -> HpResult<()> {
         }
     }
 }
+
+/// 同目录重命名（失败时保留源文件），供日志轮转等非临时文件操作复用，保持 `fs::rename` 单一入口。
+pub(crate) fn rename_in_place(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+}

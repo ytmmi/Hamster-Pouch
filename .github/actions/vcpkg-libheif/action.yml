@@ -106,14 +106,12 @@ runs:
         restore-keys: |
           vcpkg-${{ runner.os }}-${{ inputs.vcpkg-commit }}-
 
-    # 与 README「环境要求」给的命令逐字一致：
-    #   vcpkg install "libheif[aom]:x64-windows-static-md"
-    # `aom` 是 AVIF 解码器；libheif 端口的 default-features 含 `hevc`（x265）。
+    # 显式使用 [core,aom] 以剔除未使用的 GPL x265 编码器（libde265 仍在 core 中）。
     - name: 安装 libheif
       if: steps.cache.outputs.cache-hit != 'true'
       shell: pwsh
       run: |
-        & '${{ inputs.vcpkg-root }}/vcpkg.exe' install 'libheif[aom]:${{ inputs.triplet }}'
+        & '${{ inputs.vcpkg-root }}/vcpkg.exe' install 'libheif[core,aom]:${{ inputs.triplet }}'
         if ($LASTEXITCODE -ne 0) { throw "vcpkg install 失败（exit $LASTEXITCODE）" }
 
     # 负向自检：装完必须真的有头文件与静态库。少了这一步，缺件会推迟到 cargo

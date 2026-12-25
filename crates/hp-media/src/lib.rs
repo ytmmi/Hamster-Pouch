@@ -11,9 +11,11 @@
 
 mod artwork;
 mod cache;
+pub mod cache_gc;
 mod decode;
 mod dimensions;
 mod exif;
+pub mod heif_loader;
 mod hwaccel;
 mod lowres;
 mod palette;
@@ -35,6 +37,10 @@ pub use artwork::{
     find_sibling_cover, find_sibling_lyrics, find_sibling_with_exts,
 };
 pub use cache::{ThumbFormat, ThumbnailCache};
+pub use cache_gc::{
+    CachePartitionPolicy, GcReport, PartitionStats, clear_partition, rotate_log_if_needed,
+    stat_partition, sweep_partition, touch_mtime_throttled,
+};
 pub use decode::{decode_image_fallback, ensure_libheif_hooks};
 pub use dimensions::{
     apply_orientation, display_dimensions, header_dimensions, header_dimensions_and_orientation,

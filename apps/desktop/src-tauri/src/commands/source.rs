@@ -802,12 +802,28 @@ fn run_scan(
         .get_source(source_id)?
         .ok_or_else(|| HpError::NotFound(format!("媒体源不存在: {source_id}")))?;
 
+    let worker = state.doc_worker.clone();
+    let archive_manga_probe = Some(std::sync::Arc::new(move |p: &Path| {
+        worker
+            .call(
+                "manga.probe_archive",
+                serde_json::json!({ "path": p.to_string_lossy().to_string() }),
+            )
+            .ok()
+            .map(|res| {
+                res.get("has_images").and_then(|v| v.as_bool()) == Some(true)
+                    && res.get("encrypted").and_then(|v| v.as_bool()) != Some(true)
+            })
+            .unwrap_or(false)
+    }) as hp_scanner::ArchiveMangaProbe);
+
     let options = ScanOptions {
         full,
-        ffmpeg_bin: state.ffmpeg_bin.as_ref().clone(),
-        ffprobe_bin: state.ffprobe_bin.as_ref().clone(),
+        ffmpeg_bin: state.ffmpeg.ffmpeg_bin(),
+        ffprobe_bin: state.ffmpeg.ffprobe_bin(),
         thumbnail_cache: Some((*state.thumb_cache).clone()),
         video_timeout: SCAN_MEDIA_TIMEOUT,
+        archive_manga_probe,
     };
 
     let emit_app = app.clone();

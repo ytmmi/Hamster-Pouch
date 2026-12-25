@@ -17,12 +17,14 @@ mod music;
 mod player;
 mod program;
 mod stats;
+mod system;
 mod work;
 
 pub use music::*;
 pub use player::*;
 pub use program::*;
 pub use stats::*;
+pub use system::*;
 pub use work::*;
 
 /// repo.create / repo.open 返回。

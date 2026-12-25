@@ -301,10 +301,11 @@ fn run_scoped_scan(
 
     let options = ScanOptions {
         full: false,
-        ffmpeg_bin: state.ffmpeg_bin.as_ref().clone(),
-        ffprobe_bin: state.ffprobe_bin.as_ref().clone(),
+        ffmpeg_bin: state.ffmpeg.ffmpeg_bin(),
+        ffprobe_bin: state.ffmpeg.ffprobe_bin(),
         thumbnail_cache: Some((*state.thumb_cache).clone()),
         video_timeout: Duration::from_secs(30),
+        archive_manga_probe: None,
     };
 
     let task_id = control.task_id().to_string();

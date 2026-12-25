@@ -141,8 +141,8 @@ fn run_reanalyze(
 
     let options = ScanOptions {
         full: true,
-        ffmpeg_bin: state.ffmpeg_bin.as_ref().clone(),
-        ffprobe_bin: state.ffprobe_bin.as_ref().clone(),
+        ffmpeg_bin: state.ffmpeg.ffmpeg_bin(),
+        ffprobe_bin: state.ffmpeg.ffprobe_bin(),
         thumbnail_cache: Some((*state.thumb_cache).clone()),
         ..ScanOptions::default()
     };

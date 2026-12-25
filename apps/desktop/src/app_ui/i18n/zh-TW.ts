@@ -19,6 +19,7 @@ import { zhTWWork } from "./zh-TW.work";
 import { zhTWPreview } from "./zh-TW.preview";
 import { playerZhTW } from "./playerKeys";
 import { statsZhTW } from "./stats";
+import { systemStorageZhTW } from "./systemStorage";
 
 export const zhTW: Record<keyof DictZhCN, string> = {
   ...zhTWSource, ...ZH_TW_MUSIC,
@@ -29,6 +30,7 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   ...zhTWWork,
   ...zhTWPreview,
   ...playerZhTW,
+  ...systemStorageZhTW,
 
   "app.name": "倉鼠頰",
 

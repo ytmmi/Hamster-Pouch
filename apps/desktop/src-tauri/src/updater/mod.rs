@@ -83,6 +83,18 @@ pub(crate) struct ManifestAsset {
     pub sha256: String,
 }
 
+/// 允许随自更新差异替换的附属核心组件白名单（防止路径穿越）。
+pub(crate) const ALLOWED_COMPONENTS: [&str; 2] = ["hp-doc-worker.exe", "hp_heif.dll"];
+
+/// 线上 manifest 中的一条附属组件（`hp-doc-worker.exe` / `hp_heif.dll`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ManifestComponent {
+    pub name: String,
+    pub url: String,
+    pub size: Option<u64>,
+    pub sha256: String,
+}
+
 /// 线上 `latest.json`。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Manifest {
@@ -91,6 +103,8 @@ pub(crate) struct Manifest {
     pub published_at: String,
     pub exe: ManifestAsset,
     pub full_package: ManifestAsset,
+    pub lite_package: Option<ManifestAsset>,
+    pub components: Vec<ManifestComponent>,
     pub assets_rev: String,
     pub migrations: bool,
     pub notes_url: Option<String>,
@@ -127,6 +141,40 @@ impl Manifest {
         validate_download_url(&exe.url)?;
         validate_download_url(&full_package.url)?;
 
+        let lite_package = match v.get("lite_package") {
+            Some(val) if !val.is_null() => {
+                let asset = parse_asset(Some(val), "lite_package")?;
+                validate_download_url(&asset.url)?;
+                Some(asset)
+            }
+            _ => None,
+        };
+
+        let mut components = Vec::new();
+        if let Some(arr) = v.get("components").and_then(|x| x.as_array()) {
+            for (idx, item) in arr.iter().enumerate() {
+                let label = format!("components[{idx}]");
+                let name = item
+                    .get("name")
+                    .and_then(|x| x.as_str())
+                    .ok_or_else(|| UpdateError::ManifestInvalid(format!("{label}.name 缺失")))?
+                    .to_string();
+                if !ALLOWED_COMPONENTS.contains(&name.as_str()) {
+                    return Err(UpdateError::ManifestInvalid(format!(
+                        "{label}.name 不在允许列表中：{name}"
+                    )));
+                }
+                let asset = parse_asset(Some(item), &label)?;
+                validate_download_url(&asset.url)?;
+                components.push(ManifestComponent {
+                    name,
+                    url: asset.url,
+                    size: asset.size,
+                    sha256: asset.sha256,
+                });
+            }
+        }
+
         let migrations = v
             .get("migrations")
             .and_then(|x| x.as_bool())
@@ -142,6 +190,8 @@ impl Manifest {
             published_at,
             exe,
             full_package,
+            lite_package,
+            components,
             assets_rev,
             migrations,
             notes_url,
@@ -523,5 +573,40 @@ mod tests {
         let rev = compute_assets_rev(&a);
         assert_eq!(rev.len(), 16);
         assert!(rev.bytes().all(|x| matches!(x, b'0'..=b'9' | b'a'..=b'f')));
+    }
+
+    #[test]
+    fn manifest_parses_components_and_lite_package_and_rejects_bad_names() {
+        let base = "https://github.com/ytmmi/Hamster-Pouch/releases/download/v0.1.2-beta";
+        let valid = serde_json::json!({
+            "schema": 1,
+            "version": "0.1.2-beta",
+            "published_at": "2026-12-25T00:00:00Z",
+            "exe": { "url": format!("{base}/hamster-pouch-desktop.exe"), "size": 100, "sha256": sha('a') },
+            "full_package": { "url": format!("{base}/Hamster-Pouch-v0.1.2-beta-Windows-x64-Portable-Full.zip"), "sha256": sha('b') },
+            "lite_package": { "url": format!("{base}/Hamster-Pouch-v0.1.2-beta-Windows-x64-Portable-Lite.zip"), "sha256": sha('c') },
+            "components": [
+                { "name": "hp-doc-worker.exe", "url": format!("{base}/hp-doc-worker.exe"), "size": 50, "sha256": sha('d') },
+                { "name": "hp_heif.dll", "url": format!("{base}/hp_heif.dll"), "size": 60, "sha256": sha('e') }
+            ],
+            "assets_rev": "0123456789abcdef",
+            "migrations": false
+        });
+        let parsed = Manifest::parse(&valid.to_string()).expect("valid manifest must parse");
+        assert_eq!(parsed.components.len(), 2);
+        assert!(parsed.lite_package.is_some());
+
+        let evil = serde_json::json!({
+            "schema": 1,
+            "version": "0.1.2-beta",
+            "published_at": "2026-12-25T00:00:00Z",
+            "exe": { "url": format!("{base}/hamster-pouch-desktop.exe"), "size": 100, "sha256": sha('a') },
+            "full_package": { "url": format!("{base}/Hamster-Pouch-v0.1.2-beta-Windows-x64-Portable-Full.zip"), "sha256": sha('b') },
+            "components": [
+                { "name": "../evil.dll", "url": format!("{base}/evil.dll"), "size": 10, "sha256": sha('f') }
+            ],
+            "assets_rev": "0123456789abcdef"
+        });
+        assert!(Manifest::parse(&evil.to_string()).is_err());
     }
 }

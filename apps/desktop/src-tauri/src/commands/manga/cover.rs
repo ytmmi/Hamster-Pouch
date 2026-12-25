@@ -46,7 +46,6 @@ pub(crate) fn manga_cover(
     repo_id: String,
     file_id: String,
     state: State<AppState>,
-    app: tauri::AppHandle,
 ) -> ApiResponse<Option<MangaPageImageView>> {
     let custom = with_repo(&state, &repo_id, |db| {
         Ok(cover_image_view(db.get_file_cover(&file_id)?))
@@ -57,36 +56,62 @@ pub(crate) fn manga_cover(
 
     let lookup = with_repo(&state, &repo_id, |db| {
         let (row, abs) = resolve_manga_path(db, &file_id)?;
+        let abs_str = abs.to_string_lossy().to_string();
         let first_key = match row.media_type {
             MediaType::Archive => {
-                let probe = hp_manga::probe_archive(&abs)?;
-                if probe.encrypted {
+                let probe = state.doc_worker.call(
+                    "manga.probe_archive",
+                    serde_json::json!({ "path": abs_str }),
+                )?;
+                if probe.get("encrypted").and_then(|v| v.as_bool()) == Some(true) {
                     None
                 } else {
-                    probe.first_image_key.map(|k| (None, k))
+                    probe
+                        .get("first_image_key")
+                        .and_then(|v| v.as_str())
+                        .map(|k| (None, k.to_string()))
                 }
             }
             MediaType::Folder => {
-                let probe = hp_manga::probe_folder(&abs)?;
-                if let Some(first) = probe.first_image {
-                    Some((None, first))
-                } else if let Some(ch) = probe.chapters.first() {
-                    ch.cover_hint.clone().map(|hint| {
-                        let key = if ch.kind == hp_manga::ChapterKind::Folder {
+                let probe = state
+                    .doc_worker
+                    .call("manga.probe_folder", serde_json::json!({ "path": abs_str }))?;
+                if let Some(first) = probe.get("first_image").and_then(|v| v.as_str()) {
+                    Some((None, first.to_string()))
+                } else if let Some(ch) = probe
+                    .get("chapters")
+                    .and_then(|v| v.as_array())
+                    .and_then(|arr| arr.first())
+                {
+                    let ch_key = ch
+                        .get("key")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let kind = ch.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+                    ch.get("cover_hint").and_then(|v| v.as_str()).map(|hint| {
+                        let key = if kind == "folder" {
                             hint.split_once('/')
                                 .map(|(_, rest)| rest.to_string())
-                                .unwrap_or(hint)
+                                .unwrap_or_else(|| hint.to_string())
                         } else {
-                            hint
+                            hint.to_string()
                         };
-                        (Some(ch.key.clone()), key)
+                        (Some(ch_key), key)
                     })
                 } else {
                     None
                 }
             }
             MediaType::Pdf => {
-                let count = hp_manga::probe_pdf_page_count(&abs).unwrap_or(0);
+                let res = state
+                    .doc_worker
+                    .call(
+                        "manga.probe_pdf_page_count",
+                        serde_json::json!({ "path": abs_str }),
+                    )
+                    .unwrap_or(serde_json::Value::Null);
+                let count = res.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
                 if count > 0 {
                     Some((None, "0".into()))
                 } else {
@@ -101,10 +126,16 @@ pub(crate) fn manga_cover(
     api_from_hp(lookup.and_then(|(mt, abs, first_key)| {
         match first_key {
             None => Ok(None),
-            Some((ch_key, page_key)) => {
-                resolve_page_image(&app, mt, &file_id, &abs, ch_key.as_deref(), &page_key, 640)
-                    .map(Some)
-            }
+            Some((ch_key, page_key)) => resolve_page_image(
+                &state,
+                mt,
+                &file_id,
+                &abs,
+                ch_key.as_deref(),
+                &page_key,
+                640,
+            )
+            .map(Some),
         }
     }))
 }
@@ -159,7 +190,6 @@ pub(crate) fn manga_set_cover_from_page(
     chapter_key: Option<String>,
     page_key: String,
     state: State<AppState>,
-    app: tauri::AppHandle,
 ) -> ApiResponse<Option<MangaPageImageView>> {
     let lookup = with_repo(&state, &repo_id, |db| {
         let (row, abs) = resolve_manga_path(db, &file_id)?;
@@ -167,7 +197,7 @@ pub(crate) fn manga_set_cover_from_page(
     });
     let resolved = lookup.and_then(|(mt, abs)| {
         resolve_page_image(
-            &app,
+            &state,
             mt,
             &file_id,
             &abs,

@@ -48,8 +48,8 @@ check(
 // dev 用硬链接、release 用真实复制：两条调用必须分别传 true / false。
 check(
   "dev 包允许硬链接、release 包强制真实复制",
-  /placeBundledRuntime\(devDir,[^)]*true\)/.test(pkgText) &&
-    /placeBundledRuntime\(relDir,[^)]*false\)/.test(pkgText),
+  /placeBundledRuntime\(devDir,[^)]*true,\s*includeFfmpeg\)/.test(pkgText) &&
+    /placeBundledRuntime\(relDir,[^)]*false,\s*includeFfmpeg\)/.test(pkgText),
 );
 
 // ───────── B. 运行时子集规则自洽：bin\ 下 DLL 一个都不能漏 ─────────

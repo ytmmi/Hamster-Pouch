@@ -49,6 +49,8 @@ pub(crate) struct ReaderCtx<'a> {
     pub(crate) cache: &'a hp_media::ThumbnailCache,
     /// 内容哈希（缓存路径的键，也是纯文本锚点表的 `content_key`）。
     pub(crate) hash: &'a str,
+    /// 可选：PDF 文档解析独立工作进程客户端。
+    pub(crate) doc_worker: Option<&'a crate::doc_worker::DocWorkerClient>,
 }
 
 /// 空目录（非"书" / 无内容哈希）：**不是错误**。

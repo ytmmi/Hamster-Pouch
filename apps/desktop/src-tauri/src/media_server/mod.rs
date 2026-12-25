@@ -128,13 +128,13 @@ pub(crate) struct MediaServer {
     token: String,
     running: Arc<AtomicBool>,
     registry: Arc<Mutex<MediaRegistry>>,
-    ffmpeg_bin: Option<PathBuf>,
+    ffmpeg: Arc<crate::ffmpeg_resolver::FfmpegRuntime>,
     worker: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl MediaServer {
     /// 绑定 `127.0.0.1:0` 并启动后台 accept 循环。
-    pub(crate) fn start(ffmpeg_bin: Option<PathBuf>) -> io::Result<Self> {
+    pub(crate) fn start(ffmpeg: Arc<crate::ffmpeg_resolver::FfmpegRuntime>) -> io::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let port = listener.local_addr()?.port();
         listener.set_nonblocking(true)?;
@@ -145,7 +145,7 @@ impl MediaServer {
         let r_flag = Arc::clone(&running);
         let r_reg = Arc::clone(&registry);
         let r_tok = token.clone();
-        let r_ff = ffmpeg_bin.clone();
+        let r_ff = Arc::clone(&ffmpeg);
         let handle = std::thread::spawn(move || {
             http::serve_loop(listener, r_flag, r_tok, r_reg, r_ff);
         });
@@ -155,19 +155,19 @@ impl MediaServer {
             token,
             running,
             registry,
-            ffmpeg_bin,
+            ffmpeg,
             worker: Mutex::new(Some(handle)),
         })
     }
 
     /// 构造一个永远无法响应的占位实例（仅在端口绑定极端失败时兜底，避免启动崩溃）。
-    pub(crate) fn disabled(ffmpeg_bin: Option<PathBuf>) -> Self {
+    pub(crate) fn disabled(ffmpeg: Arc<crate::ffmpeg_resolver::FfmpegRuntime>) -> Self {
         Self {
             port: 0,
             token: String::new(),
             running: Arc::new(AtomicBool::new(false)),
             registry: Arc::new(Mutex::new(MediaRegistry::default())),
-            ffmpeg_bin,
+            ffmpeg,
             worker: Mutex::new(None),
         }
     }
@@ -341,14 +341,14 @@ impl MediaServer {
     }
 
     pub(crate) fn hwaccel_backend(&self) -> &'static str {
-        match self.ffmpeg_bin.as_deref() {
+        match self.ffmpeg.ffmpeg_bin().as_deref() {
             Some(bin) => hp_media::detect_best_hwaccel(bin),
             None => "none",
         }
     }
 
     pub(crate) fn hw_encoder_backend(&self) -> &'static str {
-        match self.ffmpeg_bin.as_deref() {
+        match self.ffmpeg.ffmpeg_bin().as_deref() {
             Some(bin) => hp_media::detect_best_hw_encoder(bin),
             None => "libx264",
         }
@@ -490,7 +490,12 @@ mod tests {
             return;
         }
 
-        let server = MediaServer::start(Some(ffmpeg)).expect("start media_server");
+        let rt = Arc::new(crate::ffmpeg_resolver::FfmpegRuntime::new(
+            root.to_path_buf(),
+            &ffmpeg.to_string_lossy(),
+            "",
+        ));
+        let server = MediaServer::start(rt).expect("start media_server");
         let file_key = server.register_file(
             sample,
             "av1".to_string(),
@@ -548,7 +553,8 @@ mod tests {
 
     #[test]
     fn lazy_pgs_track_serves_beyond_lru_without_404() {
-        let server = MediaServer::start(None).expect("start media_server");
+        let rt = Arc::new(crate::ffmpeg_resolver::FfmpegRuntime::missing_for_test());
+        let server = MediaServer::start(rt).expect("start media_server");
         let mut pal = [hp_media::PaletteEntry::default(); 256];
         pal[1] = hp_media::PaletteEntry {
             r: 255,

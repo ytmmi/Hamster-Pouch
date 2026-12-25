@@ -253,6 +253,7 @@ mod tests {
         use hp_plugin_host::SupervisionRegistry;
         use hp_scanner::Scanner;
         use std::sync::{Arc, Mutex};
+        let ffmpeg = Arc::new(crate::ffmpeg_resolver::FfmpegRuntime::missing_for_test());
         AppState {
             global_db: Arc::new(Mutex::new(Some(
                 GlobalDb::open(":memory:").expect("测试用内存全局库"),
@@ -260,8 +261,12 @@ mod tests {
             repo: Arc::new(Mutex::new(None)),
             tasks: Arc::new(TaskRegistry::new()),
             scanner: Arc::new(Scanner::new()),
-            ffmpeg_bin: Arc::new(None),
-            ffprobe_bin: Arc::new(None),
+            ffmpeg: Arc::clone(&ffmpeg),
+            doc_worker: Arc::new(crate::doc_worker::DocWorkerClient::new()),
+            cache_manager: Arc::new(crate::cache_manager::CacheManager::new(
+                std::path::PathBuf::from("Z:/none"),
+                crate::cache_manager::CachePolicyConfig::default(),
+            )),
             thumb_cache: Arc::new(ThumbnailCache::new(std::path::PathBuf::from("Z:/none"))),
             // 注：2026-10-18 起 `AppState` 不再有 `book_text`（整本正文缓存）字段——
             // 纯文本改为按窗口渐进读取，没有"整本"可缓存（用户需求 2）。
@@ -274,7 +279,7 @@ mod tests {
             // MCP 服务：本模块的用例不涉及，缺省（未运行）即可。
             mcp: Arc::new(crate::mcp::McpRuntime::new()),
             assistant: Arc::new(crate::assistant::AssistantRuntime::new()),
-            media_server: Arc::new(crate::media_server::MediaServer::disabled(None)),
+            media_server: Arc::new(crate::media_server::MediaServer::disabled(ffmpeg)),
         }
     }
 

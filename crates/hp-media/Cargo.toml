@@ -14,7 +14,7 @@ edition.workspace = true
 # （实测 58.7–71.4 ms/张 → 28.6 ms/张）。关掉后自动退回 ffmpeg 子进程编码（结果不变），
 # 再失败则退 JPEG——三级降级见 `thumbnail` 模块文档。
 [features]
-default = ["libheif", "libwebp"]
+default = ["libwebp"]
 libheif = ["dep:libheif-rs"]
 libwebp = ["dep:libwebp-sys"]
 
@@ -44,3 +44,7 @@ resvg = { version = "0.49", default-features = false, features = ["text", "svgz"
 # 保证"造出来的一定能被解"）；不进生产依赖树。
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 tempfile = "3"
+
+[[example]]
+name = "avif_threads"
+required-features = ["libheif"]

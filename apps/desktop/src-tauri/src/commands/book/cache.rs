@@ -128,24 +128,36 @@ pub(crate) fn parse_pdf_and_cache(
     source_path: &Path,
     cache: &hp_media::ThumbnailCache,
     hash: &str,
+    doc_worker: &crate::doc_worker::DocWorkerClient,
 ) -> HpResult<BookMetaCache> {
-    // 打不开（损坏 / 加密）= 没有元数据（不向上抛：面板回落文字封面即可）。
-    let meta = hp_pdf::read_pdf_meta(source_path).unwrap_or_default();
-
     cache.ensure_dir_for(hash)?;
+    let cover_target = cache.path_for_book_cover(hash, "jpg");
+    let res = doc_worker
+        .call(
+            "pdf.meta",
+            serde_json::json!({
+                "path": source_path.to_string_lossy().to_string(),
+                "cover_out": cover_target.to_string_lossy().to_string(),
+            }),
+        )
+        .unwrap_or(serde_json::Value::Null);
 
-    let cover_ext = match &meta.cover {
-        Some(cover) => {
-            let path = cache.path_for_book_cover(hash, cover.ext);
-            write_atomic(&path, &cover.bytes)?;
-            Some(cover.ext.to_string())
-        }
-        None => None,
-    };
+    let author = res
+        .get("author")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let description = res
+        .get("description")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let cover_ext = res
+        .get("cover_ext")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
 
     let record = BookMetaCache {
-        author: meta.author,
-        description: meta.description,
+        author,
+        description,
         cover_ext,
     };
     if let Ok(json) = serde_json::to_vec(&record) {

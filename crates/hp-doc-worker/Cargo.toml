@@ -1,0 +1,18 @@
+[package]
+name = "hp-doc-worker"
+version.workspace = true
+edition.workspace = true
+description = "PDF 与漫画压缩包解析独立子进程（隔离 hayro/unrar/sevenz 体积与崩溃）"
+
+[[bin]]
+name = "hp-doc-worker"
+path = "src/main.rs"
+
+[dependencies]
+hp-core = { path = "../hp-core" }
+hp-pdf = { path = "../hp-pdf" }
+hp-manga = { path = "../hp-manga" }
+hp-media = { path = "../hp-media" }
+image = "0.25"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

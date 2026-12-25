@@ -405,6 +405,7 @@ async function main(argv) {
   };
 
   try {
+    run("cargo", ["build", "--release", "-p", "hp-heif-ffi", "-p", "hp-doc-worker"], env);
     run("pnpm", ["--filter", "@hamster-pouch/desktop", "exec", "tauri", "build", "--no-bundle"], env);
   } catch (e) {
     writeVersion(plan.pipeline, before[plan.pipeline]);

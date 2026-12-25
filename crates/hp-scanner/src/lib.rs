@@ -26,7 +26,9 @@ pub use scan_compute::{
 pub use scan_pool::{PIXEL_BUDGET_MP, map_bounded, pixel_cost, worker_count};
 pub use scan_strategy::{CANDIDATE_MAX_DEPTH, StrategyResolver};
 pub use scan_task::DERIVATION_VERSION;
-pub use scanner::{ScanOptions, ScanOutcome, ScanPhase, ScanProgress, Scanner, file_stat};
+pub use scanner::{
+    ArchiveMangaProbe, ScanOptions, ScanOutcome, ScanPhase, ScanProgress, Scanner, file_stat,
+};
 pub use source_path::{SourceRootState, classify_source_root};
 pub use watcher::{
     KnownFile, SourceWatcher, WatchDecision, decide, is_relevant_event, relative_key,

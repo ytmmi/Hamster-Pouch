@@ -214,8 +214,8 @@ pub(crate) async fn player_media(
                 cov,
                 fav,
                 (*state.thumb_cache).clone(),
-                (*state.ffmpeg_bin).clone(),
-                (*state.ffprobe_bin).clone(),
+                state.ffmpeg.ffmpeg_bin(),
+                state.ffmpeg.ffprobe_bin(),
             ))
         })?;
 

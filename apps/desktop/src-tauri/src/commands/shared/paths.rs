@@ -44,10 +44,12 @@ pub(crate) fn debug_log(message: String) -> ApiResponse<()> {
         let dir = app_data_root().map_err(HpError::Io)?;
         std::fs::create_dir_all(&dir)
             .map_err(|e| HpError::Io(format!("创建应用数据目录失败: {e}")))?;
+        let log_path = dir.join("debug.log");
+        hp_media::rotate_log_if_needed(&log_path, 5 * 1024 * 1024);
         let mut file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(dir.join("debug.log"))
+            .open(&log_path)
             .map_err(|e| HpError::Io(format!("打开诊断日志失败: {e}")))?;
         writeln!(file, "{message}").map_err(|e| HpError::Io(format!("写入诊断日志失败: {e}")))
     })();
@@ -95,6 +97,7 @@ pub(crate) fn user_covers_dir() -> Result<PathBuf, String> {
 /// 为什么必须向上找：开发期 `tauri dev` 以 `apps/desktop/src-tauri` 为工作目录运行二进制，
 /// 打包后通常以 exe 所在目录为工作目录，而 `external-cli/` 位于仓库根 / exe 同级。
 /// 只按 cwd 拼一次相对路径会让两种布局**都**解析失败（表现为「未找到子进程可执行文件」）。
+#[cfg(any(debug_assertions, test))]
 pub(super) fn find_upwards(relative: &str) -> Option<PathBuf> {
     find_upwards_matching(relative, |p| p.is_file())
 }
@@ -150,6 +153,7 @@ pub(crate) fn bundled_plugins_dir() -> Option<PathBuf> {
 ///
 /// 环境变量一旦设置即**原样采信**（不因文件不存在而静默回退），
 /// 这样「路径写错」会在使用处如实报错，而不是悄悄换用另一个二进制。
+#[cfg(any(debug_assertions, test))]
 pub(crate) fn external_bin_path(env_key: &str, relative: &str) -> Option<PathBuf> {
     if let Some(p) = std::env::var_os(env_key) {
         return Some(PathBuf::from(p));
@@ -158,6 +162,7 @@ pub(crate) fn external_bin_path(env_key: &str, relative: &str) -> Option<PathBuf
 }
 
 /// 解析外部 CLI 可执行文件路径：环境变量优先，其次项目内 `external-cli/`。
+#[cfg(all(debug_assertions, not(test)))]
 pub(crate) fn external_bin(name: &str) -> Option<PathBuf> {
     let env_key = if name == "ffmpeg" {
         "HP_FFMPEG_BIN"

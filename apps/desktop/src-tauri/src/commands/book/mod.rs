@@ -105,9 +105,15 @@ pub(crate) async fn book_meta(
         let hash_for_task = hash.clone();
         let cache_for_task = cache.clone();
         let src_for_task = src_path.clone();
+        let worker_for_task = state.doc_worker.clone();
         let record = run_book_io("图书解析", move || match media_type {
-            // PDF：封面 = 第一页栅格化（`hp-pdf`）。
-            MediaType::Pdf => parse_pdf_and_cache(&src_for_task, &cache_for_task, &hash_for_task),
+            // PDF：封面 = 第一页栅格化（经 `hp-doc-worker`）。
+            MediaType::Pdf => parse_pdf_and_cache(
+                &src_for_task,
+                &cache_for_task,
+                &hash_for_task,
+                &worker_for_task,
+            ),
             // 文本类：EPUB 解 OPF 取内嵌封面；txt / md 本来就没有元数据。
             _ => parse_and_cache(&src_for_task, &cache_for_task, &hash_for_task),
         })
@@ -156,10 +162,12 @@ pub(crate) async fn book_content(
         // 一页所需的字节窗口，因此这里没有要跨请求保持的状态——`ReaderCtx` 只剩
         // "插图缓存 + 内容哈希"两个字段（见 `book/toc.rs`），构造它的理由与
         // `book_toc` 的同款注释一致（闭包按 `'static` 要求把借用移进去）。
+        let worker_for_task = state.doc_worker.clone();
         let read = run_book_io("正文读取", move || {
             let ctx = ReaderCtx {
                 cache: &cache,
                 hash: &hash,
+                doc_worker: Some(&worker_for_task),
             };
             read_page_by_media_type(media_type, &src_path, &ext, offset, &ctx)
         })

@@ -18,11 +18,14 @@ use hp_plugin_host::SupervisionRegistry;
 use hp_scanner::Scanner;
 use tauri::Manager;
 
-use commands::shared::{OpenRepo, external_bin};
+use commands::shared::OpenRepo;
 use tasks::TaskRegistry;
 
 mod assistant;
+mod cache_manager;
 mod commands;
+mod doc_worker;
+mod ffmpeg_resolver;
 mod file_drop_bridge;
 // 启动期 WebView2 GPU 偏好注入（默认独显优先，核显自动回退）。
 mod gpu_pref;
@@ -51,8 +54,9 @@ pub(crate) struct AppState {
     /// 取消/暂停/恢复（缺陷 0003）。取代了原来的全局 `scanning` + `task_cancel` 两个标志。
     pub(crate) tasks: Arc<TaskRegistry>,
     pub(crate) scanner: Arc<Scanner>,
-    pub(crate) ffmpeg_bin: Arc<Option<PathBuf>>,
-    pub(crate) ffprobe_bin: Arc<Option<PathBuf>>,
+    pub(crate) ffmpeg: Arc<ffmpeg_resolver::FfmpegRuntime>,
+    pub(crate) doc_worker: Arc<doc_worker::DocWorkerClient>,
+    pub(crate) cache_manager: Arc<cache_manager::CacheManager>,
     pub(crate) thumb_cache: Arc<ThumbnailCache>,
     /* 图书阅读器的单本纯文本解码缓存（`book_text`）**已删除**（2026-10-18）。
      *
@@ -99,23 +103,33 @@ fn resolve_data_dir(name: &str) -> PathBuf {
 
 fn make_state() -> AppState {
     // 缩略图缓存与插件安装目录与数据库同根：`<exe 同目录>\data\`（便携布局）。
+    let data_root = commands::shared::app_data_root().unwrap_or_else(|_| PathBuf::from("data"));
+    let app_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."));
     let thumb_root = resolve_data_dir("thumbnails");
     let plugin_root = resolve_data_dir("plugins");
     let _ = std::fs::create_dir_all(&thumb_root);
     let _ = std::fs::create_dir_all(&plugin_root);
-    let ffmpeg_bin = Arc::new(external_bin("ffmpeg"));
-    let ffprobe_bin = Arc::new(external_bin("ffprobe"));
-    let media_srv = media_server::MediaServer::start((*ffmpeg_bin).clone()).unwrap_or_else(|e| {
+    let ffmpeg = Arc::new(ffmpeg_resolver::FfmpegRuntime::new(app_dir, "", ""));
+    let doc_worker = Arc::new(doc_worker::DocWorkerClient::new());
+    let cache_manager = Arc::new(cache_manager::CacheManager::new(
+        data_root,
+        cache_manager::CachePolicyConfig::default(),
+    ));
+    let media_srv = media_server::MediaServer::start(Arc::clone(&ffmpeg)).unwrap_or_else(|e| {
         eprintln!("[media_server] 启动失败（直通/转封装流不可用）: {e}");
-        media_server::MediaServer::disabled((*ffmpeg_bin).clone())
+        media_server::MediaServer::disabled(Arc::clone(&ffmpeg))
     });
     AppState {
         global_db: Arc::new(Mutex::new(None)),
         repo: Arc::new(Mutex::new(None)),
         tasks: Arc::new(TaskRegistry::new()),
         scanner: Arc::new(Scanner::new()),
-        ffmpeg_bin,
-        ffprobe_bin,
+        ffmpeg,
+        doc_worker,
+        cache_manager,
         thumb_cache: Arc::new(ThumbnailCache::new(thumb_root)),
         plugin_root: Arc::new(plugin_root),
         panel_schema_cache: Arc::new(Mutex::new(hp_plugin_host::PanelSchemaCache::new())),
@@ -204,7 +218,10 @@ fn main() {
                     let state = handle.state::<AppState>();
                     if let Err(e) = commands::shared::ensure_global(&state) {
                         eprintln!("[plugin] 启动播种随包系统插件失败（不影响启动）: {e}");
+                    } else {
+                        commands::repo::apply_runtime_settings(&state);
                     }
+                    state.cache_manager.start();
                 });
             }
             // 按设置项应用内置 MCP 服务（D119）：缺省关闭，因此这里通常是空操作；
@@ -463,6 +480,10 @@ fn main() {
             // 启停由设置项 `mcp.*` 驱动。
             commands::mcp::mcp_status,
             commands::mcp::mcp_reload,
+            commands::cache::cache_stats,
+            commands::cache::cache_clean,
+            commands::ffmpeg::media_ffmpeg_status,
+            commands::ffmpeg::media_ffmpeg_test,
             // 「关于」页（D140）：运行时事实 + 用浏览器打开 GitHub。
             commands::app_info::app_info,
             commands::update::update_check,

@@ -74,7 +74,7 @@ mod video;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use atomic::{commit, temp_sibling};
+pub(crate) use atomic::{commit, rename_in_place, temp_sibling};
 pub use image_pipeline::{
     IMAGE_THUMB_DIM_LADDER, IMAGE_THUMB_MAX_DIM, IMAGE_THUMB_MAX_LADDER_DIM,
     IMAGE_THUMB_WEBP_QUALITY, encode_image_thumbnail, generate_image_preview,

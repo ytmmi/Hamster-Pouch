@@ -69,6 +69,24 @@ export const SETTING_KEYS = {
   backPanelShortcut: "ui.shortcut.backPanel",
   /** 打开「关于」页时自动检查一次 GitHub 新版本（D140，默认开）。 */
   autoCheckUpdate: "ui.autoCheckUpdate",
+  /** 漫画页面缓存上限（MiB，默认 512）。 */
+  cacheMangaMaxMB: "cache.mangaMaxMB",
+  /** 漫画页面缓存过期天数（默认 7）。 */
+  cacheMangaTtlDays: "cache.mangaTtlDays",
+  /** 缩略图缓存上限（MiB，默认 1024）。 */
+  cacheThumbMaxMB: "cache.thumbMaxMB",
+  /** 缩略图缓存过期天数（默认 30）。 */
+  cacheThumbTtlDays: "cache.thumbTtlDays",
+  /** 播放器字幕/字体缓存上限（MiB，默认 256）。 */
+  cachePlayerMaxMB: "cache.playerMaxMB",
+  /** 播放器缓存过期天数（默认 7）。 */
+  cachePlayerTtlDays: "cache.playerTtlDays",
+  /** 诊断日志轮转上限（MiB，默认 5）。 */
+  cacheLogMaxMB: "cache.logMaxMB",
+  /** 自定义 FFmpeg 可执行文件或目录路径（空 = 自动解析）。 */
+  ffmpegPath: "media.ffmpegPath",
+  /** 自定义 FFprobe 可执行文件或目录路径（空 = 自动派生或自动解析）。 */
+  ffprobePath: "media.ffprobePath",
 } as const;
 
 /** 默认主题：白天浅色。 */
@@ -307,6 +325,7 @@ export const SETTING_CATEGORIES = [
   "language",
   "mcp",
   "ai",
+  "system",
   "about",
 ] as const;
 export type SettingCategory = (typeof SETTING_CATEGORIES)[number];
@@ -725,6 +744,118 @@ export const SYSTEM_SETTING_DECLS: readonly SettingDecl[] = [
     default: true,
     keywords: ["ai", "sound", "audio", "notification", "提示音", "声音"],
     section_key: "settings.section.aiBehavior",
+  },
+  // 系统与存储：运行时缓存配额/TTL 清理、日志轮转与 FFmpeg 路径解析。
+  {
+    id: SETTING_KEYS.cacheMangaMaxMB,
+    category: "system",
+    owner: { kind: "system" },
+    title_key: "settings.system.cacheMangaMaxMB",
+    kind: "numberInput",
+    default: 512,
+    min: 64,
+    max: 32768,
+    step: 64,
+    keywords: ["cache", "manga", "storage", "缓存", "漫画", "空间", "上限"],
+    section_key: "settings.section.systemCache",
+  },
+  {
+    id: SETTING_KEYS.cacheMangaTtlDays,
+    category: "system",
+    owner: { kind: "system" },
+    title_key: "settings.system.cacheMangaTtlDays",
+    kind: "numberInput",
+    default: 7,
+    min: 1,
+    max: 365,
+    step: 1,
+    keywords: ["cache", "manga", "ttl", "days", "缓存", "漫画", "过期", "天数"],
+    section_key: "settings.section.systemCache",
+  },
+  {
+    id: SETTING_KEYS.cacheThumbMaxMB,
+    category: "system",
+    owner: { kind: "system" },
+    title_key: "settings.system.cacheThumbMaxMB",
+    kind: "numberInput",
+    default: 1024,
+    min: 128,
+    max: 65536,
+    step: 128,
+    keywords: ["cache", "thumbnail", "storage", "缓存", "缩略图", "空间", "上限"],
+    section_key: "settings.section.systemCache",
+  },
+  {
+    id: SETTING_KEYS.cacheThumbTtlDays,
+    category: "system",
+    owner: { kind: "system" },
+    title_key: "settings.system.cacheThumbTtlDays",
+    kind: "numberInput",
+    default: 30,
+    min: 1,
+    max: 365,
+    step: 1,
+    keywords: ["cache", "thumbnail", "ttl", "days", "缓存", "缩略图", "过期", "天数"],
+    section_key: "settings.section.systemCache",
+  },
+  {
+    id: SETTING_KEYS.cachePlayerMaxMB,
+    category: "system",
+    owner: { kind: "system" },
+    title_key: "settings.system.cachePlayerMaxMB",
+    kind: "numberInput",
+    default: 256,
+    min: 64,
+    max: 16384,
+    step: 64,
+    keywords: ["cache", "player", "subtitle", "font", "缓存", "播放器", "字幕", "字体"],
+    section_key: "settings.section.systemCache",
+  },
+  {
+    id: SETTING_KEYS.cachePlayerTtlDays,
+    category: "system",
+    owner: { kind: "system" },
+    title_key: "settings.system.cachePlayerTtlDays",
+    kind: "numberInput",
+    default: 7,
+    min: 1,
+    max: 365,
+    step: 1,
+    keywords: ["cache", "player", "ttl", "days", "缓存", "播放器", "过期", "天数"],
+    section_key: "settings.section.systemCache",
+  },
+  {
+    id: SETTING_KEYS.cacheLogMaxMB,
+    category: "system",
+    owner: { kind: "system" },
+    title_key: "settings.system.cacheLogMaxMB",
+    kind: "numberInput",
+    default: 5,
+    min: 1,
+    max: 100,
+    step: 1,
+    keywords: ["log", "debug", "rotate", "日志", "轮转", "上限"],
+    section_key: "settings.section.systemCache",
+  },
+  {
+    id: SETTING_KEYS.ffmpegPath,
+    category: "system",
+    owner: { kind: "system" },
+    title_key: "settings.system.ffmpegPath",
+    kind: "textInput",
+    default: "",
+    keywords: ["ffmpeg", "media", "video", "path", "路径", "视频", "转码"],
+    section_key: "settings.section.systemFfmpeg",
+  },
+  {
+    id: SETTING_KEYS.ffprobePath,
+    category: "system",
+    owner: { kind: "system" },
+    title_key: "settings.system.ffprobePath",
+    kind: "textInput",
+    default: "",
+    keywords: ["ffprobe", "media", "video", "path", "路径", "探测"],
+    section_key: "settings.section.systemFfmpeg",
   },
   // 更新检查（D140）。为什么放在「关于」大类而不是「界面」：这是**版本与更新**的
   // 事实区（版本号、构建时间、许可证、GitHub 链接都在同一屏），开关留在它旁边

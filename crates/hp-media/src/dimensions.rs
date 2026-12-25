@@ -24,6 +24,12 @@ use std::path::Path;
 /// 同一次读头：配额要的是"解码后有多少像素"，与方向无关；而索引要的是显示尺寸。
 pub fn header_dimensions(path: &Path) -> Option<(u32, u32)> {
     crate::ensure_libheif_hooks();
+    #[cfg(not(feature = "libheif"))]
+    if crate::decode::is_avif_family(path)
+        && let Ok(dims) = crate::heif_loader::probe_heif_dims(path)
+    {
+        return Some(dims);
+    }
     let reader = image::ImageReader::open(path)
         .ok()?
         .with_guessed_format()
@@ -44,6 +50,12 @@ pub fn header_dimensions_and_orientation(path: &Path) -> Option<((u32, u32), Opt
     crate::ensure_libheif_hooks();
     let mut reader = std::io::BufReader::new(std::fs::File::open(path).ok()?);
     let orientation = crate::exif::orientation_from_reader(&mut reader);
+    #[cfg(not(feature = "libheif"))]
+    if crate::decode::is_avif_family(path)
+        && let Ok(dims) = crate::heif_loader::probe_heif_dims(path)
+    {
+        return Some((dims, orientation));
+    }
     // 缓冲区已经把文件指针推到了预读位置，必须显式归零再交给 `image` 读头。
     std::io::Seek::seek(&mut reader, std::io::SeekFrom::Start(0)).ok()?;
     let dimensions = image::ImageReader::new(reader)

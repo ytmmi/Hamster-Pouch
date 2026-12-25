@@ -71,6 +71,7 @@ pub(crate) fn parse_args(args: &[String]) -> Option<ApplyArgs> {
 /// 替换 `target`，必要时还原。返回进程退出码（决策 7 的 helper 序列）。
 ///
 /// 只在 **Windows 之外的单元测试**里被直接调用；生产路径由 `run_helper` 走完整序列。
+#[cfg(test)]
 pub(crate) fn replace_exe(args: &ApplyArgs) -> Result<(), String> {
     let old = old_path(&args.target);
     // 第 2 步：删掉上一轮的 target.old，再把当前 target 改名成 target.old。
@@ -202,7 +203,84 @@ pub(crate) fn wait_for_parent(pid: u32, timeout: Duration) -> bool {
     }
 }
 
-/// 完整走一遍 helper 序列（决策 7）。
+/// 一组待原子替换的文件项（主 exe + 可选附属组件 `hp-doc-worker.exe` / `hp_heif.dll`）。
+#[derive(Debug, Clone)]
+pub(crate) struct SwapItem {
+    pub source: PathBuf,
+    pub target: PathBuf,
+}
+
+/// 原子替换一组文件：任一项失败即回滚本组所有已替换项。
+pub(crate) fn replace_group(items: &[SwapItem]) -> Result<(), String> {
+    let mut swapped: Vec<&SwapItem> = Vec::with_capacity(items.len());
+    for item in items {
+        let old = old_path(&item.target);
+        let _ = std::fs::remove_file(&old);
+        if item.target.exists()
+            && let Err(e) = retry(&RENAME_RETRIES, || std::fs::rename(&item.target, &old))
+        {
+            for done in swapped.into_iter().rev() {
+                let done_old = old_path(&done.target);
+                let _ = std::fs::rename(&done.target, &done.source);
+                if done_old.exists() {
+                    let _ = std::fs::rename(&done_old, &done.target);
+                }
+            }
+            return Err(format!("改名 {} → .old 失败：{e}", item.target.display()));
+        }
+        if let Err(e) = retry(&RENAME_RETRIES, || {
+            std::fs::rename(&item.source, &item.target)
+        }) {
+            if old.exists() {
+                let _ = std::fs::rename(&old, &item.target);
+            }
+            for done in swapped.into_iter().rev() {
+                let done_old = old_path(&done.target);
+                let _ = std::fs::rename(&done.target, &done.source);
+                if done_old.exists() {
+                    let _ = std::fs::rename(&done_old, &done.target);
+                }
+            }
+            write_last_error(&format!("替换失败，已整组还原：{e}"));
+            return Err(format!("替换 {} 失败：{e}", item.target.display()));
+        }
+        swapped.push(item);
+    }
+    Ok(())
+}
+
+/// 整组回滚（watchdog 超时或启动失败时调用）。
+pub(crate) fn rollback_group(items: &[SwapItem]) {
+    for item in items.iter().rev() {
+        let old = old_path(&item.target);
+        if old.exists() {
+            let _ = rollback(&item.target);
+        }
+    }
+}
+
+fn load_staged_components(staging_dir: &Path, target_dir: &Path) -> Vec<SwapItem> {
+    let mut out = Vec::new();
+    let pending_path = staging_dir.join("pending.json");
+    let Some(info) = super::download::PendingInfo::read(&pending_path) else {
+        return out;
+    };
+    for comp in info.components {
+        if !super::ALLOWED_COMPONENTS.contains(&comp.name.as_str()) {
+            continue;
+        }
+        let staged = staging_dir.join(&comp.name);
+        if staged.is_file() {
+            out.push(SwapItem {
+                source: staged,
+                target: target_dir.join(&comp.name),
+            });
+        }
+    }
+    out
+}
+
+/// 完整走一遍 helper 序列（决策 7，支持主 exe + 附属组件整组原子替换）。
 ///
 /// 返回进程退出码：成功 0、失败 1。
 pub(crate) fn run_helper(args: &ApplyArgs) -> i32 {
@@ -211,42 +289,49 @@ pub(crate) fn run_helper(args: &ApplyArgs) -> i32 {
         write_last_error("父进程 30 s 内未退出，放弃本次更新（未强制结束父进程）");
         return 1;
     }
-    // 第 2–4 步。
-    if let Err(e) = replace_exe(args) {
-        // 失败时把旧 exe 拉起来，用户至少还能用。
-        let _ = hp_media::hidden_command(&args.target).spawn();
-        eprintln!("[apply-update] {e}");
-        return 1;
-    }
-    // 第 5 步：拉起新 exe 并看护。工作目录 = 程序目录。
     let workdir = args
         .target
         .parent()
         .map(|p| p.to_path_buf())
         .unwrap_or_default();
+    let staging = updates_dir().join("staging");
+    let mut group = vec![SwapItem {
+        source: args.source.clone(),
+        target: args.target.clone(),
+    }];
+    group.extend(load_staged_components(&staging, &workdir));
+
+    // 第 2–4 步。
+    if let Err(e) = replace_group(&group) {
+        let _ = hp_media::hidden_command(&args.target).spawn();
+        eprintln!("[apply-update] {e}");
+        return 1;
+    }
+    // 第 5 步：拉起新 exe 并看护。工作目录 = 程序目录。
     let spawned = hp_media::hidden_command(&args.target)
         .current_dir(&workdir)
         .spawn();
     let Ok(mut child) = spawned else {
-        // 连启动都失败 ⇒ 立即回滚，别把用户留在"exe 换了但起不来"的状态。
-        let _ = rollback(&args.target);
+        rollback_group(&group);
         write_last_error("新版本无法启动，已自动回滚");
         let _ = hp_media::hidden_command(&args.target).spawn();
         return 1;
     };
     if watchdog_ok(WATCHDOG) {
-        // 成功：清掉回滚材料与暂存（此刻更新才算完成）。
-        let _ = std::fs::remove_file(old_path(&args.target));
+        // 成功：清掉整组回滚材料与暂存。
+        for item in &group {
+            let _ = std::fs::remove_file(old_path(&item.target));
+            let _ = std::fs::remove_file(&item.source);
+        }
         let dir = updates_dir();
         let _ = std::fs::remove_file(dir.join("staging").join("pending.json"));
         let _ = std::fs::remove_file(dir.join("staging").join("pending.exe"));
         let _ = std::fs::remove_file(dir.join("apply-ok.json"));
         0
     } else {
-        // 超时 ⇒ 杀掉刚拉起的进程，回滚，再拉旧版本。
         let _ = child.kill();
         let _ = child.wait();
-        let _ = rollback(&args.target);
+        rollback_group(&group);
         write_last_error("新版本 60 s 内未报告启动成功，已自动回滚");
         let _ = hp_media::hidden_command(&args.target).spawn();
         1
@@ -355,6 +440,58 @@ mod tests {
             "回滚后必须回到旧内容"
         );
         assert!(broken_path(&target).exists(), "残骸保留在 .broken");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replace_group_swaps_all_and_rolls_back_on_failure() {
+        let dir = std::env::temp_dir().join("hp-apply-group-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let exe_t = dir.join("app.exe");
+        let exe_s = dir.join("pending.exe");
+        let dll_t = dir.join("hp_heif.dll");
+        let dll_s = dir.join("staged_heif.dll");
+        std::fs::write(&exe_t, b"OLD_EXE").unwrap();
+        std::fs::write(&exe_s, b"NEW_EXE").unwrap();
+        std::fs::write(&dll_t, b"OLD_DLL").unwrap();
+        std::fs::write(&dll_s, b"NEW_DLL").unwrap();
+
+        let group = vec![
+            SwapItem {
+                source: exe_s.clone(),
+                target: exe_t.clone(),
+            },
+            SwapItem {
+                source: dll_s.clone(),
+                target: dll_t.clone(),
+            },
+        ];
+        replace_group(&group).expect("group swap should succeed");
+        assert_eq!(std::fs::read(&exe_t).unwrap(), b"NEW_EXE");
+        assert_eq!(std::fs::read(&dll_t).unwrap(), b"NEW_DLL");
+
+        rollback_group(&group);
+        assert_eq!(std::fs::read(&exe_t).unwrap(), b"OLD_EXE");
+        assert_eq!(std::fs::read(&dll_t).unwrap(), b"OLD_DLL");
+
+        // Mid-group failure: missing second source must roll back first item.
+        std::fs::write(&exe_s, b"NEW_EXE_2").unwrap();
+        let failing = vec![
+            SwapItem {
+                source: exe_s.clone(),
+                target: exe_t.clone(),
+            },
+            SwapItem {
+                source: dir.join("does_not_exist.dll"),
+                target: dll_t.clone(),
+            },
+        ];
+        assert!(replace_group(&failing).is_err());
+        assert_eq!(std::fs::read(&exe_t).unwrap(), b"OLD_EXE");
+        assert_eq!(std::fs::read(&dll_t).unwrap(), b"OLD_DLL");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

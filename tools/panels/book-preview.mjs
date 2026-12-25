@@ -964,11 +964,11 @@ check(
   (() => {
     const bridge = BOOK_BRIDGE_SRC;
     return (
-      // book.meta：PDF → `hp_pdf` 栅格化第一页；文本类 → `hp_book` 解 OPF。
+      // book.meta：PDF → 经 `hp-doc-worker` 栅格化第一页；文本类 → `hp_book` 解 OPF。
       /MediaType::Pdf => parse_pdf_and_cache/.test(bridge) &&
-        /hp_pdf::read_pdf_meta/.test(bridge) &&
+        /doc_worker[\s\S]*"pdf\.meta"/.test(bridge) &&
         // 封面与 EPUB **共用** `path_for_book_cover`（前端因此只有一条渲染路径）。
-        /path_for_book_cover\(hash, cover\.ext\)/.test(bridge) &&
+        /path_for_book_cover\(hash,/.test(bridge) &&
         // 解析放阻塞线程（栅格化实测 20–122 ms，不能占 IPC 线程）。
         /spawn_blocking/.test(bridge)
     );
@@ -983,13 +983,12 @@ check(
       // 因此扩展名被改掉的 PDF（`a.dat`）也会入库为 `media_type = pdf`；
       // 按扩展名分流会把它当 GBK 文本解码（满屏乱码）。
       /fn read_page_by_media_type\(/.test(bridge) &&
-        /if media_type == MediaType::Pdf \{\s*\n\s*return read_pdf_page/.test(bridge) &&
+        /if media_type == MediaType::Pdf \{[\s\S]{0,120}return read_pdf_page/.test(bridge) &&
         // 调用点把 `ReaderCtx`（正文缓存 + 落盘缓存）整体传下去：2026-10-16 起
         // 阅读器的整本缓存与查看器共用同一条分页实现。
         /read_page_by_media_type\(media_type, &src_path, &ext, offset, &ctx\)/.test(bridge) &&
         /fn read_pdf_page\(/.test(bridge) &&
-        /hp_pdf::render_page_jpeg/.test(bridge) &&
-        /hp_pdf::PDF_PAGE_WIDTH/.test(bridge) &&
+        /doc_worker\.call\([\s\S]*"pdf\.render_page"/.test(bridge) &&
         // 分页形态与 epub 一致：前端只有一套翻页与进度提示。
         /section_count: Some\(total\)/.test(bridge) &&
         /format: "pdf"\.into\(\)/.test(bridge) &&

@@ -96,6 +96,7 @@
 | **语言** | 语言列表 | 界面语言（`zh-CN` / `zh-TW` / `en`） |
 | **MCP** | 无（按**服务与权限**分节） | 内置 MCP 服务（模型上下文协议）：开关 `mcp.enabled`（缺省**关**）、监听端口 `mcp.port`（缺省 57321，仅绑 `127.0.0.1`）、写操作开关 `mcp.allowWrite`（缺省**关**，控制复制 / 移动 / 重命名 / 移入回收站） |
 | **AI** | 无（供应商管理 + 行为/压缩/安全分节） | AI 助手供应商配置（兼容 OpenAI / Anthropic `base_url`，密钥 DPAPI 加密存储）、长期记忆作用域 `ai.memoryScope`（预留，缺省 `repo`）、上下文压缩策略 `ai.compressionStrategy`（缺省 `hybrid`）与阈值 `ai.compressionTriggerTokens`（8192）、回退回合上限 `ai.undoTurnLimit`（10）与权限模式 `ai.permissionMode` |
+| **系统与存储** | 无（整块自渲染，含缓存清理与 FFmpeg 路径） | 运行时缓存治理（`cache.mangaMaxMB` 512 / `cache.mangaTtlDays` 7、`cache.thumbMaxMB` 1024 / `cache.thumbTtlDays` 30、`cache.playerMaxMB` 256 / `cache.playerTtlDays` 7、`cache.logMaxMB` 5，以及分区统计与一键清理 `cache.stats` / `cache.clean`）与 FFmpeg 路径配置（`media.ffmpegPath` / `media.ffprobePath`，优先级 `env > custom > bundled > system_path > missing`，实时探测与测试 `media.ffmpegStatus` / `media.ffmpegTest`） |
 | **关于** | 无（整块自渲染，见下） | 应用身份与**自我更新**：图标（直接用 `src-tauri/icons/icon.ico`，与 exe 内嵌图标同源）+ 名称 + 描述；构建时事实 `版本` / `构建时间` / `许可证` / `链接`（`app.info` 命令，**不进注册表**）；「更新」小节——更新状态 + `检查更新`（非最新时按钮改为「去 GitHub 更新」，跳转 Release 页）+ 自动检查更新开关 `ui.autoCheckUpdate`（缺省**开**） |
 
 - **大类是封闭枚举**：新增大类必须同时更新本表、宿主设置注册表与 i18n 文案。

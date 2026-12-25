@@ -129,6 +129,7 @@ fn main() {
         full,
         ffmpeg_bin: Some("external-cli/ffmpeg/bin/ffmpeg.exe".into()),
         ffprobe_bin: Some("external-cli/ffmpeg/bin/ffprobe.exe".into()),
+        archive_manga_probe: None,
         thumbnail_cache: cache.map(ThumbnailCache::new),
         video_timeout: std::time::Duration::from_secs(30),
     };

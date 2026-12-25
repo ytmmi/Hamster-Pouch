@@ -953,6 +953,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hp-doc-worker"
+version = "0.1.0"
+dependencies = [
+ "hp-core",
+ "hp-manga",
+ "hp-media",
+ "hp-pdf",
+ "image",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hp-dto"
 version = "0.1.0"
 dependencies = [
@@ -990,6 +1003,14 @@ dependencies = [
  "blake3",
  "hp-core",
  "image",
+]
+
+[[package]]
+name = "hp-heif-ffi"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "libheif-rs",
 ]
 
 [[package]]

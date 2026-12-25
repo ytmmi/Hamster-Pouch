@@ -1359,6 +1359,11 @@ hp-dto -> hp-core（跨层 DTO；由 ts-rs 生成 packages/shared-types）
 ## 漫画与作品档案模块（2026-12）
 
 - `crates/hp-manga/`：压缩包（ZIP/CBZ、7z/CB7、RAR/CBR）探测与按页读取、文件夹章节聚合、自然排序、PDF 桥接。
+- `crates/hp-heif-ffi/`：独立 C ABI 动态库（`hp_heif.dll`），隔离 `libheif` / `aom` / `libde265` 静态体积；宿主经 `hp-media/src/heif_loader.rs` 动态加载，缺失时降级 FFmpeg。
+- `crates/hp-doc-worker/`：独立常驻工作进程（`hp-doc-worker.exe`），经 stdin/stdout JSON-RPC 承载 `hp-pdf` 与 `hp-manga` 解析及漫画封面 `.thumb.webp` 压缩（60s 空闲退出、崩溃自动重启）。
+- `crates/hp-media/src/cache_gc.rs`：运行时缓存统计、TTL + 优先集 LRU 90% 水位清理、命中 `mtime` 节流续期与 `debug.log` 轮转。
+- `apps/desktop/src-tauri/src/{cache_manager,doc_worker,ffmpeg_resolver}.rs`：桌面端缓存后台治理、`hp-doc-worker` 客户端、FFmpeg 动态解析与热重载运行时。
+- `apps/desktop/src/app_ui/settings/SystemStoragePanel.tsx`：「全部设置 → 系统与存储」面板（缓存配额/清理与 FFmpeg 路径配置）。
 - `crates/hp-dto/src/work.rs`：漫画、作品档案、阅读会话与父子标签跨层 DTO。
 - `apps/desktop/src-tauri/src/commands/manga/`（`mod.rs` / `pages.rs` / `cover.rs`）：`manga.*` 命令族。
 - `apps/desktop/src-tauri/src/commands/work.rs`：`work.*` 命令族。

@@ -164,7 +164,7 @@ fn classify(manifest: &Manifest) -> Result<UpdateStatus, updater::UpdateError> {
 // ── 本地资产指纹（决策 4 的**读取方**）──
 
 /// 需要纳入指纹的相对路径（与 RFC 0012 §3 的写入方逐项一致）。
-const ASSET_DIRS: [&str; 2] = ["external-cli", "plugins/system"];
+const ASSET_DIRS: [&str; 1] = ["plugins/system"];
 /// 基底词库是单文件，不是目录。
 const ASSET_FILE: &str = "data/system/tag_lib_base.sqlite3";
 
@@ -288,18 +288,59 @@ pub(crate) async fn update_download(app: tauri::AppHandle) -> ApiResponse<()> {
 
     match updater::download::download(&manifest.exe, &mut emit) {
         Ok(done) => {
+            let staging_dir = done
+                .path
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| std::path::PathBuf::from("."));
+            let exe_dir = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                .unwrap_or_default();
+
+            // 差异下载发生变化的附属核心组件（hp-doc-worker.exe / hp_heif.dll）。
+            let mut staged_components = Vec::new();
+            for comp in &manifest.components {
+                let local_path = exe_dir.join(&comp.name);
+                let local_matches = local_path.is_file()
+                    && std::fs::read(&local_path)
+                        .map(|b| updater::sha256_hex(&b) == comp.sha256)
+                        .unwrap_or(false);
+                if local_matches {
+                    continue;
+                }
+                let asset = updater::ManifestAsset {
+                    url: comp.url.clone(),
+                    size: comp.size,
+                    sha256: comp.sha256.clone(),
+                };
+                let comp_done = match updater::download::download(&asset, &mut emit) {
+                    Ok(d) => d,
+                    Err(e) => return api_err(ApiError::new(e.code(), e.to_string())),
+                };
+                let target_staged = staging_dir.join(&comp.name);
+                if let Err(e) = std::fs::rename(&comp_done.path, &target_staged) {
+                    return api_err(ApiError::new(
+                        "update_download_failed",
+                        format!("暂存组件 {} 失败：{e}", comp.name),
+                    ));
+                }
+                staged_components.push(updater::download::PendingComponent {
+                    name: comp.name.clone(),
+                    sha256: comp_done.sha256,
+                    size: comp_done.size,
+                });
+            }
+
             let info = updater::download::PendingInfo {
                 version: manifest.version.clone(),
                 sha256: done.sha256.clone(),
                 size: done.size,
                 downloaded_at: now_iso8601(),
                 assets_rev: manifest.assets_rev.clone(),
+                components: staged_components,
             };
-            let pending_json = done
-                .path
-                .parent()
-                .map(|p| p.join("pending.json"))
-                .unwrap_or_else(|| std::path::PathBuf::from("pending.json"));
+            let pending_json = staging_dir.join("pending.json");
             if let Err(e) = std::fs::write(&pending_json, info.to_json()) {
                 return api_err(ApiError::new(
                     "update_download_failed",

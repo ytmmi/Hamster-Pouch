@@ -87,6 +87,12 @@ pub(crate) fn is_avif_family(path: &Path) -> bool {
 /// 只读**头部**尺寸（libheif hook 的容器解析，不整帧解码）；读不到返回 `false`
 ///（按常规尺寸处理，宁可进程内解码也不误伤正确性）。
 pub(crate) fn is_huge_avif_family(src: &Path) -> bool {
+    #[cfg(not(feature = "libheif"))]
+    {
+        if let Ok((w, h)) = crate::heif_loader::probe_heif_dims(src) {
+            return (u64::from(w) * u64::from(h)) > LIBHEIF_FULL_RES_MAX_MP * 1_000_000;
+        }
+    }
     let Ok(reader) = image::ImageReader::open(src) else {
         return false;
     };
@@ -286,6 +292,12 @@ pub fn decode_image_fallback(
             ))
         });
     }
+    #[cfg(not(feature = "libheif"))]
+    if is_avif_family(src)
+        && let Ok(img) = crate::heif_loader::decode_heif_file(src)
+    {
+        return Ok(img);
+    }
     match image::open(src) {
         Ok(img) => Ok(img),
         Err(inproc_err) => {
@@ -369,13 +381,14 @@ mod tests {
 
         let img = decode_image_fallback(&src, Some(&ffmpeg), 256, Duration::from_secs(30))
             .expect("AVIF 应能解码");
-        // `libheif` 特性下走进程内（aom）**全分辨率**解码；关闭特性时走 ffmpeg
+        // `libheif` 特性或动态加载 `hp_heif.dll` 可用时走**全分辨率**解码；否则走 ffmpeg
         // 有界兜底（长边 256）。
-        let (expect_w, expect_h) = if cfg!(feature = "libheif") {
-            (640, 480)
-        } else {
-            (256, 192)
-        };
+        let (expect_w, expect_h) =
+            if cfg!(feature = "libheif") || crate::heif_loader::is_available() {
+                (640, 480)
+            } else {
+                (256, 192)
+            };
         assert_eq!(
             (img.width(), img.height()),
             (expect_w, expect_h),

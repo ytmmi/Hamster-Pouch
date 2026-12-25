@@ -31,8 +31,8 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** 纳入指纹的目录（相对包根）。 */
-export const ASSET_DIRS = ["external-cli", "plugins/system"];
+/** 纳入指纹的目录（相对包根）。不含 `external-cli`，使 Full/Lite 与删 FFmpeg 包指纹一致。 */
+export const ASSET_DIRS = ["plugins/system"];
 /** 纳入指纹的单文件（相对包根）。 */
 export const ASSET_FILES = ["data/system/tag_lib_base.sqlite3"];
 
