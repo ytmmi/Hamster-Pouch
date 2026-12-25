@@ -104,6 +104,7 @@ export function useMediaSelection(
         app.dispatch({
           trigger: "selection_change",
           target: {
+            panelId: "media",
             mediaType: file.media_type,
             fileId: file.id,
             marks: [...(getEffectiveMarks ? getEffectiveMarks(file) : file.marks)],
@@ -155,6 +156,7 @@ export function useMediaSelection(
       app.dispatch({
         trigger: "click",
         target: {
+          panelId: "media",
           mediaType: file.media_type,
           fileId: file.id,
           marks: [...(getEffectiveMarks ? getEffectiveMarks(file) : file.marks)],
@@ -170,6 +172,7 @@ export function useMediaSelection(
       app.dispatch({
         trigger: "double_click",
         target: {
+          panelId: "media",
           mediaType: file.media_type,
           fileId: file.id,
           marks: [...(getEffectiveMarks ? getEffectiveMarks(file) : file.marks)],

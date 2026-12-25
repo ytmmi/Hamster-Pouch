@@ -29,7 +29,13 @@ const { BUILTIN_PANEL_SPECS, SYSTEM_SETTING_DECLS } = config;
 const str = (v) => '"' + String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 const optStr = (v) => (v === undefined || v === null ? "None" : "Some(" + str(v) + ")");
 const scopeRust = (scope) => (scope === "repo" ? "SettingScope::Repo" : "SettingScope::App");
-const optionsRust = (options) => "&[" + (options ?? []).map((o) => str(o.value)).join(", ") + "]";
+const optionsRust = (options) => {
+  const inner = (options ?? []).map((o) => str(o.value)).join(", ");
+  const single = "&[" + inner + "]";
+  return ("        options: " + single + ",").length > 85
+    ? "&[\n            " + inner + ",\n        ]"
+    : single;
+};
 
 /** 一条 `SettingDeclFact` 字面量（字段顺序与结构体定义一致，rustfmt 不再改动）。 */
 function fact(decl) {

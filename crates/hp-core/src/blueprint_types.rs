@@ -205,6 +205,7 @@ pub fn class_media_types_for_panel(panel_id: &str) -> &'static [&'static str] {
         "mangapreview" => &PANEL_CLASS_TYPES_MANGAPREVIEW,
         "mangaprofile" => &PANEL_CLASS_TYPES_MANGAPROFILE,
         "bookprofile" => &PANEL_CLASS_TYPES_BOOKPROFILE,
+        "musicpreview" => &PANEL_CLASS_TYPES_MUSICPREVIEW,
         _ => &CLASS_MEDIA_TYPES,
     }
 }
@@ -230,6 +231,7 @@ pub fn class_media_type_default_for_panel(panel_id: &str) -> &'static str {
         "mangapreview" => "unlimited",
         "mangaprofile" => "button",
         "bookprofile" => "button",
+        "musicpreview" => "audio",
         _ => "image",
     }
 }
@@ -245,6 +247,9 @@ const PANEL_CLASS_TYPES_ALBUMS: [&str; 3] = ["unlimited", "album", "empty"];
 
 /// 源面板的类目类型域：面板条目就是源目录（首尾是 D136 的两端档位）。
 const PANEL_CLASS_TYPES_SOURCES: [&str; 3] = ["unlimited", "source", "empty"];
+
+/// 音乐预览的类目类型域：只收音频（首尾是 D136 的两端档位）。
+const PANEL_CLASS_TYPES_MUSICPREVIEW: [&str; 3] = ["unlimited", "audio", "empty"];
 
 /// 程序预览的类目类型域：支持「无限制 / 程序 / 空」。
 ///

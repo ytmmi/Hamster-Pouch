@@ -689,6 +689,7 @@ export const PANEL_CLASS_MEDIA_TYPE_DOMAINS: Readonly<
   mangapreview: ["unlimited", "folder", "archive", "pdf", "empty"],
   mangaprofile: ["unlimited", "button", "image", "tag", "empty"],
   bookprofile: ["unlimited", "button", "image", "tag", "empty"],
+  musicpreview: ["unlimited", "audio", "empty"],
 };
 
 /**
@@ -715,6 +716,7 @@ export const PANEL_CLASS_MEDIA_TYPE_DEFAULTS: Readonly<Record<string, BlueprintM
   mangapreview: "unlimited",
   mangaprofile: "button",
   bookprofile: "button",
+  musicpreview: "audio",
 };
 
 /**

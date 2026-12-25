@@ -262,14 +262,22 @@ export function useBlueprintExecutor(deps: BlueprintExecutorDeps): BlueprintExec
             status(e instanceof Error ? e.message : String(e), "error");
           });
       },
-      playFile: (fileId: string, mediaType?: string) => {
+      playFile: (fileId: string, mediaType?: string, targetPanelId?: string) => {
         // 双击媒体 = 显示对应面板并播放：两个面板都是 DOM `<video>`（与查看器同构，
         // 见 RFC 0005 2026-09 决策更新），libmpv 原生窗口方案已退役。这里只投递
         // "播放哪个文件"的请求，由面板自行解析路径并播放；不再有 EMBED_NOT_READY
         // 时序竞争（旧实现 `docs/issues/0001`）。
         //
-        // 分流（D166）：**音频进音乐播放器**（独立面板，有自己的队列/歌词/样式），
-        // 其余（视频）进媒体播放器。两条通道分开，同时开着也不会互相抢 `src`。
+        // 精准路由：优先尊重动作目标面板（`c_player` 走媒体播放器，`c_music` 走音乐播放器）；
+        // 无明确目标时按 `mediaType` 回退（音频进音乐播放器，其余进媒体播放器）。
+        if (targetPanelId === "player") {
+          requestPlayerPlay(fileId);
+          return;
+        }
+        if (targetPanelId === "music") {
+          requestMusicPlay(fileId);
+          return;
+        }
         if (mediaType === "audio") {
           requestMusicPlay(fileId);
           return;

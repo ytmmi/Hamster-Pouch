@@ -150,6 +150,15 @@ export const DEFAULT_BLUEPRINT: BlueprintGraph = {
     { key: "a_open_mangareader", type: "action", layer: "l_main", op: "open", target: "c_mr", payload: { panel: "mangareader" }, position: { x: 1237, y: 2160 } },
     { key: "o_mf_preview", type: "object", layer: "l_main", class: "k_mf_btn", scope: "preview", position: { x: 637, y: 2330 } },
     { key: "e_mf_preview", type: "event", layer: "l_main", trigger: "click", target: "o_mf_preview", position: { x: 937, y: 2330 } },
+    // v12：音乐预览（musicpreview）与音乐播放器、相册 music 标记默认联动链。
+    { key: "c_musicpreview", type: "control", layer: "l_main", panel_id: "musicpreview", title_key: "panel.musicpreview", position: { x: 337, y: 2670 } },
+    { key: "k_mp_audio", type: "class", layer: "l_main", control: "c_musicpreview", media_type: "audio", position: { x: 637, y: 2670 } },
+    { key: "o_mp_aud_dbl", type: "object", layer: "l_main", class: "k_mp_audio", scope: "double_clicked", position: { x: 937, y: 2670 } },
+    { key: "e_mp_aud_dbl", type: "event", layer: "l_main", trigger: "double_click", target: "o_mp_aud_dbl", position: { x: 1237, y: 2670 } },
+    { key: "a_mp_play_music", type: "action", layer: "l_main", op: "show", target: "c_music", payload: { play: true }, position: { x: 1537, y: 2670 } },
+    { key: "o_1_music", type: "mark", layer: "l_main", mark: "music", object: "o_1", position: { x: 1537, y: 2500 } },
+    { key: "o_1_music_event", type: "event", layer: "l_main", trigger: "click", target: "o_1_music", position: { x: 1837, y: 2500 } },
+    { key: "o_1_music_show", type: "action", layer: "l_main", op: "show", target: "c_musicpreview", position: { x: 2137, y: 2500 } },
     // 层 l_2（界面 2）：3 节点
     { key: "ui_2", type: "interface", layer: "l_2", position: { x: 153.33969130004868, y: 1450 } },
     { key: "c_1_2", type: "control", layer: "l_2", panel_id: "sources", position: { x: 753.3396913000487, y: 1450 } },
@@ -236,6 +245,15 @@ export const DEFAULT_BLUEPRINT: BlueprintGraph = {
     { from: "k_mf_btn", to: "o_mf_preview", kind: "contains", order: 80 },
     { from: "o_mf_preview", to: "e_mf_preview", kind: "on", order: 81 },
     { from: "e_mf_preview", to: "a_open_mangareader", kind: "fires", order: 82 },
+    // v12：音乐预览挂在 g_media 下，双击音频打开音乐播放器并播放；相册 music 标记打开音乐预览。
+    { from: "g_media", to: "c_musicpreview", kind: "contains", order: 83 },
+    { from: "c_musicpreview", to: "k_mp_audio", kind: "contains", order: 84 },
+    { from: "k_mp_audio", to: "o_mp_aud_dbl", kind: "contains", order: 85 },
+    { from: "o_mp_aud_dbl", to: "e_mp_aud_dbl", kind: "on", order: 86 },
+    { from: "e_mp_aud_dbl", to: "a_mp_play_music", kind: "fires", order: 87 },
+    { from: "o_1", to: "o_1_music", kind: "contains", order: 88 },
+    { from: "o_1_music", to: "o_1_music_event", kind: "on", order: 89 },
+    { from: "o_1_music_event", to: "o_1_music_show", kind: "fires", order: 90 },
     // `c_pf` 只作为 `a_open_profile` 的 target 存在（`open` 的 target 允许 `control`，D269），
     // 因此**没有**入边：它不挂在任何布局块 / 标签组下——`open` 会在面板不存在时按需创建，
     // 这正是"默认图上不必先有一个控件实例"的语义（否则 `show` 就够了）。

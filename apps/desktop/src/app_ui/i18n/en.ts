@@ -11,6 +11,7 @@
 
 import type { DictZhCN } from "./zh-CN";
 import { enSource } from "./en.source";
+import { EN_MUSIC } from "./en.music";
 import { enProgram } from "./en.program";
 import { enMediaColor } from "./en.mediaColor";
 import { playerEn } from "./playerKeys";
@@ -21,7 +22,7 @@ import { enPreview } from "./en.preview";
 import { statsEn } from "./stats";
 
 export const en: Record<keyof DictZhCN, string> = {
-  ...enSource,
+  ...enSource, ...EN_MUSIC,
   ...enProgram,
   ...enMediaColor,
   ...enAi,
@@ -86,6 +87,7 @@ export const en: Record<keyof DictZhCN, string> = {
   "panel.tags": "Tags / Rating",
   "panel.color": "Color Reference",
   "panel.player": "Media Player",
+  "panel.musicpreview": "Music Preview",
   "panel.music": "Music Player",
   "panel.programpreview": "Program Preview",
   "panel.programprofile": "Program Profile",

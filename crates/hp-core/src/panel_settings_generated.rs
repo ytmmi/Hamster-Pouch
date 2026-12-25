@@ -837,6 +837,45 @@ pub const PANEL_SETTING_DECLS: &[SettingDeclFact] = &[
         options: &[],
         requires_capability: None,
     },
+    // 面板 musicpreview（panel.musicpreview.*）
+    SettingDeclFact {
+        id: "view",
+        owner_kind: "panel",
+        owner_id: Some("musicpreview"),
+        kind: "select",
+        scope: SettingScope::App,
+        options: &["card", "cover", "list"],
+        requires_capability: None,
+    },
+    SettingDeclFact {
+        id: "coverSize",
+        owner_kind: "panel",
+        owner_id: Some("musicpreview"),
+        kind: "numberInput",
+        scope: SettingScope::App,
+        options: &[],
+        requires_capability: None,
+    },
+    SettingDeclFact {
+        id: "sortKey",
+        owner_kind: "panel",
+        owner_id: Some("musicpreview"),
+        kind: "select",
+        scope: SettingScope::App,
+        options: &[
+            "name", "title", "artist", "album", "mtime", "size", "duration", "ext",
+        ],
+        requires_capability: None,
+    },
+    SettingDeclFact {
+        id: "sortDir",
+        owner_kind: "panel",
+        owner_id: Some("musicpreview"),
+        kind: "select",
+        scope: SettingScope::App,
+        options: &["asc", "desc"],
+        requires_capability: None,
+    },
     // 面板 music（panel.music.*）
     SettingDeclFact {
         id: "autoPauseOnTabSwitch",

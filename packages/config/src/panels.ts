@@ -15,6 +15,7 @@
  */
 
 import { PLAYER_PANEL_SETTINGS } from "./playerPanelSettings";
+import { MUSIC_PREVIEW_PANEL_SETTINGS } from "./musicPreviewPanelSettings";
 
 /** 面板分类（封闭枚举 + 兜底 `other`；第 3 节）。 */
 export const PANEL_CATEGORIES = ["source", "media", "info", "system", "other"] as const;
@@ -180,6 +181,7 @@ export const BUILTIN_PANEL_IDS = [
   "tagtable",
   "color",
   "player",
+  "musicpreview",
   "music",
   // 程序实体域（D262，2026-12-08）：预览（磁贴总览）+ 档案（单程序展开页）。
   // id 必须是**纯小写字母**（`tools/panels/shared.mjs` 用 `/^ {2}([a-z]+):/gm`
@@ -687,6 +689,7 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
     origin: SYSTEM_ORIGIN,
     settings: PLAYER_PANEL_SETTINGS,
   },
+  { id: "musicpreview", titleKey: "panel.musicpreview", category: "media", hasClass: true, blueprintNode: "control", origin: SYSTEM_ORIGIN, settings: MUSIC_PREVIEW_PANEL_SETTINGS },
   {
     // 音乐播放器（2026-11-13 / D166）：**独立面板**，只处理 `media_type === "audio"`。
     // 面板自己的音量与自动暂停，与媒体播放器面板互不干扰（两个面板可以同时开着）。

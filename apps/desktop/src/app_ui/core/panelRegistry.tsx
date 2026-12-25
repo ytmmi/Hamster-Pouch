@@ -33,6 +33,7 @@ import { MangaProfilePanel } from "../panels/mangaprofile/MangaProfilePanel";
 import { MangaReaderPanel } from "../panels/mangareader/MangaReaderPanel";
 import { MediaPlayerPanel } from "../panels/MediaPlayerPanel";
 import { MusicPlayerPanel } from "../panels/MusicPlayerPanel";
+import { MusicPreviewPanel } from "../panels/musicpreview/MusicPreviewPanel";
 import { MediaPreviewPanel } from "../panels/MediaPreviewPanel";
 import { MetadataPanel } from "../panels/MetadataPanel";
 import { PluginPanel } from "../panels/PluginPanel";
@@ -100,6 +101,8 @@ const RENDERERS: Record<BuiltinPanelId, (ctx: PanelRenderCtx) => JSX.Element> = 
   // 媒体播放器（视频）持有面板设置（`player.volume` / `autoPauseOnTabSwitch`），
   // 需要激活状态凑齐四条热加载触发源。
   player: (ctx) => <MediaPlayerPanel api={ctx.api} />,
+  // 音乐预览面板：默认视图为 1:1 正方形封面卡片，联动音乐播放器。
+  musicpreview: (ctx) => <MusicPreviewPanel api={ctx.api} />,
   // 音乐播放器（D166）：**独立面板**，同样持有自己的面板设置（样式 / 音量 / 自动暂停）。
   music: (ctx) => <MusicPlayerPanel api={ctx.api} />,
   // 程序预览（D262）：持有面板设置（视图 / 图标尺寸 / 显示名 / 排序），需要激活状态

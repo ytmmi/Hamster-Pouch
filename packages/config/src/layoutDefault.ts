@@ -72,6 +72,7 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
                 "media",
                 "imageviewer",
                 "player",
+                "musicpreview",
                 "music",
                 "mangapreview",
                 "mangareader",
@@ -87,7 +88,7 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
                   "label": "媒体",
                   "color": "blue",
                   "collapsed": false,
-                  "panelIds": ["media", "imageviewer", "player", "music"]
+                  "panelIds": ["media", "imageviewer", "player", "musicpreview", "music"]
                 },
                 {
                   "id": "tg_manga",
@@ -201,6 +202,12 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
       "player": {
         "id": "player",
         "contentComponent": "player",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "musicpreview": {
+        "id": "musicpreview",
+        "contentComponent": "musicpreview",
         "minimumHeight": 22,
         "minimumWidth": 6
       },
@@ -364,6 +371,7 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
                   "media",
                   "imageviewer",
                   "player",
+                  "musicpreview",
                   "music",
                   "mangapreview",
                   "mangareader",
@@ -379,7 +387,7 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
                     "label": "媒体",
                     "color": "blue",
                     "collapsed": false,
-                    "panelIds": ["media", "imageviewer", "player", "music"]
+                    "panelIds": ["media", "imageviewer", "player", "musicpreview", "music"]
                   },
                   {
                     "id": "tg_manga",
@@ -493,6 +501,12 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
       "player": {
         "id": "player",
         "contentComponent": "player",
+        "minimumHeight": 22,
+        "minimumWidth": 6
+      },
+      "musicpreview": {
+        "id": "musicpreview",
+        "contentComponent": "musicpreview",
         "minimumHeight": 22,
         "minimumWidth": 6
       },

@@ -6,9 +6,10 @@ import { zhCNAi } from "./zh-CN.ai";
 import { zhCNIface } from "./zh-CN.iface";
 import { zhCNWork } from "./zh-CN.work";
 import { zhCNPreview } from "./zh-CN.preview";
+import { ZH_CN_MUSIC } from "./zh-CN.music";
 import { statsZhCN } from "./stats"; import { playerZhCN } from "./playerKeys";
 export const zhCN = {
-  ...zhCNSource, ...zhCNProgram, ...zhCNMediaColor, ...zhCNAi, ...zhCNIface, ...zhCNWork, ...zhCNPreview, ...playerZhCN,
+  ...zhCNSource, ...zhCNProgram, ...zhCNMediaColor, ...zhCNAi, ...zhCNIface, ...zhCNWork, ...zhCNPreview, ...ZH_CN_MUSIC, ...playerZhCN,
 
   "app.name": "仓鼠颊",
 
@@ -69,6 +70,7 @@ export const zhCN = {
   "panel.tags": "标签/评分",
   "panel.color": "色彩参考",
   "panel.player": "媒体播放器",
+  "panel.musicpreview": "音乐预览",
   "panel.music": "音乐播放器",
   "panel.programpreview": "程序预览",
   "panel.programprofile": "程序档案",

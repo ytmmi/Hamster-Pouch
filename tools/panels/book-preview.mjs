@@ -421,6 +421,7 @@ check(
       mangapreview: "unlimited",
       mangaprofile: "button",
       bookprofile: "button",
+      musicpreview: "audio",
     }) &&
     JSON.stringify(config.PANEL_CLASS_MEDIA_TYPES) ===
       JSON.stringify(config.PANEL_CLASS_MEDIA_TYPE_DEFAULTS),

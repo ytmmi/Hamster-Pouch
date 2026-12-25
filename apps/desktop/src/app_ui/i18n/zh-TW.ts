@@ -10,6 +10,7 @@
 
 import type { DictZhCN } from "./zh-CN";
 import { zhTWSource } from "./zh-TW.source";
+import { ZH_TW_MUSIC } from "./zh-TW.music";
 import { zhTWProgram } from "./zh-TW.program";
 import { zhTWMediaColor } from "./zh-TW.mediaColor";
 import { zhTWAi } from "./zh-TW.ai";
@@ -20,7 +21,7 @@ import { playerZhTW } from "./playerKeys";
 import { statsZhTW } from "./stats";
 
 export const zhTW: Record<keyof DictZhCN, string> = {
-  ...zhTWSource,
+  ...zhTWSource, ...ZH_TW_MUSIC,
   ...zhTWProgram,
   ...zhTWMediaColor,
   ...zhTWAi,
@@ -85,6 +86,7 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   "panel.tags": "標籤/評分",
   "panel.color": "色彩參考",
   "panel.player": "媒體播放器",
+  "panel.musicpreview": "音樂預覽",
   "panel.music": "音樂播放器",
   "panel.programpreview": "程式預覽",
   "panel.programprofile": "程式檔案",
