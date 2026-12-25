@@ -16,6 +16,7 @@
     "@tanstack/react-virtual": "3.14.22",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2.8.3",
+    "anime4k-webgpu": "^1.0.0",
     "dockview": "^8.6.1",
     "dockview-react": "^8.6.1",
     "jassub": "^2.5.38",

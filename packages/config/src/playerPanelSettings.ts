@@ -8,6 +8,7 @@
 import type { PanelSettingDecl } from "./panels";
 
 const SEC_GENERAL = "player.settings.section.general";
+const SEC_ENHANCE = "player.settings.section.enhance";
 const SEC_PIPELINE = "player.settings.section.pipeline";
 const SEC_COLOR = "player.settings.section.color";
 const SEC_AUDIO = "player.settings.section.audio";
@@ -67,7 +68,76 @@ export const PLAYER_PANEL_SETTINGS: PanelSettingDecl[] = [
     advanced: true,
   },
 
-  // 2. 解码与渲染管线
+  // 2. 视频增强（超分与复原）
+  {
+    key: "superResEngine",
+    kind: "select",
+    title_key: "player.settings.superResEngine",
+    default: "off",
+    section_key: SEC_ENHANCE,
+    options: [
+      { value: "off", title_key: "player.enhance.engine.off" },
+      { value: "anime4k", title_key: "player.enhance.engine.anime4k" },
+      { value: "general", title_key: "player.enhance.engine.general" },
+    ],
+  },
+  {
+    key: "anime4kMode",
+    kind: "select",
+    title_key: "player.settings.anime4kMode",
+    default: "modeA",
+    section_key: SEC_ENHANCE,
+    options: [
+      { value: "modeA", title_key: "player.enhance.anime4k.modeA" },
+      { value: "modeB", title_key: "player.enhance.anime4k.modeB" },
+      { value: "modeC", title_key: "player.enhance.anime4k.modeC" },
+      { value: "modeAA", title_key: "player.enhance.anime4k.modeAA" },
+      { value: "modeBB", title_key: "player.enhance.anime4k.modeBB" },
+      { value: "modeCA", title_key: "player.enhance.anime4k.modeCA" },
+    ],
+  },
+  {
+    key: "anime4kClampHighlights",
+    kind: "switch",
+    title_key: "player.settings.anime4kClampHighlights",
+    default: true,
+    section_key: SEC_ENHANCE,
+  },
+  {
+    key: "generalEnhanceMode",
+    kind: "select",
+    title_key: "player.settings.generalEnhanceMode",
+    default: "auto",
+    section_key: SEC_ENHANCE,
+    options: [
+      { value: "auto", title_key: "player.enhance.general.auto" },
+      { value: "fsr", title_key: "player.enhance.general.fsr" },
+      { value: "detail", title_key: "player.enhance.general.detail" },
+    ],
+  },
+  {
+    key: "generalEnhanceStrength",
+    kind: "slider",
+    title_key: "player.settings.generalEnhanceStrength",
+    default: 50,
+    min: 0,
+    max: 100,
+    step: 5,
+    section_key: SEC_ENHANCE,
+  },
+  {
+    key: "generalEnhanceClarity",
+    kind: "slider",
+    title_key: "player.settings.generalEnhanceClarity",
+    default: 20,
+    min: 0,
+    max: 100,
+    step: 5,
+    section_key: SEC_ENHANCE,
+    advanced: true,
+  },
+
+  // 3. 解码与渲染管线
   {
     key: "qualityPreset",
     kind: "select",
@@ -282,7 +352,7 @@ export const PLAYER_PANEL_SETTINGS: PanelSettingDecl[] = [
     advanced: true,
   },
 
-  // 3. 画面调色
+  // 4. 画面调色
   {
     key: "videoEnhanceEnabled",
     kind: "switch",
@@ -370,7 +440,7 @@ export const PLAYER_PANEL_SETTINGS: PanelSettingDecl[] = [
     advanced: true,
   },
 
-  // 4. 音频与均衡器
+  // 5. 音频与均衡器
   {
     key: "volumeGain",
     kind: "numberInput",
@@ -413,7 +483,7 @@ export const PLAYER_PANEL_SETTINGS: PanelSettingDecl[] = [
   { key: "eqBand8k", kind: "numberInput", title_key: "player.settings.eqBand8k", default: 0, min: -12, max: 12, step: 0.5, section_key: SEC_AUDIO, advanced: true },
   { key: "eqBand16k", kind: "numberInput", title_key: "player.settings.eqBand16k", default: 0, min: -12, max: 12, step: 0.5, section_key: SEC_AUDIO, advanced: true },
 
-  // 5. 字幕默认外观
+  // 6. 字幕默认外观
   {
     key: "subtitleScale",
     kind: "numberInput",

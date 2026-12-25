@@ -6,7 +6,33 @@ export type PlayerAspectRatio = "contain" | "cover" | "fill" | "16:9" | "4:3" | 
 export type PlayerEnhancePreset = "default" | "cinema" | "anime" | "eyeCare";
 export type PlayerEqPreset = "default" | "vocal" | "cinema" | "bass" | "bright";
 export type PlayerRotation = 0 | 90 | 180 | 270;
-export type PlayerRailSectionKey = "playback" | "pipeline" | "video" | "audio" | "subtitle" | "stats";
+export type PlayerRailSectionKey =
+  | "playback"
+  | "enhance"
+  | "pipeline"
+  | "video"
+  | "audio"
+  | "subtitle"
+  | "stats";
+
+export type PlayerSuperResEngine = "off" | "anime4k" | "general";
+export type PlayerAnime4kMode = "modeA" | "modeB" | "modeC" | "modeAA" | "modeBB" | "modeCA";
+export type PlayerGeneralEnhanceMode = "auto" | "fsr" | "detail";
+
+export const PLAYER_SUPER_RES_ENGINES: readonly PlayerSuperResEngine[] = ["off", "anime4k", "general"];
+export const PLAYER_ANIME4K_MODES: readonly PlayerAnime4kMode[] = [
+  "modeA",
+  "modeB",
+  "modeC",
+  "modeAA",
+  "modeBB",
+  "modeCA",
+];
+export const PLAYER_GENERAL_ENHANCE_MODES: readonly PlayerGeneralEnhanceMode[] = [
+  "auto",
+  "fsr",
+  "detail",
+];
 
 export type PlayerQualityPreset = "high" | "balanced" | "passthrough" | "custom";
 export type PlayerDecodeMode = "auto" | "hw" | "sw";
@@ -99,6 +125,8 @@ export const PLAYER_RANGES = {
   debandRange: { min: 4, max: 32, step: 1, default: 16 },
   debandGrain: { min: 0, max: 24, step: 1, default: 4 },
   sceneCutThreshold: { min: 10, max: 60, step: 1, default: 22 },
+  generalEnhanceStrength: { min: 0, max: 100, step: 5, default: 50 },
+  generalEnhanceClarity: { min: 0, max: 100, step: 5, default: 20 },
 } as const satisfies Record<string, NumberRange>;
 
 export interface PlayerDebandValues {
@@ -219,6 +247,7 @@ export const EQ_PRESET_VALUES: Readonly<Record<PlayerEqPreset, readonly number[]
 
 export const DEFAULT_RAIL_SECTIONS: Record<PlayerRailSectionKey, boolean> = {
   playback: true,
+  enhance: true,
   pipeline: true,
   video: false,
   audio: false,
@@ -290,6 +319,20 @@ export function isPlayerDitherDepth(value: unknown): value is PlayerDitherDepth 
 
 export function isPlayerFramePacingMode(value: unknown): value is PlayerFramePacingMode {
   return typeof value === "string" && (PLAYER_FRAME_PACING_MODES as readonly string[]).includes(value);
+}
+
+export function isPlayerSuperResEngine(value: unknown): value is PlayerSuperResEngine {
+  return typeof value === "string" && (PLAYER_SUPER_RES_ENGINES as readonly string[]).includes(value);
+}
+
+export function isPlayerAnime4kMode(value: unknown): value is PlayerAnime4kMode {
+  return typeof value === "string" && (PLAYER_ANIME4K_MODES as readonly string[]).includes(value);
+}
+
+export function isPlayerGeneralEnhanceMode(value: unknown): value is PlayerGeneralEnhanceMode {
+  return (
+    typeof value === "string" && (PLAYER_GENERAL_ENHANCE_MODES as readonly string[]).includes(value)
+  );
 }
 
 export function normalizeRotation(deg: number): PlayerRotation {

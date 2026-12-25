@@ -11,7 +11,14 @@
  */
 
 import { gpuOf, type GpuBufferLike, type GpuCanvasContextLike, type GpuDeviceLike, type GpuRenderPipelineLike, type GpuTextureLike } from "../webgpu";
+import { anime4kLabelOf, createAnime4kStage, type Anime4kStage } from "./anime4kStage";
 import { createFramePacer } from "./framePacer";
+import {
+  createGeneralEnhanceStage,
+  needsGpuPipeline,
+  resolveGeneralEnhancePlan,
+  type GeneralEnhanceStage,
+} from "./generalEnhanceStage";
 import { computeVideoDrawRect, generateBlueNoise64 } from "./math";
 import {
   fillDebandUniform,
@@ -93,6 +100,8 @@ export function createVideoPipeline(
   let pTemporal: GpuRenderPipelineLike | null = null;
   let pScale: GpuRenderPipelineLike | null = null;
   let pPost: GpuRenderPipelineLike | null = null;
+  let anime4kStage: Anime4kStage | null = null;
+  let generalStage: GeneralEnhanceStage | null = null;
   let linearSampler: unknown = null;
   let blueNoiseTex: GpuTextureLike | null = null;
 
@@ -167,7 +176,7 @@ export function createVideoPipeline(
   };
 
   const emitTelemetry = (t: VideoPipelineTelemetry, force = false) => {
-    const structKey = `${t.backend}|${t.intermediateFormat}|${t.scaleDirection}|${t.activeScaler}|${t.sourceWidth}x${t.sourceHeight}|${t.renderWidth}x${t.renderHeight}|${t.debandActive}|${t.ditherActive}|${t.pacingState}|${t.fallbackReason ?? ""}`;
+    const structKey = `${t.backend}|${t.intermediateFormat}|${t.scaleDirection}|${t.activeScaler}|${t.activeEnhance}|${t.sourceWidth}x${t.sourceHeight}|${t.renderWidth}x${t.renderHeight}|${t.debandActive}|${t.ditherActive}|${t.pacingState}|${t.fallbackReason ?? ""}`;
     const numKey = `${t.nominalFps.toFixed(2)}|${t.effectiveFps.toFixed(1)}|${Math.round(t.displayHz)}|${t.jitterMs.toFixed(1)}|${t.clockSyncDeltaPct.toFixed(3)}`;
     const now = performance.now();
     if (force || structKey !== lastStructuralKey) {
@@ -205,6 +214,10 @@ export function createVideoPipeline(
 
   const destroyGpu = () => {
     destroyIntermediates();
+    anime4kStage?.destroy();
+    generalStage?.destroy();
+    anime4kStage = null;
+    generalStage = null;
     blueNoiseTex?.destroy();
     blueNoiseTex = null;
     uDeband?.destroy();
@@ -460,56 +473,138 @@ export function createVideoPipeline(
       }
 
       let finalTex: GpuTextureLike = inputTex;
-      if (needsScale && isEwa && dstTex) {
-        const bgEwa = device.createBindGroup({
-          layout: pScale.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: inputTex.createView() },
-            { binding: 1, resource: linearSampler },
-            { binding: 2, resource: { buffer: uScaleH } },
-          ],
-        });
-        const passEwa = encoder.beginRenderPass({
-          colorAttachments: [{ view: dstTex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-        });
-        passEwa.setPipeline(pScale);
-        passEwa.setBindGroup(0, bgEwa);
-        passEwa.draw(3);
-        passEwa.end();
-        finalTex = dstTex;
-      } else if (needsScale && midTex && dstTex) {
-        const bgH = device.createBindGroup({
-          layout: pScale.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: inputTex.createView() },
-            { binding: 1, resource: linearSampler },
-            { binding: 2, resource: { buffer: uScaleH } },
-          ],
-        });
-        const passH = encoder.beginRenderPass({
-          colorAttachments: [{ view: midTex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-        });
-        passH.setPipeline(pScale);
-        passH.setBindGroup(0, bgH);
-        passH.draw(3);
-        passH.end();
+      let activeEnhanceLabel = "off";
+      let enhanceHandledScale = false;
+      const outW = needsScale ? targetTexW : sw;
+      const outH = needsScale ? targetTexH : sh;
 
-        const bgV = device.createBindGroup({
-          layout: pScale.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: midTex.createView() },
-            { binding: 1, resource: linearSampler },
-            { binding: 2, resource: { buffer: uScaleV } },
-          ],
-        });
-        const passV = encoder.beginRenderPass({
-          colorAttachments: [{ view: dstTex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-        });
-        passV.setPipeline(pScale);
-        passV.setBindGroup(0, bgV);
-        passV.draw(3);
-        passV.end();
-        finalTex = dstTex;
+      // 优先走 Anime4K（独立 Compute 管线）或通用增强（FSR 1.0 EASU+RCAS）
+      if (config.superResEngine === "anime4k" && midFormat === "rgba16float" && anime4kStage) {
+        const a4kOut = anime4kStage.encode(
+          encoder,
+          inputTex,
+          sw,
+          sh,
+          outW,
+          outH,
+          config.anime4kMode,
+          config.anime4kClampHighlights,
+        );
+        if (a4kOut) {
+          finalTex = a4kOut;
+          activeEnhanceLabel = anime4kLabelOf(config.anime4kMode);
+          enhanceHandledScale = true;
+        }
+      } else if (config.superResEngine === "general" && generalStage) {
+        const plan = resolveGeneralEnhancePlan(
+          config.generalEnhanceMode,
+          sw,
+          sh,
+          outW,
+          outH,
+          config.generalEnhanceStrength,
+          config.generalEnhanceClarity,
+        );
+        if (plan.kind === "fsr_easu_rcas") {
+          const fsrOut = generalStage.encodeEasuRcas(
+            encoder,
+            inputTex,
+            linearSampler,
+            sw,
+            sh,
+            outW,
+            outH,
+            plan.strengthNorm,
+          );
+          if (fsrOut) {
+            finalTex = fsrOut;
+            activeEnhanceLabel = plan.label;
+            enhanceHandledScale = true;
+          }
+        }
+      }
+
+      if (!enhanceHandledScale) {
+        if (needsScale && isEwa && dstTex) {
+          const bgEwa = device.createBindGroup({
+            layout: pScale.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: inputTex.createView() },
+              { binding: 1, resource: linearSampler },
+              { binding: 2, resource: { buffer: uScaleH } },
+            ],
+          });
+          const passEwa = encoder.beginRenderPass({
+            colorAttachments: [{ view: dstTex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+          });
+          passEwa.setPipeline(pScale);
+          passEwa.setBindGroup(0, bgEwa);
+          passEwa.draw(3);
+          passEwa.end();
+          finalTex = dstTex;
+        } else if (needsScale && midTex && dstTex) {
+          const bgH = device.createBindGroup({
+            layout: pScale.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: inputTex.createView() },
+              { binding: 1, resource: linearSampler },
+              { binding: 2, resource: { buffer: uScaleH } },
+            ],
+          });
+          const passH = encoder.beginRenderPass({
+            colorAttachments: [{ view: midTex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+          });
+          passH.setPipeline(pScale);
+          passH.setBindGroup(0, bgH);
+          passH.draw(3);
+          passH.end();
+
+          const bgV = device.createBindGroup({
+            layout: pScale.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: midTex.createView() },
+              { binding: 1, resource: linearSampler },
+              { binding: 2, resource: { buffer: uScaleV } },
+            ],
+          });
+          const passV = encoder.beginRenderPass({
+            colorAttachments: [{ view: dstTex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+          });
+          passV.setPipeline(pScale);
+          passV.setBindGroup(0, bgV);
+          passV.draw(3);
+          passV.end();
+          finalTex = dstTex;
+        }
+
+        // 通用增强后置锐化（FSR RCAS / Adaptive Sharpen + Clarity）
+        if (config.superResEngine === "general" && generalStage) {
+          const plan = resolveGeneralEnhancePlan(
+            config.generalEnhanceMode,
+            sw,
+            sh,
+            outW,
+            outH,
+            config.generalEnhanceStrength,
+            config.generalEnhanceClarity,
+          );
+          const enhancedOut =
+            plan.kind === "fsr_rcas"
+              ? generalStage.encodeRcas(encoder, finalTex, linearSampler, outW, outH, plan.strengthNorm)
+              : generalStage.encodeAdaptiveSharpen(
+                  encoder,
+                  finalTex,
+                  linearSampler,
+                  outW,
+                  outH,
+                  plan.strengthNorm,
+                  plan.clarityNorm,
+                );
+          if (enhancedOut) {
+            finalTex = enhancedOut;
+            activeEnhanceLabel = plan.label;
+          }
+        }
       }
 
       const bgPost = device.createBindGroup({
@@ -544,6 +639,7 @@ export function createVideoPipeline(
         intermediateFormat: midFormat,
         scaleDirection: draw.direction,
         activeScaler: activeScalerName,
+        activeEnhance: activeEnhanceLabel,
         sourceWidth: sw,
         sourceHeight: sh,
         renderWidth: draw.width,
@@ -580,7 +676,7 @@ export function createVideoPipeline(
   };
 
   const startRafLoopIfNeeded = () => {
-    if (destroyed || !visible || !device || config.qualityPreset === "passthrough") return;
+    if (destroyed || !visible || !device || !needsGpuPipeline(config)) return;
     if (config.framePacingMode === "off") {
       restorePlaybackRate();
       return;
@@ -588,7 +684,7 @@ export function createVideoPipeline(
     if (rafHandle) return;
     const tick = (now: number) => {
       rafHandle = 0;
-      if (destroyed || !visible || !device || config.qualityPreset === "passthrough" || config.framePacingMode === "off") {
+      if (destroyed || !visible || !device || !needsGpuPipeline(config) || config.framePacingMode === "off") {
         restorePlaybackRate();
         return;
       }
@@ -618,7 +714,7 @@ export function createVideoPipeline(
   };
 
   const scheduleNextRvfc = () => {
-    if (destroyed || !visible || !device || config.qualityPreset === "passthrough") return;
+    if (destroyed || !visible || !device || !needsGpuPipeline(config)) return;
     const v = video as RvfcVideoElement;
     if (typeof v.requestVideoFrameCallback === "function") {
       rvfcHandle = v.requestVideoFrameCallback((now, meta) => {
@@ -654,7 +750,7 @@ export function createVideoPipeline(
   };
 
   const initGpu = async () => {
-    if (destroyed || initInFlight || device || config.qualityPreset === "passthrough") return;
+    if (destroyed || initInFlight || device || !needsGpuPipeline(config)) return;
     const gpu = gpuOf(globalThis.navigator);
     if (!gpu) {
       fallbackToDom("no-webgpu-api");
@@ -747,6 +843,8 @@ export function createVideoPipeline(
       pTemporal = pipelines.ppT;
       pScale = pipelines.pp2;
       pPost = pipelines.pp3;
+      anime4kStage = chosenFmt === "rgba16float" ? createAnime4kStage(dev) : null;
+      generalStage = createGeneralEnhanceStage(dev, chosenFmt);
       linearSampler = sampler;
       blueNoiseTex = lutTex;
       uDeband = dev.createBuffer({ size: 64, usage: BUFFER_UNIFORM_DST });
@@ -779,7 +877,7 @@ export function createVideoPipeline(
     }
   };
 
-  if (config.qualityPreset === "passthrough") {
+  if (!needsGpuPipeline(config)) {
     emitTelemetry({ ...EMPTY_VIDEO_TELEMETRY, backend: "dom-passthrough" }, true);
   } else {
     void initGpu();
@@ -787,19 +885,20 @@ export function createVideoPipeline(
 
   return {
     updateConfig(next: VideoPipelineConfig) {
-      const prevPreset = config.qualityPreset;
+      const prevNeedsGpu = needsGpuPipeline(config);
+      const nextNeedsGpu = needsGpuPipeline(next);
       const prevPacing = config.framePacingMode;
       const prevSync = config.audioClockSync;
       config = { ...next };
       configVersion += 1;
-      if (next.qualityPreset === "passthrough") {
+      if (!nextNeedsGpu) {
         stopLoops();
         restorePlaybackRate();
         destroyGpu();
         emitTelemetry({ ...EMPTY_VIDEO_TELEMETRY, backend: "dom-passthrough" }, true);
         return;
       }
-      if (prevPreset === "passthrough" || (!device && !initInFlight)) {
+      if (!prevNeedsGpu || (!device && !initInFlight)) {
         rebuildCount = 0;
         void initGpu();
         return;
@@ -823,13 +922,13 @@ export function createVideoPipeline(
       if (!visible) {
         stopLoops();
         restorePlaybackRate();
-      } else if (device && config.qualityPreset !== "passthrough") {
+      } else if (device && needsGpuPipeline(config)) {
         redrawSingleFrame();
         startLoops();
       }
     },
     redrawPaused() {
-      if (device && visible && config.qualityPreset !== "passthrough") {
+      if (device && visible && needsGpuPipeline(config)) {
         redrawSingleFrame();
       }
     },
@@ -840,7 +939,7 @@ export function createVideoPipeline(
       restorePlaybackRate();
     },
     async captureFrameToCanvas(): Promise<HTMLCanvasElement | null> {
-      if (destroyed || !device || !canvas || config.qualityPreset === "passthrough") return null;
+      if (destroyed || !device || !canvas || !needsGpuPipeline(config)) return null;
       const w = canvas.width;
       const h = canvas.height;
       if (w <= 0 || h <= 0) return null;

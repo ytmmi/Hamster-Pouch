@@ -49,6 +49,7 @@ import { PlayerContextMenu } from "./player/PlayerContextMenu";
 import { PlayerSvgFilterDefs } from "./player/PlayerSvgFilter";
 import { usePlayerFrameActions } from "./player/usePlayerFrameActions";
 import { usePlayerSession } from "./player/usePlayerSession";
+import { buildVideoPipelineConfig } from "./player/playerPipelineConfig";
 import { usePlayerPipeline } from "./player/usePlayerPipeline";
 import { useSubtitleLoader } from "./player/useSubtitleLoader";
 import type { VideoPipelineConfig } from "../render/video/types";
@@ -683,39 +684,15 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     primaryVideoTrack?.r_frame_rate ?? primaryVideoTrack?.fps ?? primaryVideoTrack?.avg_frame_rate ?? null;
 
   const pipelineConfig: VideoPipelineConfig = useMemo(
-    () => ({
-      qualityPreset: pSettings.qualityPreset,
-      debandPreset: pSettings.debandPreset,
-      debandIterations: pSettings.debandIterations,
-      debandThreshold: pSettings.debandThreshold,
-      debandRange: pSettings.debandRange,
-      debandGrain: pSettings.debandGrain,
-      colorRange: pSettings.colorRange,
-      sourceColorRange: primaryVideoTrack?.color_range ?? null,
-      enhanceEnabled: pSettings.videoEnhanceEnabled,
-      brightness: pSettings.brightness,
-      contrast: pSettings.contrast,
-      saturation: pSettings.saturation,
-      hue: pSettings.hue,
-      gamma: pSettings.gamma,
-      sharpen: pSettings.sharpen,
-      upscaler: pSettings.upscaler,
-      downscaler: pSettings.downscaler,
-      antiRinging: pSettings.antiRinging,
-      sigmoidUpscaling: pSettings.sigmoidUpscaling,
-      linearDownscaling: pSettings.linearDownscaling,
-      ditherMode: pSettings.ditherMode,
-      ditherDepth: pSettings.ditherDepth,
-      framePacingMode: pSettings.framePacingMode,
-      sceneCutThreshold: pSettings.sceneCutThreshold,
-      audioClockSync: pSettings.audioClockSync,
-      probedFps,
-      userPlaybackRate: pSettings.playbackRate,
-      aspectRatio: pSettings.aspectRatio,
-      rotation,
-      flipH,
-      flipV,
-    }),
+    () =>
+      buildVideoPipelineConfig({
+        settings: pSettings,
+        sourceColorRange: primaryVideoTrack?.color_range ?? null,
+        probedFps,
+        rotation,
+        flipH,
+        flipV,
+      }),
     [pSettings, primaryVideoTrack?.color_range, probedFps, rotation, flipH, flipV],
   );
 

@@ -8,10 +8,13 @@ import {
   clampPlayerNumber,
   formatAudioTrackLabel,
   geometryTransformOf,
+  isPlayerAnime4kMode,
   isPlayerDebandPreset,
   isPlayerDownscaler,
   isPlayerFramePacingMode,
+  isPlayerGeneralEnhanceMode,
   isPlayerQualityPreset,
+  isPlayerSuperResEngine,
   isPlayerUpscaler,
   normalizeRotation,
   videoEnhanceFilterOf,
@@ -98,5 +101,21 @@ describe("playerSettings", () => {
     assert.equal(isPlayerFramePacingMode("off"), true);
     assert.equal(isPlayerFramePacingMode("optical_flow"), false);
     assert.equal(DEBAND_PRESET_VALUES.off.debandGrain, 0);
+  });
+
+  it("validates video enhancement enums and ranges", () => {
+    assert.equal(isPlayerSuperResEngine("off"), true);
+    assert.equal(isPlayerSuperResEngine("anime4k"), true);
+    assert.equal(isPlayerSuperResEngine("general"), true);
+    assert.equal(isPlayerSuperResEngine("dlss"), false);
+    assert.equal(isPlayerAnime4kMode("modeA"), true);
+    assert.equal(isPlayerAnime4kMode("modeCA"), true);
+    assert.equal(isPlayerAnime4kMode("modeZ"), false);
+    assert.equal(isPlayerGeneralEnhanceMode("auto"), true);
+    assert.equal(isPlayerGeneralEnhanceMode("fsr"), true);
+    assert.equal(isPlayerGeneralEnhanceMode("detail"), true);
+    assert.equal(isPlayerGeneralEnhanceMode("unknown"), false);
+    assert.equal(PLAYER_RANGES.generalEnhanceStrength.default, 50);
+    assert.equal(PLAYER_RANGES.generalEnhanceClarity.default, 20);
   });
 });

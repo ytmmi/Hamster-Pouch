@@ -12,6 +12,9 @@ export type VideoDownscaler = "hermite" | "mitchell" | "lanczos2";
 export type VideoColorRangeMode = "auto" | "limited" | "full";
 export type VideoDitherMode = "blue_noise" | "ign_tpdf" | "ordered" | "off";
 export type VideoDitherDepth = "auto" | "8" | "10";
+export type VideoSuperResEngine = "off" | "anime4k" | "general";
+export type VideoAnime4kMode = "modeA" | "modeB" | "modeC" | "modeAA" | "modeBB" | "modeCA";
+export type VideoGeneralEnhanceMode = "auto" | "fsr" | "detail";
 export type VideoFramePacingMode = "oversample_auto" | "cadence_lock" | "off";
 export type VideoPacingState = "off" | "bypass" | "locked" | "blending";
 export type VideoAspectMode = "contain" | "cover" | "fill" | "16:9" | "4:3" | "original";
@@ -35,6 +38,13 @@ export interface VideoPipelineConfig {
   hue: number;
   gamma: number;
   sharpen: number;
+  // 视频增强（Anime4K / 通用增强 FSR 1.0 & Adaptive Sharpen）
+  superResEngine: VideoSuperResEngine;
+  anime4kMode: VideoAnime4kMode;
+  anime4kClampHighlights: boolean;
+  generalEnhanceMode: VideoGeneralEnhanceMode;
+  generalEnhanceStrength: number;
+  generalEnhanceClarity: number;
   // 缩放
   upscaler: VideoUpscaler;
   downscaler: VideoDownscaler;
@@ -65,6 +75,7 @@ export interface VideoPipelineTelemetry {
   intermediateFormat: "rgba16float" | "rgba8unorm" | "none";
   scaleDirection: VideoScaleDirection;
   activeScaler: string;
+  activeEnhance: string;
   sourceWidth: number;
   sourceHeight: number;
   renderWidth: number;
@@ -85,6 +96,7 @@ export const EMPTY_VIDEO_TELEMETRY: VideoPipelineTelemetry = {
   intermediateFormat: "none",
   scaleDirection: "native",
   activeScaler: "none",
+  activeEnhance: "off",
   sourceWidth: 0,
   sourceHeight: 0,
   renderWidth: 0,

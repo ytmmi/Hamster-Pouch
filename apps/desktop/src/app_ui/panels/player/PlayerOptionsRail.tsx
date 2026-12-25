@@ -15,6 +15,7 @@ import type { PlayerAudioTrack, PlayerMediaTracksResult } from "../../shared/api
 import type { VideoPipelineTelemetry } from "../../render/video/types";
 import type { PlayerSettingsHandle } from "./usePlayerSettings";
 import type { PlayerRuntimeStats } from "./usePlayerStats";
+import { PlayerEnhanceSection } from "./PlayerEnhanceSection";
 import { PlayerPipelineSection } from "./PlayerPipelineSection";
 import {
   PLAYER_ASPECT_RATIOS,
@@ -333,7 +334,23 @@ export function PlayerOptionsRail({
           )}
         </AccordionSection>
 
-        {/* 分组 2：渲染与画质链路（首批） */}
+        {/* 分组 2：视频增强（Anime4K / 通用增强 FSR 1.0 & Adaptive Sharpen） */}
+        <AccordionSection
+          title={t("player.section.enhance")}
+          expanded={isOpen("enhance")}
+          onToggle={() => toggleSection("enhance")}
+          onReset={() => resetGroup("enhance")}
+          resetLabel={t("player.resetGroup")}
+        >
+          <PlayerEnhanceSection
+            handle={handle}
+            activeEnhance={telemetry.activeEnhance}
+            theme={theme}
+            t={t}
+          />
+        </AccordionSection>
+
+        {/* 分组 3：渲染与画质链路（首批） */}
         <AccordionSection
           title={t("player.section.pipeline")}
           expanded={isOpen("pipeline")}
@@ -725,6 +742,12 @@ export function PlayerOptionsRail({
               <span className="dim">{t("player.stats.scaler")}</span>
               <span>{telemetry.activeScaler}</span>
             </div>
+            {telemetry.activeEnhance !== "off" && (
+              <div className="player-stats-row">
+                <span className="dim">{t("player.stats.enhance")}</span>
+                <span>{telemetry.activeEnhance}</span>
+              </div>
+            )}
             <div className="player-stats-row">
               <span className="dim">{t("player.stats.dither")}</span>
               <span>{telemetry.ditherActive}</span>

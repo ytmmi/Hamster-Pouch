@@ -25,6 +25,7 @@ import {
   QUALITY_PRESET_VALUES,
   VIDEO_ENHANCE_PRESET_VALUES,
   clampPlayerNumber,
+  isPlayerAnime4kMode,
   isPlayerAspectRatio,
   isPlayerColorRangeMode,
   isPlayerDebandPreset,
@@ -36,8 +37,11 @@ import {
   isPlayerEnhancePreset,
   isPlayerEqPreset,
   isPlayerFramePacingMode,
+  isPlayerGeneralEnhanceMode,
   isPlayerQualityPreset,
+  isPlayerSuperResEngine,
   isPlayerUpscaler,
+  type PlayerAnime4kMode,
   type PlayerAspectRatio,
   type PlayerColorRangeMode,
   type PlayerDebandPreset,
@@ -49,8 +53,10 @@ import {
   type PlayerEnhancePreset,
   type PlayerEqPreset,
   type PlayerFramePacingMode,
+  type PlayerGeneralEnhanceMode,
   type PlayerQualityPreset,
   type PlayerRailSectionKey,
+  type PlayerSuperResEngine,
   type PlayerUpscaler,
 } from "./playerSettings";
 
@@ -108,9 +114,23 @@ export interface PlayerSettings {
   framePacingMode: PlayerFramePacingMode;
   sceneCutThreshold: number;
   audioClockSync: boolean;
+  // 视频增强（Anime4K + 通用增强 FSR 1.0 / Adaptive Sharpen）
+  superResEngine: PlayerSuperResEngine;
+  anime4kMode: PlayerAnime4kMode;
+  anime4kClampHighlights: boolean;
+  generalEnhanceMode: PlayerGeneralEnhanceMode;
+  generalEnhanceStrength: number;
+  generalEnhanceClarity: number;
 }
 
-export type PlayerSettingGroup = "playback" | "pipeline" | "video" | "audio" | "subtitle" | "stats";
+export type PlayerSettingGroup =
+  | "playback"
+  | "enhance"
+  | "pipeline"
+  | "video"
+  | "audio"
+  | "subtitle"
+  | "stats";
 
 const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
   playbackRate: PLAYER_RANGES.playbackRate.default,
@@ -160,10 +180,24 @@ const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
   framePacingMode: "oversample_auto",
   sceneCutThreshold: PLAYER_RANGES.sceneCutThreshold.default,
   audioClockSync: true,
+  superResEngine: "off",
+  anime4kMode: "modeA",
+  anime4kClampHighlights: true,
+  generalEnhanceMode: "auto",
+  generalEnhanceStrength: PLAYER_RANGES.generalEnhanceStrength.default,
+  generalEnhanceClarity: PLAYER_RANGES.generalEnhanceClarity.default,
 };
 
 const GROUP_KEYS: Record<PlayerSettingGroup, readonly (keyof PlayerSettings)[]> = {
   playback: ["playbackRate"],
+  enhance: [
+    "superResEngine",
+    "anime4kMode",
+    "anime4kClampHighlights",
+    "generalEnhanceMode",
+    "generalEnhanceStrength",
+    "generalEnhanceClarity",
+  ],
   pipeline: [
     "qualityPreset",
     "decodeMode",
@@ -308,6 +342,20 @@ function parsePlayerSettings(raw: Partial<Record<keyof PlayerSettings, unknown>>
         ? readNum(raw.sceneCutThreshold, PLAYER_RANGES.sceneCutThreshold)
         : presetFallback.sceneCutThreshold,
     audioClockSync: readBool(raw.audioClockSync, presetFallback.audioClockSync),
+    superResEngine: isPlayerSuperResEngine(raw.superResEngine) ? raw.superResEngine : "off",
+    anime4kMode: isPlayerAnime4kMode(raw.anime4kMode) ? raw.anime4kMode : "modeA",
+    anime4kClampHighlights: readBool(raw.anime4kClampHighlights, true),
+    generalEnhanceMode: isPlayerGeneralEnhanceMode(raw.generalEnhanceMode)
+      ? raw.generalEnhanceMode
+      : "auto",
+    generalEnhanceStrength: readNum(
+      raw.generalEnhanceStrength,
+      PLAYER_RANGES.generalEnhanceStrength,
+    ),
+    generalEnhanceClarity: readNum(
+      raw.generalEnhanceClarity,
+      PLAYER_RANGES.generalEnhanceClarity,
+    ),
   };
 }
 
@@ -333,6 +381,8 @@ function loadRailSections(): Record<PlayerRailSectionKey, boolean> {
     return {
       playback:
         typeof parsed.playback === "boolean" ? parsed.playback : DEFAULT_RAIL_SECTIONS.playback,
+      enhance:
+        typeof parsed.enhance === "boolean" ? parsed.enhance : DEFAULT_RAIL_SECTIONS.enhance,
       pipeline:
         typeof parsed.pipeline === "boolean" ? parsed.pipeline : DEFAULT_RAIL_SECTIONS.pipeline,
       video: typeof parsed.video === "boolean" ? parsed.video : DEFAULT_RAIL_SECTIONS.video,

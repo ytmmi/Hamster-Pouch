@@ -95,6 +95,9 @@ export function PlayerPerformanceOsd({
       <div>{`${t("player.stats.videoCodec")}: ${codecLine}`}</div>
       {colorFlags && <div>{`${t("player.stats.colorFlags")}: ${colorFlags}`}</div>}
       <div>{`${t("player.stats.scaler")}: ${scaleLine}`}</div>
+      {telemetry.activeEnhance !== "off" && (
+        <div>{`${t("player.stats.enhance")}: ${telemetry.activeEnhance}`}</div>
+      )}
       <div>{`${t("player.stats.deband")}: ${telemetry.debandActive ? t("player.switchOn") : t("player.switchOff")} · ${t("player.stats.dither")}: ${telemetry.ditherActive}`}</div>
       {showPacingLine && <div>{`${t("player.stats.pacing")}: ${pacingLine}`}</div>}
       <div>{`${t("player.stats.audioCodec")}: ${audioCodec ? formatCodecUpper(audioCodec) : "—"}`}</div>

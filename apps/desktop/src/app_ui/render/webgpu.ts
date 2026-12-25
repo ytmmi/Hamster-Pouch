@@ -80,6 +80,7 @@ export interface GpuRenderPipelineLike {
 export interface GpuCommandEncoderLike {
   beginRenderPass(desc: unknown): GpuRenderPassLike;
   copyTextureToBuffer(source: unknown, destination: unknown, size: unknown): void;
+  copyTextureToTexture?(source: unknown, destination: unknown, copySize: unknown): void;
   finish(): unknown;
 }
 
