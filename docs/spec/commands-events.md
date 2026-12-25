@@ -112,6 +112,7 @@ RFC 0011：布局是**应用级预设**（`layout_presets`，一份布局 = 一�
 | `layout.export` | 导出预设为 JSON 文本 | `{ name, path? }` | `{ ok, data: string }` | **已包装** | 格式 `{ format: "hamster-pouch.layout", version: 1, name, layers, blueprintIds }`；给 `path` 则同时写文件（Rust 侧 `std::fs`，I/O 失败 → `io`） |
 | `layout.import` | 导入 JSON 文本/文件为新预设 | `{ json?, path? }` | `{ ok, data: LayoutItem }` | **已包装** | 校验 format/version/layers 与布局结构（非法 → `validation`）；重名自动追加 `-2` / `-3`…，**不覆盖、不改绑定** |
 | `layout.ensureSeed` | 首次运行播种出厂布局 | `{ name, layersJson, blueprintIds? }` | `{ ok, data: { seeded, replaced, name } }` | **已包装** | 仅当库里没有任何预设时插入（`origin='seeded'`）；已存在时只替换**未被用户改动**的播种预设 |
+| `layout.syncBuiltin` | 开发版（Alpha/dev）强制同步内置出厂默认布局 | `{ name, layersJson, blueprintIds? }` | `{ ok, data: { seeded, replaced, name } }` | **已包装** | 仅 `pipeline === "dev"` 放行；正式版返回 `validation` 错误 |
 
 布局不再按仓库隔离（D1 的"按仓库"口径由本表取代，见 RFC 0011 / decision-checklist）；
 **每层一份布局**（D53 延续：`layers_json[layer_key]`），保存/套用都针对**当前层**；
@@ -535,7 +536,9 @@ libmpv 播放路径 2026-09 起休眠（播放器面板改走 DOM `<video>`，�
 | `blueprint.get` | 读取蓝图文档 | `{ repoId, blueprintId }` | `{ ok, data: { blueprint \| null } }` | **已包装** | 线上 `data` 是裸 JSON 串；行不属于该仓库时按"不存在"处理 |
 | `blueprint.getDefault` | 读取**库存**默认蓝图文档（D58） | `{ repoId }` | `{ ok, data: { blueprintJson \| null } }`（无库存默认 → `null`；**常量回退与补种由前端运行时完成**，见 RFC 0007 决策 2） | **已包装** | 线上 `data` 是裸 `string \| null` |
 | `blueprint.create` | 新建蓝图（可带结构骨架/模板） | `{ repoId, name, fromTemplateId?, blueprintJson? }` | `{ ok, data: { blueprint } }` | **已包装** | 线上 `data` 是 `BlueprintItem`；空名 → `validation`、模板不存在 → `not_found`、文档校验不过 → `validation` |
-| `blueprint.save` | 整文档保存（校验后） | `{ repoId, blueprintId, name?, blueprintJson }` | `{ ok, data: { updatedAt } }` | **已包装** | 线上 `data` 是 `BlueprintItem`（文档写 `{ updatedAt }`）；未给 `name` 时沿用库中现有名称；校验不过 → `validation` |
+| `blueprint.save` | 整文档保存（校验后） | `{ repoId, blueprintId, name?, blueprintJson }` | `{ ok, data: { updatedAt } }` | **已包装** | 线上 `data` 是 `BlueprintItem`（文档写 `{ updatedAt }`）；未给 `name` 时沿用库中现有名称；校验不过 → `validation`；正式版禁止修改「默认」蓝图，开发版允许并保留 `origin='seeded'` |
+| `blueprint.syncBuiltin` | 开发版（Alpha/dev）强制同步内置出厂默认蓝图 | `{ repoId, name, blueprintJson }` | `{ ok, data: BlueprintItem }` | **已包装** | 仅 `pipeline === "dev"` 放行；广播 `blueprint.changed` |
+| `blueprint.export` | 导出蓝图为格式化 JSON | `{ repoId, blueprintId, path? }` | `{ ok, data: string }` | **已包装** | 行不属于该仓库 → `not_found`；给 `path` 时同时落盘 |
 | `blueprint.delete` | 删除蓝图 | `{ repoId, blueprintId }` | `{ ok, data: { ok } }` | **已包装** | 线上 `data` 是 `()`（序列化为 `null`）；行不属于该仓库 → `not_found` |
 | `blueprint.setDefault` | 设为默认 | `{ repoId, blueprintId }` | `{ ok, data: { ok } }` | **已包装** | 线上 `data` 是 `()` |
 | `blueprint.validate` | 校验图文档 | `{ repoId, blueprintJson }` | `{ ok, data: { errors, warnings } }` | **已包装** | **`ok: true` 不等于文档有效**：硬错误在 `data.errors`（服务端复算结果），前端必须自己看 `errors`；只有"命令层失败"（未打开仓库等）才走 `error` |
@@ -859,6 +862,10 @@ manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
 - `blueprint.ensureSeeded`：确保并规范「默认」seeded 蓝图（只读保护，供系统播种与升级）。
 - `file.markFolder`：为源内任意目录打标或取消标记，`enabled = true` 时自动确保 `media_type = 'folder'` 索引行存在，并同步 `file_mark_dismissed`。
 - `tag.fileWithParents`：返回文件的全部标签（人工 + 自动）及层级父标签名。
+- `work.readingStatsBatch`：批量返回一组作品的阅读统计摘要（供预览面板展示进度条，避免 N+1 IPC）。
+- `rating.batch`：批量返回一组文件的评分（仅含已评分项，供媒体预览最低评分筛选）。
+- `manga.setCover`：为漫画设置自定义本地图片封面（复用 `file_covers` 表）。
+- `manga.clearCover`：清除漫画自定义封面并删除落盘图片文件。
 - `tag.addParentChild`：为对象添加「父：子1 子2」父子标签并建立层级关系。
 - `manga.list` / `manga.meta` / `manga.pages` / `manga.pageImage` / `manga.cover`：漫画列表（含 A2 祖先折叠）、元信息与章节探测、自然排序页列表、单页提取缓存与封面提取。
 - `work.profile` / `work.updateProfile` / `work.recordReading` / `work.readingSessions`：作品档案读取与编辑、阅读会话与进度统计。

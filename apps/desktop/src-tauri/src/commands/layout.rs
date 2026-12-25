@@ -203,6 +203,44 @@ fn walk_layout_node(
                     problems.push(format!("{path} 引用了未登记的面板 {view}"));
                 }
             }
+            if let Some(tab_groups) = data.get("tabGroups") {
+                let Some(groups) = tab_groups.as_array() else {
+                    problems.push(format!("{path}.data.tabGroups 必须是数组"));
+                    return;
+                };
+                for (gi, group) in groups.iter().enumerate() {
+                    let gpath = format!("{path}.data.tabGroups[{gi}]");
+                    let Some(gobj) = group.as_object() else {
+                        problems.push(format!("{gpath} 必须是对象"));
+                        continue;
+                    };
+                    if gobj
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .is_none_or(str::is_empty)
+                    {
+                        problems.push(format!("{gpath}.id 缺失"));
+                    }
+                    if gobj.get("collapsed").and_then(Value::as_bool).is_none() {
+                        problems.push(format!("{gpath}.collapsed 必须是布尔值"));
+                    }
+                    let Some(panel_ids) = gobj.get("panelIds").and_then(Value::as_array) else {
+                        problems.push(format!("{gpath}.panelIds 必须是数组"));
+                        continue;
+                    };
+                    for pid in panel_ids {
+                        let Some(pid_str) = pid.as_str() else {
+                            problems.push(format!("{gpath}.panelIds 含非字符串项"));
+                            continue;
+                        };
+                        if !views.iter().any(|v| v.as_str() == Some(pid_str)) {
+                            problems.push(format!(
+                                "{gpath}.panelIds 引用了不在 views 内的面板 {pid_str}"
+                            ));
+                        }
+                    }
+                }
+            }
         }
         other => problems.push(format!(
             "{path}.type={}（只允许 branch / leaf）",
@@ -222,11 +260,12 @@ pub fn layout_save(
     blueprint_ids: Option<Vec<String>>,
     state: State<AppState>,
 ) -> ApiResponse<LayoutItem> {
+    let allow_protected = crate::version::pipeline() == "dev";
     api_from_hp(with_global_mut(&state, |g| {
         let layer_key = layer_key.unwrap_or_default();
-        g.save_layout_layer(&name, &layer_key, &layout_json)?;
+        g.save_layout_layer_with_options(&name, &layer_key, &layout_json, allow_protected)?;
         if let Some(ids) = blueprint_ids {
-            g.set_layout_blueprints(&name, &ids)?;
+            g.set_layout_blueprints_with_options(&name, &ids, allow_protected)?;
         }
         let preset = g
             .get_layout_preset(&name)?
@@ -444,4 +483,38 @@ pub fn layout_ensure_seed(
         g.ensure_seeded_layout(&name, &layers_json, &ids)
             .map(SeedResult::from)
     }))
+}
+
+/// layout.syncBuiltin：开发版（Alpha/dev）专用——强制用内置出厂默认布局覆写受保护「默认」预设。
+#[tauri::command]
+pub fn layout_sync_builtin(
+    name: String,
+    layers_json: String,
+    blueprint_ids: Option<Vec<String>>,
+    state: State<AppState>,
+) -> ApiResponse<SeedResult> {
+    if crate::version::pipeline() != "dev" {
+        return api_from_hp(Err(invalid(
+            "仅开发版（Alpha/dev）支持手动同步内置默认布局",
+        )));
+    }
+    let outcome = (|| -> HpResult<SeedResult> {
+        let layers: BTreeMap<String, Value> = serde_json::from_str(&layers_json)
+            .map_err(|e| invalid(format!("布局内容不是合法 JSON: {e}")))?;
+        if layers.is_empty() {
+            return Err(invalid("layers 不能为空"));
+        }
+        for (layer_key, layout) in &layers {
+            if !layout.is_object() {
+                return Err(invalid(format!("layers[{layer_key}] 必须是对象")));
+            }
+            validate_layout(layout)?;
+        }
+        with_global_mut(&state, |g| {
+            let ids = blueprint_ids.unwrap_or_default();
+            g.force_sync_seeded_layout(&name, &layers_json, &ids)
+                .map(SeedResult::from)
+        })
+    })();
+    api_from_hp(outcome)
 }

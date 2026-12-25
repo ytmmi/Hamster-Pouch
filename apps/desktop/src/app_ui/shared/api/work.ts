@@ -3,7 +3,7 @@
  */
 
 import { invokeApi } from "./call";
-import type { ReadingSessionItem, WorkProfileView } from "../types";
+import type { ReadingSessionItem, WorkProfileView, WorkReadingStats } from "../types";
 
 export function workProfile(repoId: string, fileId: string): Promise<WorkProfileView> {
   return invokeApi<WorkProfileView>("work_profile", { repoId, fileId });
@@ -53,5 +53,15 @@ export function workReadingSessions(
     repoId,
     fileId,
     limit,
+  });
+}
+
+export function workReadingStatsBatch(
+  repoId: string,
+  fileIds: string[],
+): Promise<Record<string, WorkReadingStats>> {
+  return invokeApi<Record<string, WorkReadingStats>>("work_reading_stats_batch", {
+    repoId,
+    fileIds,
   });
 }

@@ -113,3 +113,12 @@ export function layoutEnsureSeed(args: LayoutEnsureSeedArgs): Promise<LayoutSeed
     blueprintIds: args.blueprintIds ?? null,
   });
 }
+
+/** 开发版（Alpha/dev）强制同步内置出厂默认布局。 */
+export function layoutSyncBuiltin(args: LayoutEnsureSeedArgs): Promise<LayoutSeedResult> {
+  return invokeApi<LayoutSeedResult>("layout_sync_builtin", {
+    name: args.name,
+    layersJson: args.layersJson,
+    blueprintIds: args.blueprintIds ?? null,
+  });
+}

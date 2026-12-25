@@ -300,3 +300,40 @@ fn imported_preset_layers_roundtrip_byte_for_byte() {
         r#"{"panels":{}}"#
     );
 }
+
+#[test]
+fn dev_mode_can_update_and_force_sync_protected_layout() {
+    let mut g = open("layout-dev-protected");
+    let seed_v1 = r#"{"":{"panels":{"a":{"id":"a"}}}}"#;
+    let outcome = g
+        .ensure_seeded_layout("默认", seed_v1, &[])
+        .expect("播种默认布局失败");
+    assert!(outcome.seeded);
+
+    // 默认（正式版）拒绝直接覆写
+    let err = g.save_layout_layer("默认", "", r#"{"panels":{"b":{"id":"b"}}}"#);
+    assert!(err.is_err(), "正式版必须拒绝修改默认布局");
+
+    // 开发版允许覆写并保留 origin = 'seeded'
+    let updated = g
+        .save_layout_layer_with_options("默认", "", r#"{"panels":{"b":{"id":"b"}}}"#, true)
+        .expect("开发版应允许更新默认布局");
+    assert_eq!(updated.origin, "seeded");
+    assert_eq!(
+        g.get_layout_layer("默认", "").unwrap().unwrap(),
+        r#"{"panels":{"b":{"id":"b"}}}"#
+    );
+
+    // 开发版强制同步为内置出厂默认
+    let seed_v2 = r#"{"":{"panels":{"c":{"id":"c"}}}}"#;
+    let synced = g
+        .force_sync_seeded_layout("默认", seed_v2, &[])
+        .expect("强制同步默认布局失败");
+    assert!(synced.replaced);
+    let stored = g.get_layout_preset("默认").unwrap().unwrap();
+    assert_eq!(stored.origin, "seeded");
+    assert_eq!(
+        g.get_layout_layer("默认", "").unwrap().unwrap(),
+        r#"{"panels":{"c":{"id":"c"}}}"#
+    );
+}

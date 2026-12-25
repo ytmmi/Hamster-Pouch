@@ -34,3 +34,15 @@ pub(crate) fn rating_get(
         Ok(db.get_rating(&file_id)?.map(|r| r.rating))
     }))
 }
+
+/// rating.batch：批量读取一组文件的评分（仅返回已评分项）。
+#[tauri::command]
+pub(crate) fn rating_batch(
+    repo_id: String,
+    file_ids: Vec<String>,
+    state: State<AppState>,
+) -> ApiResponse<std::collections::HashMap<String, i64>> {
+    api_from_hp(with_repo(&state, &repo_id, |db| {
+        db.ratings_for_files(&file_ids)
+    }))
+}

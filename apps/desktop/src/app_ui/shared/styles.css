@@ -210,6 +210,10 @@ body {
   top: 30px;
   left: 0;
   min-width: 220px;
+  max-height: calc(100vh - 42px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   background: var(--bg-raised);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -269,6 +273,22 @@ body {
   margin-left: 10px;
   border-left: 1px solid var(--border);
   padding-left: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.menu-pop::-webkit-scrollbar,
+.menu-sub::-webkit-scrollbar,
+.context-menu::-webkit-scrollbar {
+  width: 6px;
+}
+
+.menu-pop::-webkit-scrollbar-thumb,
+.menu-sub::-webkit-scrollbar-thumb,
+.context-menu::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
 }
 
 .menu-input {
@@ -1047,6 +1067,8 @@ button.danger {
   position: fixed;
   z-index: 2000;
   min-width: 140px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   background: var(--bg-3);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1056,6 +1078,357 @@ button.danger {
 
 .menu-item.danger {
   color: var(--danger);
+}
+
+/* 原生 Dockview 标签组彩色折叠胶囊（Edge/Chrome 风格） */
+.hp-tabgroup-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  margin: 0 4px 0 2px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--hp-tg-color, var(--accent)) 45%, transparent);
+  background: color-mix(in srgb, var(--hp-tg-color, var(--accent)) 14%, var(--bg-raised));
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.hp-tabgroup-chip:hover {
+  background: color-mix(in srgb, var(--hp-tg-color, var(--accent)) 22%, var(--bg-raised));
+}
+
+.hp-tabgroup-chip.is-collapsed.has-active {
+  border-color: var(--hp-tg-color, var(--accent));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--hp-tg-color, var(--accent)) 35%, transparent);
+}
+
+.hp-tabgroup-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--hp-tg-color, var(--accent));
+  flex-shrink: 0;
+}
+
+.hp-tabgroup-label {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hp-tabgroup-count {
+  font-size: 10px;
+  color: var(--fg-dim);
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+
+.hp-tabgroup-dropdown-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -4px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.hp-tabgroup-dropdown-btn:hover {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+  color: var(--fg);
+}
+
+.hp-tabgroup-editor {
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px;
+}
+
+.hp-tabgroup-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.hp-tabgroup-swatches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 4px;
+}
+
+.hp-tabgroup-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.hp-tabgroup-swatch.is-active {
+  border-color: var(--fg);
+  transform: scale(1.1);
+}
+
+/* 开发版蓝图可编辑徽标 */
+.bp-dev-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+/* 四大预览面板统一「图标 + 二级菜单」工具条 */
+.pv-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border-subtle, var(--border));
+  background: var(--bg-panel, var(--bg-2));
+  flex-shrink: 0;
+}
+
+.pv-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pv-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pv-search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 1;
+  min-width: 90px;
+  max-width: 220px;
+}
+
+.pv-search-icon {
+  position: absolute;
+  left: 7px;
+  display: inline-flex;
+  color: var(--fg-dim);
+  pointer-events: none;
+}
+
+.pv-search-input {
+  width: 100%;
+  height: 26px;
+  padding: 0 22px 0 24px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 12px;
+  outline: none;
+}
+
+.pv-search-input:focus {
+  border-color: var(--accent);
+}
+
+.pv-search-clear {
+  position: absolute;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+
+.pv-search-clear:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.pv-icon-btn {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.pv-icon-btn:hover:not(:disabled),
+.pv-icon-btn.is-open {
+  background: var(--bg-hover);
+  color: var(--fg);
+  border-color: var(--border);
+}
+
+.pv-icon-btn.is-active {
+  color: var(--accent);
+}
+
+.pv-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pv-active-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.pv-menu-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px;
+}
+
+.pv-menu-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pv-menu-section-title {
+  padding: 4px 8px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-dim);
+  user-select: none;
+}
+
+.pv-menu-radio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pv-radio-mark {
+  display: inline-block;
+  width: 12px;
+  text-align: center;
+  font-size: 9px;
+}
+
+.pv-menu-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 8px 6px;
+}
+
+.pv-menu-slider.is-disabled {
+  opacity: 0.5;
+}
+
+.pv-menu-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--fg-dim);
+}
+
+.pv-menu-slider-val {
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
+.pv-clear-pill {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg-dim);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pv-clear-pill:hover {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+.pv-menu-scroll {
+  max-height: 180px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.pv-progress-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+
+.pv-progress-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
 }
 
 .row-actions {

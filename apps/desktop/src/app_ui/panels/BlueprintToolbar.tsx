@@ -15,10 +15,14 @@ export interface BlueprintToolbarProps {
   name: string;
   busy: boolean;
   readOnly?: boolean;
+  isProtectedDefault?: boolean;
+  isDevPipeline?: boolean;
   viewMode: BlueprintViewMode;
   onNameChange: (value: string) => void;
   onSave: () => Promise<void>;
   onSaveAsNew?: () => Promise<void>;
+  onSyncBuiltin?: () => Promise<void>;
+  onExportJson?: () => Promise<void>;
   /** 一键整理：以选中节点为起始节点树状展开（起始节点位置不变）。 */
   onArrange: () => void;
   /**
@@ -44,10 +48,14 @@ export function BlueprintToolbar({
   name,
   busy,
   readOnly = false,
+  isProtectedDefault = false,
+  isDevPipeline = false,
   viewMode,
   onNameChange,
   onSave,
   onSaveAsNew,
+  onSyncBuiltin,
+  onExportJson,
   onArrange,
   onSyncLayout,
   onRefresh,
@@ -60,11 +68,14 @@ export function BlueprintToolbar({
     <div className="row bp-toolbar">
       <input
         value={name}
-        disabled={readOnly}
+        disabled={readOnly || (isProtectedDefault && isDevPipeline)}
         placeholder={t("blueprint.namePlaceholder")}
         onChange={(e) => onNameChange(e.target.value)}
       />
       {readOnly && <span className="dim">{t("blueprint.readOnlyBadge")}</span>}
+      {!readOnly && isProtectedDefault && isDevPipeline && (
+        <span className="bp-dev-badge">{t("blueprint.devEditableBadge")}</span>
+      )}
       <button
         disabled={busy || readOnly}
         title={readOnly ? t("blueprint.protectedHint") : undefined}
@@ -75,6 +86,16 @@ export function BlueprintToolbar({
       {onSaveAsNew && (
         <button disabled={busy} onClick={() => void onSaveAsNew()}>
           {t("blueprint.saveAsNew")}
+        </button>
+      )}
+      {isDevPipeline && isProtectedDefault && onSyncBuiltin && (
+        <button disabled={busy} onClick={() => void onSyncBuiltin()}>
+          {t("blueprint.syncBuiltin")}
+        </button>
+      )}
+      {onExportJson && (
+        <button disabled={busy} onClick={() => void onExportJson()}>
+          {t("blueprint.exportJson")}
         </button>
       )}
       <button
@@ -98,8 +119,8 @@ export function BlueprintToolbar({
       </button>
       <button
         className="danger"
-        disabled={readOnly}
-        title={readOnly ? t("blueprint.protectedHint") : undefined}
+        disabled={readOnly || isProtectedDefault}
+        title={readOnly || isProtectedDefault ? t("blueprint.protectedHint") : undefined}
         onClick={() => void onRemove()}
       >
         {t("blueprint.removeNode")}

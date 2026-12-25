@@ -59,7 +59,7 @@ import { errorTextOf } from "../../shared/api/response";
 import { usePanelForeground } from "../../shared/panelForeground";
 import { usePanelSettingValue } from "../../shared/settingValue";
 import { useStableCallback } from "../../shared/stableCallback";
-import type { FileItem } from "../../shared/types";
+import type { FileItem, WorkReadingStats } from "../../shared/types";
 import { useMediaFileActions } from "../mediaPreviewActions";
 import { MediaContextMenu, useMediaContextMenu } from "../mediaPreviewMenu";
 import type { SelectModifiers } from "../mediaPreviewSelection";
@@ -67,12 +67,16 @@ import { BookCard } from "./BookCard";
 import { BookCoverCell } from "./BookCoverCell";
 import { BookCoverMenu, BookMarkMenu } from "./BookCoverMenu";
 import { BookListRow } from "./BookListRow";
+import {
+  BookPreviewToolbar,
+  type BookReadStatusFilter,
+  type BookSortDir,
+  type BookSortKey,
+} from "./BookPreviewToolbar";
+import { filterAndSortBooks } from "./bookPreviewFilter";
 import { coverOverrideOf, invalidateBookCovers, loadBookCovers } from "./bookCoverCache";
 import { useBookPreviewData } from "./bookPreviewData";
 import {
-  BOOK_COVER_SIZE_MIN,
-  BOOK_COVER_SIZE_MAX,
-  BOOK_COVER_SIZE_STEP,
   BOOK_PREVIEW_PANEL_ID,
   bookDescLineCount,
   bookDispatchTarget,
@@ -111,7 +115,52 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
   }, [settingCoverSize]);
   const coverSize = clampCoverSize(sessionCoverSize ?? settingCoverSize);
 
+  const settingSortKeyRaw = usePanelSettingValue(BOOK_PREVIEW_PANEL_ID, "sortKey", panelApi);
+  const settingSortKey: BookSortKey =
+    settingSortKeyRaw === "mtime" ||
+    settingSortKeyRaw === "size" ||
+    settingSortKeyRaw === "lastRead" ||
+    settingSortKeyRaw === "name"
+      ? settingSortKeyRaw
+      : "name";
+  const settingSortDirRaw = usePanelSettingValue(BOOK_PREVIEW_PANEL_ID, "sortDir", panelApi);
+  const settingSortDir: BookSortDir = settingSortDirRaw === "desc" ? "desc" : "asc";
+
+  const [sessionSortKey, setSessionSortKey] = useState<BookSortKey | null>(null);
+  const [sessionSortDir, setSessionSortDir] = useState<BookSortDir | null>(null);
+  useEffect(() => setSessionSortKey(null), [settingSortKey]);
+  useEffect(() => setSessionSortDir(null), [settingSortDir]);
+  const sortKey = sessionSortKey ?? settingSortKey;
+  const sortDir = sessionSortDir ?? settingSortDir;
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedFormats, setSelectedFormats] = useState<string[]>([]);
+  const [readStatus, setReadStatus] = useState<BookReadStatusFilter>("all");
+  const [selectedMarks, setSelectedMarks] = useState<string[]>([]);
+  const [statsById, setStatsById] = useState<Record<string, WorkReadingStats>>({});
+
   const { items: rawItems, loading } = useBookPreviewData();
+  useEffect(() => {
+    if (!app.repoId || rawItems.length === 0) {
+      setStatsById({});
+      return;
+    }
+    let cancelled = false;
+    void api
+      .workReadingStatsBatch(
+        app.repoId,
+        rawItems.map((it) => it.id),
+      )
+      .then((map) => {
+        if (!cancelled) setStatsById(map);
+      })
+      .catch(() => {
+        if (!cancelled) setStatsById({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [app.repoId, rawItems, app.refreshKey]);
   const { marks: panelMarks, persist: persistPanelMarks } = usePanelMarks(app.repoId);
   const programStore = useProgramStore(app.repoId, app.refreshKey);
   const programRootPrefixes = useMemo(
@@ -129,7 +178,7 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
       }),
     [panelMarks, programRootPrefixes],
   );
-  const items = useMemo(
+  const itemsWithMarks = useMemo(
     () =>
       rawItems.map((file) => {
         const inherited = inheritedMarksForBook(file);
@@ -137,6 +186,19 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
         return { ...file, marks: effectiveMarksForObject(file.marks, inherited) };
       }),
     [rawItems, inheritedMarksForBook],
+  );
+  const items = useMemo(
+    () =>
+      filterAndSortBooks(itemsWithMarks, {
+        query: searchQuery,
+        selectedFormats,
+        readStatus,
+        selectedMarks,
+        sortKey,
+        sortDir,
+        statsById,
+      }),
+    [itemsWithMarks, searchQuery, selectedFormats, readStatus, selectedMarks, sortKey, sortDir, statsById],
   );
   const rawById = useMemo(() => new Map(rawItems.map((f) => [f.id, f])), [rawItems]);
   // 后台标签冻结：dockview 把非激活标签留在 DOM 里，不冻结就会为看不见的书取封面。
@@ -409,50 +471,50 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
 
   return (
     <div className="panel bp-panel" style={style} tabIndex={0} onKeyDown={handlePanelKeyDown}>
-      <div className="bp-toolbar">
-        <div className="bp-view-segmented">
-          {(["card", "list", "cover"] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              className={`bp-view-tab${view === mode ? " active" : ""}`}
-              aria-pressed={view === mode}
-              onClick={() => setSessionView(mode)}
-            >
-              {app.t(`book.settings.view.${mode}`)}
-            </button>
-          ))}
-        </div>
-        {/* 封面宽度滑条（媒体预览同款：复用 `mp-size*` 样式类）。三视图都用 coverSize。 */}
-        <span className="mp-size">
-          <span className="mp-size-label">{app.t("book.settings.coverSize")}</span>
-          <input
-            type="range"
-            className="mp-size-range"
-            min={BOOK_COVER_SIZE_MIN}
-            max={BOOK_COVER_SIZE_MAX}
-            step={BOOK_COVER_SIZE_STEP}
-            value={coverSize}
-            style={
-              {
-                "--range-pct": `${((coverSize - BOOK_COVER_SIZE_MIN) / (BOOK_COVER_SIZE_MAX - BOOK_COVER_SIZE_MIN)) * 100}%`,
-              } as CSSProperties
-            }
-            aria-label={app.t("book.settings.coverSize")}
-            title={`${app.t("book.coverSizeHint")} — ${coverSize}px`}
-            onChange={(e) => setSessionCoverSize(Number(e.target.value))}
-          />
-          <span className="mp-size-value">{coverSize}</span>
-        </span>
-        <span className="bp-count dim">{app.t("book.count", { n: items.length })}</span>
-      </div>
+      <BookPreviewToolbar
+        count={items.length}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        selectedFormats={selectedFormats}
+        onToggleFormat={(fmt) =>
+          setSelectedFormats((prev) =>
+            prev.includes(fmt) ? prev.filter((f) => f !== fmt) : [...prev, fmt],
+          )
+        }
+        readStatus={readStatus}
+        onReadStatusChange={setReadStatus}
+        availableMarks={allMarks}
+        selectedMarks={selectedMarks}
+        onToggleMark={(mark) =>
+          setSelectedMarks((prev) =>
+            prev.includes(mark) ? prev.filter((m) => m !== mark) : [...prev, mark],
+          )
+        }
+        onClearFilters={() => {
+          setSearchQuery("");
+          setSelectedFormats([]);
+          setReadStatus("all");
+          setSelectedMarks([]);
+        }}
+        view={view}
+        onViewChange={(mode) => setSessionView(mode)}
+        coverSize={coverSize}
+        onCoverSizeChange={(next) => setSessionCoverSize(next)}
+        sortKey={sortKey}
+        sortDir={sortDir}
+        onSortKeyChange={(next) => setSessionSortKey(next)}
+        onSortDirChange={(next) => setSessionSortDir(next)}
+        t={app.t}
+      />
 
       {/* 冻结时不渲染条目容器：成本降到工具条那一行（切回来再渲染，缓存还在）。 */}
       {foreground && (
         <div className="bp-body" onClick={handleBodyClick}>
           {!app.repoId && <span className="placeholder">{app.t("common.selectRepo")}</span>}
           {app.repoId && items.length === 0 && !loading && (
-            <span className="placeholder">{app.t("book.empty")}</span>
+            <span className="placeholder">
+              {itemsWithMarks.length > 0 ? app.t("preview.emptyFiltered") : app.t("book.empty")}
+            </span>
           )}
           {app.repoId && items.length > 0 && view === "card" && (
             <div className="bp-cards">

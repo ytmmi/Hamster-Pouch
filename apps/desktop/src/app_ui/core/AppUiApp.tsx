@@ -45,6 +45,12 @@ import { makeTranslator } from "../i18n";
 import { MenuBar } from "../menu/MenuBar";
 import { useAllPanelDefs, useDockComponents, panelTitle } from "./panelRegistry";
 import { bindPanelDragOut, detachPanelToWindow } from "./panelDetach";
+import { PanelTabGroupChip } from "./PanelTabGroupChip";
+import {
+  buildTabContextMenuItems,
+  ensurePanelVisibleInTabGroup,
+  PANEL_TAB_GROUP_COLORS,
+} from "./panelTabGroups";
 import { SettingsApp } from "../settings/SettingsApp";
 import type { FileItem, StatusType } from "../shared/types";
 import { useBlueprintRuntimeWiring } from "./useBlueprintRuntimeWiring";
@@ -55,6 +61,7 @@ import { useHostSettingValue, useHostSwitch } from "../shared/settingValue";
 import { useShellSettings } from "./useShellSettings";
 import { useTaskWiring } from "./useTaskWiring";
 import { bootstrapDefaultRepo } from "./workspaceBootstrap";
+import { appInfo } from "../shared/api";
 
 /**
  * 垂直「界面页」标签条宿主（D124）。
@@ -107,7 +114,24 @@ export function AppUiApp(): JSX.Element {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [refreshKey, setRefreshKey] = useState(0);
   const [statusMsg, setStatusMsg] = useState<{ text: string; type: StatusType } | null>(null);
+  const [isDevPipeline, setIsDevPipeline] = useState(false);
   const apiRef = useRef<DockviewApi | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void appInfo()
+      .then((info) => {
+        if (!cancelled) {
+          setIsDevPipeline(info.pipeline === "dev");
+        }
+      })
+      .catch(() => {
+        /* 获取不到构建管线时按正式版只读保护处理 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const workspaceRef = useRef<HTMLDivElement>(null);
 
   const t = useMemo(() => makeTranslator(language), [language]);
@@ -177,6 +201,7 @@ export function AppUiApp(): JSX.Element {
       }
       const existing = dv.getPanel(id);
       if (existing) {
+        ensurePanelVisibleInTabGroup(dv, id);
         existing.api.setActive();
         return;
       }
@@ -315,6 +340,7 @@ export function AppUiApp(): JSX.Element {
       language,
       setLanguage: changeLanguage,
       theme,
+      isDevPipeline,
       t,
     }),
     [
@@ -336,6 +362,7 @@ export function AppUiApp(): JSX.Element {
       language,
       changeLanguage,
       theme,
+      isDevPipeline,
       t,
     ],
   );
@@ -407,20 +434,14 @@ export function AppUiApp(): JSX.Element {
             dndStrategy="pointer"
             theme={theme === "dark" ? themeDark : themeLight}
             popoutUrl="/popout.html"
-            getTabContextMenuItems={(params) => [
-              {
-                label: t("tabmenu.close"),
-                action: () => params.panel.api.close(),
-              },
-              {
-                label: t("tabmenu.float"),
-                action: () => params.api.addFloatingGroup(params.panel),
-              },
-              {
-                label: t("tabmenu.detach"),
-                action: () => detachPanel(params.panel.id),
-              },
-            ]}
+            tabGroupColors={[...PANEL_TAB_GROUP_COLORS]}
+            tabGroupChipComponent={PanelTabGroupChip}
+            getTabContextMenuItems={(params) =>
+              buildTabContextMenuItems(params, {
+                t,
+                onDetachPanel: detachPanel,
+              })
+            }
           />
           {interfacePagesEnabled && interfacePagesPosition === "right" && (
             <InterfacePagesHost position="right" />

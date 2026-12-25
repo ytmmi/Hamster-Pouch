@@ -292,26 +292,16 @@ check(
 );
 check(
   "后缀筛选弹层：候选不写死清单、复选框在**后缀名前面**、每项后面跟条目数",
-  // 候选来自 `facets`（面板按当前来源算好传进来），工具条里**不得**再写一份扩展名清单。
-  /facets\.filter\(/.test(mediaToolbarSrc) &&
-    /rows\.map\(/.test(mediaToolbarSrc) &&
+  // 候选来自 `extensions`（面板按当前来源算好传进来），工具条里**不得**再写一份扩展名清单。
+  /extensions\.filter\(/.test(mediaToolbarSrc) &&
+    /visibleExts\.map\(/.test(mediaToolbarSrc) &&
     !/\b(jpg|jpeg|png|gif|webp|mp4|mov|mp3|flac|wav)\b/.test(stripComments(mediaToolbarSrc)) &&
-    // 原生复选框在名字之前（用户口径）：`type="checkbox"` 必须先于 `mp-ext-name`。
-    /type="checkbox"[\s\S]{0,300}?className="mp-ext-name"/.test(mediaToolbarSrc) &&
-    /className="mp-ext-count">\{facet\.count\}</.test(mediaToolbarSrc) &&
-    // 选择后**不回显**已选后缀（用户口径 2026-11-24）：触发按钮里只能有「类型 + ▾」，
-    // 不得再出现 `mp-dd-value`（那是"永远有一个生效取值"的下拉才需要的形态）。
+    // 复选框行复用 `PreviewMenuCheckItem`（原生 `<input type="checkbox">` 在 `mp-ext-name` 之前，并跟 `count`）。
+    /<PreviewMenuCheckItem/.test(mediaToolbarSrc) &&
+    /count=\{facet\.count\}/.test(mediaToolbarSrc) &&
+    // 选择后**不回显**已选后缀：触发按钮只显示纯图标（无 `mp-dd-value`）。
     !/mp-dd-value/.test(mediaToolbarSrc) &&
-    // 弹层左边缘与按钮左边缘**平齐**（锚 `rect.left`，不是 `rect.right`）：
-    // 这是用户明确点名的位置偏差——锚右边缘时筛选窗看起来像右对齐的"下拉"。
-    /setAnchor\(\(prev\) => \(prev \? null : \{ x: rect\.left, y: rect\.bottom \+ 2 \}\)\)/.test(
-      mediaToolbarSrc,
-    ) &&
-    !/x: rect\.right/.test(mediaToolbarSrc) &&
-    // 一行就是一个 `<label>`：点整行都能切换（原生复选框的既有语义，不用自己接 click）。
-    /<label[\s\S]{0,200}?className="mp-ext-row"/.test(mediaToolbarSrc) &&
-    /checked=\{on\}/.test(mediaToolbarSrc) &&
-    /onToggle\(facet\.ext\)/.test(mediaToolbarSrc),
+    /onToggle=\{\(\) => onToggleExtension\(facet\.ext\)\}/.test(mediaToolbarSrc),
 );
 
 check(
@@ -1168,23 +1158,16 @@ check(
     /new ResizeObserver\(measure\)/.test(mediaFamilySrc),
 );
 check(
-  "工具条顺序：后缀筛选 → 计数 → 尺寸滑条 → 视图 / 排序下拉（滑条仍在「视图」左边）",
-  // 后缀筛选打头（原本前面还有一个「预览图 / 文件名」模式开关，D239 追加已删除）；
-  // 滑条块在 `<ToolbarDropdown labelKey="media.settings.view"` 之前。
-  // （2026-09 第四轮拆分：工具条整块渲染落在 `mediaPreviewToolbar.tsx`。）
-  // 工具条的第一个控件就是后缀筛选（模式开关删除后它前移），顺序为
-  // 筛选 → 计数 → 尺寸滑条 → 视图 / 排序下拉。
-  /<div className="mp-toolbar">[\s\S]{0,600}?<ExtensionFilterDropdown/.test(mediaToolbarSrc) &&
-    /<ExtensionFilterDropdown[\s\S]*?className="mp-count"[\s\S]*?className="mp-size"/.test(
-      mediaToolbarSrc,
-    ) &&
-    /className="mp-size"[\s\S]*?<ToolbarDropdown\s+labelKey="media\.settings\.view"/.test(
-      mediaToolbarSrc,
-    ) &&
+  "工具条结构：统一「图标 + 二级菜单」（搜索 + 计数 + 筛选/视图与尺寸/排序图标）",
+  /<PreviewToolbar/.test(mediaToolbarSrc) &&
+    /className="mp-count"/.test(mediaToolbarSrc) &&
+    /<FilterIcon/.test(mediaToolbarSrc) &&
+    /<LayoutGridIcon/.test(mediaToolbarSrc) &&
+    /<SortIcon/.test(mediaToolbarSrc) &&
     /min=\{MEDIA_IMAGE_SIZE_MIN\}/.test(mediaToolbarSrc) &&
     /max=\{MEDIA_IMAGE_SIZE_MAX\}/.test(mediaToolbarSrc) &&
     /value=\{imageSize\}/.test(mediaToolbarSrc) &&
-    /onChange=\{\(e\) => onChooseImageSize\(Number\(e\.target\.value\)\)\}/.test(mediaToolbarSrc) &&
+    /onChange=\{onChooseImageSize\}/.test(mediaToolbarSrc) &&
     // 列表视图（`name`）没有缩略图：尺寸滑条按**派生出的容器形态**置灰，并给出原因。
     /disabled=\{previewMode !== "thumb"\}/.test(mediaToolbarSrc) &&
     // 夹紧与「本会话记住」在会话状态模块（`chooseImageSize`），工具条只转发。
@@ -1214,8 +1197,8 @@ check(
     eqList([...mediaView.SORT_DIRECTIONS], ["asc", "desc"]) &&
     /MEDIA_SORT_KEYS\.map\(/.test(mediaToolbarSrc) &&
     /SORT_DIRECTIONS\.map\(/.test(mediaToolbarSrc) &&
-    // 横线挂在**方向组第一项**之前（`index === 0`），不会跑到最上面或错位。
-    /ruleBefore: index === 0/.test(mediaToolbarSrc) &&
+    // 横线由 `PreviewMenuSection ruleBefore` 在方向组前画出。
+    /title=\{t\("media\.settings\.sortDir"\)\} ruleBefore/.test(mediaToolbarSrc) &&
     /\{option\.ruleBefore && <div className="menu-sep" \/>\}/.test(mediaDropdownSrc),
   `sortKeys=${[...mediaView.MEDIA_SORT_KEYS].join(",")} directions=${[...mediaView.SORT_DIRECTIONS].join(",")}`,
 );
@@ -1236,9 +1219,7 @@ check(
     // 列表视图没有缩略图 → 尺寸滑条按**派生形态**置灰并给出原因；「视图」下拉自己不再置灰
     //（列表就是它的第四项，置灰等于把用户刚选中的项禁掉）。
     /disabled=\{previewMode !== "thumb"\}/.test(mediaToolbarSrc) &&
-    /title=\{\s*previewMode !== "thumb"\s*\?\s*t\("media\.sizeOnlyInThumb"\)/.test(
-      mediaToolbarSrc,
-    ) &&
+    /disabledHint=\{t\("media\.sizeOnlyInThumb"\)\}/.test(mediaToolbarSrc) &&
     !/disabledHint=\{t\("media\.viewOnlyInThumb"\)\}/.test(mediaToolbarSrc) &&
     // 下拉组件本身必须接住 `disabled`（否则"置灰"只是面板一厢情愿）。
     /disabled=\{disabled\}/.test(mediaDropdownSrc) &&
@@ -1248,10 +1229,8 @@ check(
     !/x: rect\.right/.test(mediaDropdownSrc) &&
     !/x: rect\.right/.test(mediaToolbarSrc) &&
     // 工具条只接面板传下来的 `t`（同一份 i18n 函数，不是工具条自建一份文案）。
-    /<MediaPreviewToolbar[\s\S]{0,900}?t=\{app\.t\}/.test(mediaPanelSrc) &&
-    /import \{ ToolbarDropdown, type DropdownOption \} from "\.\/mediaPreviewDropdown";/.test(
-      mediaToolbarSrc,
-    ),
+    /<MediaPreviewToolbar[\s\S]{0,1500}?t=\{app\.t\}/.test(mediaPanelSrc) &&
+    /from "\.\/shared\/PreviewIconMenu"/.test(mediaToolbarSrc),
 );
 const contextMenuForDropdownSrc = readFileSync(
   join(ROOT, "apps/desktop/src/app_ui/menu/ContextMenu.tsx"),

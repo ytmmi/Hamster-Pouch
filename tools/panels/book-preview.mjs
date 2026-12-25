@@ -29,16 +29,21 @@ export default async function run() {
 // 反面断言读**整个家族**（`BOOK_FAMILY_FILES`，与 `MEDIA_FAMILY_FILES` 同口径）：
 // 日后把面板拆成更多文件时，断言不能因此失效。
 
-const bookFamilySrc = BOOK_FAMILY_FILES.map((p) => readFileSync(join(ROOT, p), "utf8")).join("\n");
+const bookFamilySrc = [
+  ...BOOK_FAMILY_FILES,
+  "apps/desktop/src/app_ui/panels/bookpreview/BookPreviewToolbar.tsx",
+]
+  .map((p) => readFileSync(join(ROOT, p), "utf8"))
+  .join("\n");
 const bookViewSrc = readFileSync(BOOK_FAMILY_FILES[8], "utf8");
 const bookView = await import(pathToFileURL(join(ROOT, BOOK_FAMILY_FILES[8])).href);
 
 const bookSpec = config.panelSpec("bookpreview");
 const bookSettingKeys = (bookSpec?.settings ?? []).map((s) => s.key);
 check(
-  "bookpreview 声明了 2 项面板设置（view / coverSize），且都带 i18n 键",
+  "bookpreview 声明了 4 项面板设置（view / coverSize / sortKey / sortDir），且都带 i18n 键",
   Boolean(bookSpec) &&
-    eqList(bookSettingKeys, ["view", "coverSize"]) &&
+    eqList(bookSettingKeys, ["view", "coverSize", "sortKey", "sortDir"]) &&
     (bookSpec?.settings ?? []).every((s) => Boolean(s.title_key)),
   `keys=${bookSettingKeys.join(",")}`,
 );
@@ -474,15 +479,11 @@ check(
     /<BookPreviewPanel api=\{ctx\.api\}/.test(registrySource),
 );
 check(
-  "工具条有**媒体预览同款**的封面宽度滑条（range + 夹紧范围 + 步进 + 数字显示）",
-  // 滑块复用 `mp-size*` 样式类（同款），min/max/step 取自取值域常量。
-  /<span className="mp-size">/.test(bookFamilySrc) &&
-    /type="range"/.test(bookFamilySrc) &&
-    /className="mp-size-range"/.test(bookFamilySrc) &&
+  "工具条有**统一二级菜单**的封面宽度滑条（PreviewMenuSlider + 夹紧范围 + 步进）",
+  /<PreviewMenuSlider/.test(bookFamilySrc) &&
     /min=\{BOOK_COVER_SIZE_MIN\}/.test(bookFamilySrc) &&
     /max=\{BOOK_COVER_SIZE_MAX\}/.test(bookFamilySrc) &&
-    /step=\{BOOK_COVER_SIZE_STEP\}/.test(bookFamilySrc) &&
-    /className="mp-size-value"/.test(bookFamilySrc),
+    /step=\{BOOK_COVER_SIZE_STEP\}/.test(bookFamilySrc),
 );
 check(
   "列表 / 封面模式的信息三行共用一个 `BookRowInfo`，作者与简介带前缀（作者：/简介：）",

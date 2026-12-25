@@ -229,6 +229,19 @@ impl RepoDb {
         name: &str,
         blueprint_json: &str,
     ) -> HpResult<BlueprintRow> {
+        self.save_blueprint_with_options(repo_id, id, name, blueprint_json, false)
+    }
+
+    /// 整文档保存；`allow_protected = true` 仅限开发版（Alpha/dev）更新受保护「默认」蓝图，
+    /// 并保留其 `origin = 'seeded'` 身份。
+    pub fn save_blueprint_with_options(
+        &mut self,
+        repo_id: &str,
+        id: &str,
+        name: &str,
+        blueprint_json: &str,
+        allow_protected: bool,
+    ) -> HpResult<BlueprintRow> {
         require_nonempty(repo_id, "仓库 ID")?;
         require_nonempty(id, "蓝图 ID")?;
         require_nonempty(name, "蓝图名")?;
@@ -240,26 +253,30 @@ impl RepoDb {
         if row.repo_id != repo_id {
             return Err(HpError::NotFound(format!("蓝图不存在: {id}")));
         }
-        if is_protected_blueprint(&row) {
+        let protected = is_protected_blueprint(&row);
+        if protected && !allow_protected {
             return Err(HpError::InvalidArgument(
                 "「默认」蓝图禁止修改，请另存为新蓝图".into(),
             ));
         }
-        if is_reserved_default_blueprint_name(name) {
+        if !allow_protected && is_reserved_default_blueprint_name(name) {
             return Err(HpError::InvalidArgument(
                 "「默认」为系统保留名，请使用其他名称".into(),
             ));
         }
         row.name = name.to_string();
+        if protected && allow_protected {
+            row.origin = "seeded".to_string();
+        }
         row.blueprint_json = blueprint_json;
         row.schema_version = schema_version;
         row.updated_at = now_iso();
         let n = self
             .conn()
             .execute(
-                "UPDATE blueprints SET name = ?2, schema_version = ?3, blueprint_json = ?4, updated_at = ?5
+                "UPDATE blueprints SET name = ?2, origin = ?3, schema_version = ?4, blueprint_json = ?5, updated_at = ?6
                  WHERE id = ?1",
-                params![id, row.name, row.schema_version, row.blueprint_json, row.updated_at],
+                params![id, row.name, row.origin, row.schema_version, row.blueprint_json, row.updated_at],
             )
             .map_err(|e| store_err("更新蓝图", e))?;
         if n == 0 {

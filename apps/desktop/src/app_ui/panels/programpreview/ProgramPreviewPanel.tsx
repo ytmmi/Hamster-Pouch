@@ -754,6 +754,7 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
         count={sorted.length}
         totalCount={store.items.length}
         view={view.view}
+        iconSize={view.iconSize}
         sortKey={view.sortKey}
         sortDir={view.sortDir}
         linkMode={view.linkMode}
@@ -762,6 +763,7 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
         searchQuery={searchQuery}
         busy={busy}
         onView={view.setView}
+        onIconSize={view.setIconSize}
         onSort={view.setSort}
         onLinkMode={view.setLinkMode}
         onFilter={view.setFilter}

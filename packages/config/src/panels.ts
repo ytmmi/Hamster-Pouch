@@ -351,6 +351,29 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
         title_key: "book.settings.coverSize",
         default: 160,
       },
+      {
+        key: "sortKey",
+        kind: "select",
+        title_key: "manga.preview.sort",
+        default: "name",
+        divider_before: true,
+        options: [
+          { value: "name", title_key: "manga.preview.sortName" },
+          { value: "mtime", title_key: "manga.preview.sortTime" },
+          { value: "size", title_key: "manga.preview.sortSize" },
+          { value: "lastRead", title_key: "preview.sort.lastRead" },
+        ],
+      },
+      {
+        key: "sortDir",
+        kind: "select",
+        title_key: "media.settings.sortDir",
+        default: "asc",
+        options: [
+          { value: "asc", title_key: "manga.preview.sortAsc" },
+          { value: "desc", title_key: "manga.preview.sortDesc" },
+        ],
+      },
     ],
   },
   {
@@ -810,6 +833,48 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
     hasClass: true,
     blueprintNode: "control",
     origin: SYSTEM_ORIGIN,
+    settings: [
+      {
+        key: "view",
+        kind: "select",
+        title_key: "book.settings.view",
+        default: "card",
+        options: [
+          { value: "card", title_key: "book.settings.view.card" },
+          { value: "list", title_key: "book.settings.view.list" },
+          { value: "cover", title_key: "book.settings.view.cover" },
+        ],
+      },
+      {
+        key: "coverSize",
+        kind: "numberInput",
+        title_key: "manga.preview.coverSize",
+        default: 152,
+      },
+      {
+        key: "sortKey",
+        kind: "select",
+        title_key: "manga.preview.sort",
+        default: "name",
+        divider_before: true,
+        options: [
+          { value: "name", title_key: "manga.preview.sortName" },
+          { value: "mtime", title_key: "manga.preview.sortTime" },
+          { value: "size", title_key: "manga.preview.sortSize" },
+          { value: "lastRead", title_key: "preview.sort.lastRead" },
+        ],
+      },
+      {
+        key: "sortDir",
+        kind: "select",
+        title_key: "media.settings.sortDir",
+        default: "asc",
+        options: [
+          { value: "asc", title_key: "manga.preview.sortAsc" },
+          { value: "desc", title_key: "manga.preview.sortDesc" },
+        ],
+      },
+    ],
   },
   {
     id: "mangaprofile",

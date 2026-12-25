@@ -107,7 +107,7 @@ const RENDERERS: Record<BuiltinPanelId, (ctx: PanelRenderCtx) => JSX.Element> = 
   programpreview: (ctx) => <ProgramPreviewPanel api={ctx.api} />,
   // 程序档案（D262）：持有面板设置（样式 / 统计开关），同样需要激活状态。
   programprofile: (ctx) => <ProgramProfilePanel api={ctx.api} />,
-  mangapreview: () => <MangaPreviewPanel />,
+  mangapreview: (ctx) => <MangaPreviewPanel api={ctx.api} />,
   mangaprofile: () => <MangaProfilePanel />,
   mangareader: () => <MangaReaderPanel />,
   bookprofile: () => <BookProfilePanel />,

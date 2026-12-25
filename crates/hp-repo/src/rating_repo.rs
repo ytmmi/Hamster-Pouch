@@ -44,6 +44,34 @@ impl RepoDb {
             .map_err(|e| store_err("查询评分", e))
     }
 
+    /// 批量查询一组文件的评分（仅返回已评分项）。
+    pub fn ratings_for_files(
+        &self,
+        file_ids: &[String],
+    ) -> HpResult<std::collections::HashMap<String, i64>> {
+        use std::collections::HashMap;
+        if file_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let placeholders = (1..=file_ids.len())
+            .map(|i| format!("?{i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!("SELECT file_id, rating FROM ratings WHERE file_id IN ({placeholders})");
+        let mut stmt = self
+            .conn()
+            .prepare(&sql)
+            .map_err(|e| store_err("批量查询评分", e))?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(file_ids.iter()), |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(|e| store_err("读取批量评分", e))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| store_err("解析批量评分", e))?;
+        Ok(rows.into_iter().collect())
+    }
+
     /// 删除文件评分。
     pub fn delete_rating(&mut self, file_id: &str) -> HpResult<()> {
         self.conn()

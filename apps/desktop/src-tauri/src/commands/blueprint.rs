@@ -234,6 +234,7 @@ pub(crate) fn blueprint_save(
     state: State<AppState>,
     app: tauri::AppHandle,
 ) -> ApiResponse<BlueprintItem> {
+    let allow_protected = crate::version::pipeline() == "dev";
     let outcome = with_repo_mut(&state, &repo_id, |db| {
         parse_valid(&blueprint_json, &blueprint_registry(&state, &repo_id))?;
         let name = match name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) {
@@ -245,10 +246,67 @@ pub(crate) fn blueprint_save(
                     .name
             }
         };
-        let row = db.save_blueprint(&repo_id, &blueprint_id, &name, &blueprint_json)?;
+        let row = db.save_blueprint_with_options(
+            &repo_id,
+            &blueprint_id,
+            &name,
+            &blueprint_json,
+            allow_protected,
+        )?;
         emit_changed(&app, &repo_id, Some(&blueprint_id));
         Ok(to_item(row))
     });
+    api_from_hp(outcome)
+}
+
+/// blueprint.syncBuiltin：开发版（Alpha/dev）专用——强制用内置出厂默认蓝图覆写受保护「默认」蓝图。
+#[tauri::command]
+pub(crate) fn blueprint_sync_builtin(
+    repo_id: String,
+    name: String,
+    blueprint_json: String,
+    state: State<AppState>,
+    app: tauri::AppHandle,
+) -> ApiResponse<BlueprintItem> {
+    if crate::version::pipeline() != "dev" {
+        return api_from_hp(Err(HpError::InvalidArgument(
+            "仅开发版（Alpha/dev）支持手动同步内置默认蓝图".into(),
+        )));
+    }
+    let outcome = with_repo_mut(&state, &repo_id, |db| {
+        parse_valid(&blueprint_json, &blueprint_registry(&state, &repo_id))?;
+        let row = db.ensure_seeded_blueprint(&repo_id, name.trim(), &blueprint_json)?;
+        emit_changed(&app, &repo_id, Some(&row.id));
+        Ok(to_item(row))
+    });
+    api_from_hp(outcome)
+}
+
+/// blueprint.export：将蓝图文档导出为格式化 JSON（给 `path` 时同时落盘）。
+#[tauri::command]
+pub(crate) fn blueprint_export(
+    repo_id: String,
+    blueprint_id: String,
+    path: Option<String>,
+    state: State<AppState>,
+) -> ApiResponse<String> {
+    let outcome = (|| -> HpResult<String> {
+        let pretty = with_repo(&state, &repo_id, |db| {
+            let row = db
+                .get_blueprint(&blueprint_id)?
+                .filter(|r| r.repo_id == repo_id)
+                .ok_or_else(|| HpError::NotFound(format!("蓝图不存在: {blueprint_id}")))?;
+            let value: serde_json::Value = serde_json::from_str(&row.blueprint_json)
+                .map_err(|e| HpError::Store(format!("解析蓝图 JSON 失败: {e}")))?;
+            serde_json::to_string_pretty(&value)
+                .map_err(|e| HpError::Store(format!("序列化导出蓝图失败: {e}")))
+        })?;
+        if let Some(target) = path.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) {
+            std::fs::write(std::path::PathBuf::from(&target), pretty.as_bytes())
+                .map_err(|e| HpError::Io(format!("写入蓝图文件失败: {target}: {e}")))?;
+        }
+        Ok(pretty)
+    })();
     api_from_hp(outcome)
 }
 

@@ -24,3 +24,14 @@ export function ratingGet(args: RatingGetArgs): Promise<number | null> {
     fileId: args.fileId,
   });
 }
+
+/** 批量读取一组文件的评分（仅返回已评分项） */
+export function ratingBatch(
+  repoId: string,
+  fileIds: string[],
+): Promise<Record<string, number>> {
+  return invokeApi<Record<string, number>>("rating_batch", {
+    repoId,
+    fileIds,
+  });
+}

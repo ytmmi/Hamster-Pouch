@@ -267,6 +267,18 @@ impl GlobalDb {
         layer_key: &str,
         layout_json: &str,
     ) -> HpResult<LayoutPresetRow> {
+        self.save_layout_layer_with_options(name, layer_key, layout_json, false)
+    }
+
+    /// 写入布局预设的单层；`allow_protected = true` 仅限开发版（Alpha/dev）覆写受保护「默认」布局，
+    /// 并保留其 `origin = 'seeded'`。
+    pub fn save_layout_layer_with_options(
+        &mut self,
+        name: &str,
+        layer_key: &str,
+        layout_json: &str,
+        allow_protected: bool,
+    ) -> HpResult<LayoutPresetRow> {
         require_nonempty(name, "布局名")?;
         require_nonempty(layout_json, "布局内容")?;
         let value: Value = serde_json::from_str(layout_json)
@@ -275,18 +287,22 @@ impl GlobalDb {
             return Err(HpError::InvalidArgument("布局内容必须是 JSON 对象".into()));
         }
 
-        if is_reserved_default_layout_name(name) {
+        if !allow_protected && is_reserved_default_layout_name(name) {
             return Err(HpError::InvalidArgument(
                 "「默认」布局禁止修改，请另存为新布局".into(),
             ));
         }
 
+        let mut is_protected_target = is_reserved_default_layout_name(name);
         let mut preset = match self.get_layout_preset(name)? {
             Some(existing) => {
                 if is_protected_layout(&existing) {
-                    return Err(HpError::InvalidArgument(
-                        "「默认」布局禁止修改，请另存为新布局".into(),
-                    ));
+                    if !allow_protected {
+                        return Err(HpError::InvalidArgument(
+                            "「默认」布局禁止修改，请另存为新布局".into(),
+                        ));
+                    }
+                    is_protected_target = true;
                 }
                 existing
             }
@@ -295,12 +311,20 @@ impl GlobalDb {
                 name: name.to_string(),
                 layers: BTreeMap::new(),
                 blueprint_ids: Vec::new(),
-                origin: "user".to_string(),
+                origin: if is_protected_target {
+                    "seeded".to_string()
+                } else {
+                    "user".to_string()
+                },
                 updated_at: now_iso(),
             },
         };
         preset.layers.insert(layer_key.to_string(), value);
-        preset.origin = "user".to_string();
+        preset.origin = if allow_protected && is_protected_target {
+            "seeded".to_string()
+        } else {
+            "user".to_string()
+        };
         preset.updated_at = now_iso();
 
         let layers_json = serde_json::to_string(&preset.layers)
@@ -371,8 +395,19 @@ impl GlobalDb {
 
     /// 设置（覆盖）某预设绑定的蓝图 ID 列表（预设级，作用于全部层）。
     pub fn set_layout_blueprints(&mut self, name: &str, blueprint_ids: &[String]) -> HpResult<()> {
+        self.set_layout_blueprints_with_options(name, blueprint_ids, false)
+    }
+
+    /// 设置（覆盖）某预设绑定的蓝图 ID 列表；`allow_protected = true` 仅限开发版更新「默认」布局绑定。
+    pub fn set_layout_blueprints_with_options(
+        &mut self,
+        name: &str,
+        blueprint_ids: &[String],
+        allow_protected: bool,
+    ) -> HpResult<()> {
         require_nonempty(name, "布局名")?;
-        if let Some(existing) = self.get_layout_preset(name)?
+        if !allow_protected
+            && let Some(existing) = self.get_layout_preset(name)?
             && is_protected_layout(&existing)
         {
             return Err(HpError::InvalidArgument(
@@ -690,6 +725,90 @@ impl GlobalDb {
             replaced,
             name: Some(name.to_string()),
         })
+    }
+
+    /// 开发版（Alpha/dev）强制同步内置出厂默认布局：无论原 `seeded` / 保留名预设是否已被修改，
+    /// 均用传入的 `layers_json` 完整覆写并保持 `origin = 'seeded'`；若不存在则新建并设为默认。
+    pub fn force_sync_seeded_layout(
+        &mut self,
+        name: &str,
+        layers_json: &str,
+        blueprint_ids: &[String],
+    ) -> HpResult<SeedOutcome> {
+        require_nonempty(name, "布局名")?;
+        let layers: BTreeMap<String, Value> = serde_json::from_str(layers_json)
+            .map_err(|e| HpError::InvalidArgument(format!("布局内容不是合法 JSON: {e}")))?;
+        if layers.is_empty() {
+            return Err(HpError::InvalidArgument("布局内容不能为空".into()));
+        }
+        let canonical = serde_json::to_string(&layers)
+            .map_err(|e| HpError::Store(format!("序列化布局层失败: {e}")))?;
+        let bindings = serde_json::to_string(blueprint_ids)
+            .map_err(|e| HpError::Store(format!("序列化蓝图绑定失败: {e}")))?;
+
+        let existing_id: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM layout_presets
+                 WHERE origin = 'seeded' OR name IN ('默认', '預設', 'Default')
+                 ORDER BY CASE WHEN origin = 'seeded' THEN 0 ELSE 1 END
+                 LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| store_err("查询出厂默认布局", e))?;
+
+        match existing_id {
+            Some(id) => {
+                self.conn
+                    .execute(
+                        "UPDATE layout_presets
+                            SET name = ?2, layers_json = ?3, blueprint_ids_json = ?4,
+                                origin = 'seeded', updated_at = ?5
+                          WHERE id = ?1",
+                        params![id, name, canonical, bindings, now_iso()],
+                    )
+                    .map_err(|e| store_err("强制同步出厂布局", e))?;
+                if self.default_layout_name()?.is_none() {
+                    self.conn
+                        .execute(
+                            "INSERT INTO app_settings (key, value) VALUES ('layout.default', ?1)
+                             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                            params![id],
+                        )
+                        .map_err(|e| store_err("补齐默认布局指针", e))?;
+                }
+                Ok(SeedOutcome {
+                    seeded: false,
+                    replaced: true,
+                    name: Some(name.to_string()),
+                })
+            }
+            None => {
+                let id = uuid();
+                self.conn
+                    .execute(
+                        "INSERT INTO layout_presets
+                             (id, name, layers_json, blueprint_ids_json, origin, updated_at)
+                         VALUES (?1, ?2, ?3, ?4, 'seeded', ?5)",
+                        params![id, name, canonical, bindings, now_iso()],
+                    )
+                    .map_err(|e| store_err("写入强制同步出厂布局", e))?;
+                self.conn
+                    .execute(
+                        "INSERT INTO app_settings (key, value) VALUES ('layout.default', ?1)
+                         ON CONFLICT(key) DO NOTHING",
+                        params![id],
+                    )
+                    .map_err(|e| store_err("写入默认布局指针", e))?;
+                Ok(SeedOutcome {
+                    seeded: true,
+                    replaced: false,
+                    name: Some(name.to_string()),
+                })
+            }
+        }
     }
 
     /// 重命名仓库注册行。

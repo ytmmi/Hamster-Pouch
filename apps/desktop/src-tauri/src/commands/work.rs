@@ -140,6 +140,19 @@ pub(crate) fn work_record_reading(
     }))
 }
 
+/// work.readingStatsBatch：批量获取一组作品的阅读统计摘要。
+#[tauri::command]
+pub(crate) fn work_reading_stats_batch(
+    repo_id: String,
+    file_ids: Vec<String>,
+    state: State<AppState>,
+) -> ApiResponse<std::collections::HashMap<String, WorkReadingStats>> {
+    api_from_hp(with_repo(&state, &repo_id, |db| {
+        let map = db.get_reading_stats_batch(&file_ids)?;
+        Ok(map.into_iter().map(|(k, v)| (k, stats_to_dto(v))).collect())
+    }))
+}
+
 /// work.readingSessions：列出作品的最近阅读会话。
 #[tauri::command]
 pub(crate) fn work_reading_sessions(

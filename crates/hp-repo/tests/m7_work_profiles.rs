@@ -102,7 +102,14 @@ fn work_profile_reading_sessions_and_dismissed_marks_round_trip() {
     assert_eq!(stats.last_page_index, 9);
     assert!((stats.last_progress - 0.5).abs() < 1e-6);
 
-    // 4. 自动标记取消记忆
+    // 4. 批量统计摘要
+    let batch = db
+        .get_reading_stats_batch(&[file_id.clone(), "missing-id".into()])
+        .unwrap();
+    assert_eq!(batch.len(), 1);
+    assert_eq!(batch[&file_id].read_count, 2);
+
+    // 5. 自动标记取消记忆
     assert!(!db.is_mark_dismissed(&file_id, "manga").unwrap());
     db.dismiss_file_mark(&file_id, "manga").unwrap();
     assert!(db.is_mark_dismissed(&file_id, "manga").unwrap());

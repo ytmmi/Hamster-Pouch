@@ -1,15 +1,46 @@
-//! 漫画封面提取（`manga.cover`）：第一张图像（或自定义封面覆盖）。
+//! 漫画封面提取与自定义封面覆盖（`manga.cover` / `manga.setCover` / `manga.clearCover`）。
 
-use hp_core::MediaType;
+use hp_core::{CoverKind, FileCover, HpError, MediaType};
 use hp_dto::MangaPageImageView;
 use tauri::State;
 
 use crate::AppState;
+use crate::commands::book::cover::{copy_cover_image, prune_other_cover_images};
 use crate::commands::manga::pages::resolve_page_image;
 use crate::commands::manga::resolve_manga_path;
-use crate::commands::shared::{ApiResponse, api_from_hp, with_repo};
+use crate::commands::shared::{
+    ApiResponse, api_from_hp, user_covers_dir, with_repo, with_repo_mut,
+};
 
-/// manga.cover：返回漫画第一张图像的本地路径（供封面卡片 / 档案页使用）。
+fn cover_image_view(cover: Option<FileCover>) -> Option<MangaPageImageView> {
+    let cover = cover?;
+    if cover.kind != CoverKind::Image {
+        return None;
+    }
+    let path = user_covers_dir().ok()?.join(&cover.value);
+    if !path.exists() {
+        return None;
+    }
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("jpg")
+        .to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        _ => "image/jpeg",
+    };
+    Some(MangaPageImageView {
+        path: path.to_string_lossy().to_string(),
+        mime: mime.to_string(),
+    })
+}
+
+/// manga.cover：返回漫画自定义封面或第一张图像的本地路径（供封面卡片 / 档案页使用）。
 #[tauri::command]
 pub(crate) fn manga_cover(
     repo_id: String,
@@ -17,6 +48,13 @@ pub(crate) fn manga_cover(
     state: State<AppState>,
     app: tauri::AppHandle,
 ) -> ApiResponse<Option<MangaPageImageView>> {
+    let custom = with_repo(&state, &repo_id, |db| {
+        Ok(cover_image_view(db.get_file_cover(&file_id)?))
+    });
+    if let Ok(Some(view)) = custom {
+        return api_from_hp(Ok(Some(view)));
+    }
+
     let lookup = with_repo(&state, &repo_id, |db| {
         let (row, abs) = resolve_manga_path(db, &file_id)?;
         let first_key = match row.media_type {
@@ -68,5 +106,47 @@ pub(crate) fn manga_cover(
                     .map(Some)
             }
         }
+    }))
+}
+
+/// manga.setCover：为漫画设置自定义本地图片封面（复用 `file_covers` 表）。
+#[tauri::command]
+pub(crate) fn manga_set_cover(
+    repo_id: String,
+    file_id: String,
+    image_path: String,
+    state: State<AppState>,
+) -> ApiResponse<Option<MangaPageImageView>> {
+    api_from_hp(with_repo_mut(&state, &repo_id, |db| {
+        if db.get_file(&file_id)?.is_none() {
+            return Err(HpError::NotFound(format!("漫画对象不存在: {file_id}")));
+        }
+        let stored_name = copy_cover_image(&file_id, &image_path)?;
+        let cover = db.upsert_file_cover(&file_id, CoverKind::Image, &stored_name)?;
+        prune_other_cover_images(&file_id, &cover.value);
+        Ok(cover_image_view(Some(cover)))
+    }))
+}
+
+/// manga.clearCover：清除漫画自定义封面，恢复默认首图。
+#[tauri::command]
+pub(crate) fn manga_clear_cover(
+    repo_id: String,
+    file_id: String,
+    state: State<AppState>,
+) -> ApiResponse<()> {
+    api_from_hp(with_repo_mut(&state, &repo_id, |db| {
+        let previous = db.get_file_cover(&file_id)?;
+        db.delete_file_cover(&file_id)?;
+        if let Some(FileCover {
+            kind: CoverKind::Image,
+            value,
+            ..
+        }) = previous
+            && let Ok(dir) = user_covers_dir()
+        {
+            let _ = std::fs::remove_file(dir.join(value));
+        }
+        Ok(())
     }))
 }

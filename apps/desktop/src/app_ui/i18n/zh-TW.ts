@@ -15,6 +15,7 @@ import { zhTWMediaColor } from "./zh-TW.mediaColor";
 import { zhTWAi } from "./zh-TW.ai";
 import { zhTWIface } from "./zh-TW.iface";
 import { zhTWWork } from "./zh-TW.work";
+import { zhTWPreview } from "./zh-TW.preview";
 import { playerZhTW } from "./playerKeys";
 import { statsZhTW } from "./stats";
 
@@ -25,6 +26,7 @@ export const zhTW: Record<keyof DictZhCN, string> = {
   ...zhTWAi,
   ...zhTWIface,
   ...zhTWWork,
+  ...zhTWPreview,
   ...playerZhTW,
 
   "app.name": "倉鼠頰",

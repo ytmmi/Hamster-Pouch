@@ -37,7 +37,7 @@ const WINDOW_FILES = [
   "apps/desktop/src/app_ui/panels/BlueprintHelpView.tsx",
   "apps/desktop/src/app_ui/panels/mediaPreviewMenu.tsx",
   "apps/desktop/src/app_ui/panels/mediaPreviewDropdown.tsx",
-  "apps/desktop/src/app_ui/panels/mediaPreviewToolbar.tsx",
+  "apps/desktop/src/app_ui/panels/shared/PreviewIconMenu.tsx",
 ];
 const sources = Object.fromEntries(
   WINDOW_FILES.map((p) => [p, readFileSync(join(ROOT, p), "utf8")]),
@@ -132,7 +132,7 @@ check(
   /useDismissableLayer\(\{[\s\S]{0,220}?ownRef: rootRef/.test(sources["apps/desktop/src/app_ui/menu/MenuBar.tsx"]) &&
     // 工具条两个弹层只认**按钮**是触发件，"点在弹层内不收"由二级窗口判据承担。
     /triggerRef: btnRef/.test(sources["apps/desktop/src/app_ui/panels/mediaPreviewDropdown.tsx"]) &&
-    /triggerRef: btnRef/.test(sources["apps/desktop/src/app_ui/panels/mediaPreviewToolbar.tsx"]),
+    /triggerRef: btnRef/.test(sources["apps/desktop/src/app_ui/panels/shared/PreviewIconMenu.tsx"]),
 );
 
 check(

@@ -24,7 +24,9 @@ import { LANGUAGES, type Language } from "../i18n";
 import { useAllPanelDefs, panelTitle } from "../core/panelRegistry";
 import { ContextMenu } from "./ContextMenu";
 import { useDismissableLayer } from "../menu/useDismissableLayer";
+import { useViewportMaxHeight } from "./useViewportMaxHeight";
 import { normalizeLayoutJson } from "../shared/panelLayout";
+import { buildBuiltinLayoutLayersJson } from "../core/workspaceBootstrap";
 import { PANEL_MIN_SIZE } from "@hamster-pouch/config";
 
 /** 媒体预览面板必须保持 DOM（renderer=always），否则同组 tab 切换会丢失滚动位置。 */
@@ -144,6 +146,8 @@ export function MenuBar({
   /** 当前仓库的覆盖预设名（无覆盖为 null）。 */
   const [repoBinding, setRepoBinding] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const menuPopRef = useViewportMaxHeight(open !== null);
+  const menuSubRef = useViewportMaxHeight(submenu !== null);
 
   /**
    * 二级窗口的收起交给 `menu/useDismissableLayer`（**唯一实现**）。
@@ -371,6 +375,30 @@ export function MenuBar({
     }
   };
 
+  /** 开发版（Alpha/dev）：强制用当前代码内置的出厂默认布局覆写「默认」预设。 */
+  const syncBuiltinLayout = async (targetName: string) => {
+    setLayoutMenu(null);
+    if (!app.isDevPipeline) {
+      return;
+    }
+    if (!window.confirm(t("menubar.layout.syncBuiltinConfirm"))) {
+      return;
+    }
+    try {
+      const layersJson = buildBuiltinLayoutLayersJson(t);
+      const seededName = t("menubar.layout.seededName");
+      await api.layoutSyncBuiltin({ name: seededName, layersJson });
+      await loadLayoutNames();
+      app.status(t("menubar.layout.syncedBuiltin", { name: seededName }), "ok");
+      if (defaultLayout === targetName || repoBinding === targetName) {
+        await applyLayout(seededName);
+      }
+      app.refresh();
+    } catch (e) {
+      app.status(t("menubar.layout.syncBuiltinFailed", { err: errorTextOf(app.t, e) }), "error");
+    }
+  };
+
   const setDefaultLayout = async (name: string) => {
     setLayoutMenu(null);
     try {
@@ -468,7 +496,7 @@ export function MenuBar({
           {t("menubar.settings")}
         </button>
         {open === "settings" && (
-          <div className="menu-pop">
+          <div className="menu-pop" ref={menuPopRef}>
             {/* 主题子菜单（与窗口菜单同款） */}
             <button
               className="menu-item has-sub"
@@ -477,7 +505,7 @@ export function MenuBar({
               {t("menubar.theme")} <span className="sub-arrow">▸</span>
             </button>
             {submenu === "theme" && (
-              <div className="menu-sub">
+              <div className="menu-sub" ref={menuSubRef}>
                 {(
                   [
                     { id: "light" as const, labelKey: "menubar.theme.light" as const },
@@ -504,7 +532,7 @@ export function MenuBar({
               {t("menubar.language")} <span className="sub-arrow">▸</span>
             </button>
             {submenu === "language" && (
-              <div className="menu-sub">
+              <div className="menu-sub" ref={menuSubRef}>
                 {LANGUAGES.map((lang) => (
                   <button
                     key={lang.id}
@@ -548,7 +576,7 @@ export function MenuBar({
           {t("menubar.window")}
         </button>
         {open === "window" && (
-          <div className="menu-pop">
+          <div className="menu-pop" ref={menuPopRef}>
             {/* 布局子菜单 */}
             <button
               className="menu-item has-sub"
@@ -557,7 +585,7 @@ export function MenuBar({
               {t("menubar.layout")} <span className="sub-arrow">▸</span>
             </button>
             {submenu === "layout" && (
-              <div className="menu-sub">
+              <div className="menu-sub" ref={menuSubRef}>
                 {savingLayout ? (
                   <div className="menu-item-row">
                     <input
@@ -650,7 +678,7 @@ export function MenuBar({
               {t("menubar.components")} <span className="sub-arrow">▸</span>
             </button>
             {submenu === "components" && (
-              <div className="menu-sub">
+              <div className="menu-sub" ref={menuSubRef}>
                 {panelDefs.map((p) => {
                   const exists = Boolean(apiRef.current?.getPanel(p.id));
                   return (
@@ -687,7 +715,7 @@ export function MenuBar({
           {t("menubar.extensions")}
         </button>
         {open === "ext" && (
-          <div className="menu-pop">
+          <div className="menu-pop" ref={menuPopRef}>
             {catalog.length === 0 && (
               <span className="menu-item dim">{t("menubar.extensionsHint")}</span>
             )}
@@ -785,12 +813,24 @@ export function MenuBar({
           </button>
           <button
             className="menu-item"
-            disabled={isProtectedLayoutName(layoutMenu.name)}
-            title={isProtectedLayoutName(layoutMenu.name) ? t("menubar.layout.protectedHint") : undefined}
+            disabled={isProtectedLayoutName(layoutMenu.name) && !app.isDevPipeline}
+            title={
+              isProtectedLayoutName(layoutMenu.name) && !app.isDevPipeline
+                ? t("menubar.layout.protectedHint")
+                : undefined
+            }
             onClick={() => void updateLayout(layoutMenu.name)}
           >
             {t("menubar.layout.update")}
           </button>
+          {app.isDevPipeline && isProtectedLayoutName(layoutMenu.name) && (
+            <button
+              className="menu-item"
+              onClick={() => void syncBuiltinLayout(layoutMenu.name)}
+            >
+              {t("menubar.layout.syncBuiltin")}
+            </button>
+          )}
           <button
             className="menu-item"
             onClick={() => void setDefaultLayout(layoutMenu.name)}

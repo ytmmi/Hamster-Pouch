@@ -92,6 +92,7 @@ export function SinglePanelHost({ panelId, repoId, lang }: SinglePanelHostProps)
       language,
       setLanguage: () => undefined,
       theme,
+      isDevPipeline: false,
       t,
     }),
     [

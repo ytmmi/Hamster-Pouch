@@ -84,6 +84,7 @@ import { useMediaSelection } from "./mediaPreviewSelection";
 import { createScrollSlot, onScrollEvent, planScrollApply } from "./mediaPreviewScroll";
 import { useMediaViewState } from "./mediaPreviewSession";
 import { MediaPreviewToolbar } from "./mediaPreviewToolbar";
+import { useMediaExtraFilters } from "./useMediaExtraFilters";
 import {
   MASONRY_GAP,
   extensionFacet,
@@ -254,7 +255,7 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
   // 第五、六、七个参数是子树分区的输入（D241 / D245）：`scopePath` 是**面板自己的**
   // 导航层级（相对各自的根），`albumScoped` 告诉数据层这是相册视图——相册的根要由
   // 成员相对路径的**共同目录**推出来，否则相册自己那一层会被画成一张卡片（缺陷 0052）。
-  const { files, items, loading, folders, albumCards, albumParentId } = useMediaPreviewData(
+  const { files, items: rawItems, loading, folders, albumCards, albumParentId } = useMediaPreviewData(
     sortKey,
     sortDir,
     selectedExtensions,
@@ -262,6 +263,11 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
     showNestedFiles,
     !folderScope,
     selectedColors,
+  );
+  const extraFilters = useMediaExtraFilters(app.repoId, rawItems, app.refreshKey);
+  const items = useMemo(
+    () => (extraFilters.hasExtraFilters ? rawItems.filter(extraFilters.filterItem) : rawItems),
+    [rawItems, extraFilters.hasExtraFilters, extraFilters.filterItem],
   );
 
   /** 分区要显示的卡片（相册视图同样显示，见上面的 `scopePath` / `albumScoped`）。 */
@@ -824,6 +830,18 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
         selectedColors={selectedColors}
         onToggleColor={handleToggleColor}
         onClearColors={handleClearColors}
+        searchQuery={extraFilters.searchQuery}
+        onSearchChange={extraFilters.setSearchQuery}
+        minRating={extraFilters.minRating}
+        onMinRatingChange={extraFilters.setMinRating}
+        availableMarks={extraFilters.availableMarks}
+        selectedMarks={extraFilters.selectedMarks}
+        onToggleMark={extraFilters.toggleMark}
+        onClearAllFilters={() => {
+          setSelectedExtensions([]);
+          handleClearColors();
+          extraFilters.clearExtraFilters();
+        }}
         selectedCount={selectedCount}
         totalCount={items.length}
         loading={loading}

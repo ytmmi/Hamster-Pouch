@@ -11,6 +11,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 
 import {
   DEFAULT_BLUEPRINT,
@@ -48,12 +49,16 @@ export interface BlueprintDocuments {
   items: BlueprintItem[];
   /** 全局蓝图模板列表（读不到时为空）。 */
   templates: BlueprintTemplateItem[];
-  /** 当前选中蓝图是否为只读的「默认」（seeded）蓝图。 */
+  /** 当前选中蓝图是否为受保护的「默认」（seeded）蓝图。 */
+  isProtectedDefault: boolean;
+  /** 当前选中蓝图是否为只读（正式版默认蓝图只读；开发版允许编辑/同步）。 */
   isReadOnly: boolean;
   load: () => Promise<void>;
   select: (id: string) => Promise<void>;
   save: () => Promise<void>;
   saveAsNew: () => Promise<void>;
+  syncBuiltin: () => Promise<void>;
+  exportJson: () => Promise<void>;
   create: () => Promise<void>;
   createFromTemplate: (tplId: string) => Promise<void>;
   remove: () => Promise<void>;
@@ -88,9 +93,12 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
 
   const repoId = app.repoId;
   const selectedItem = items.find((i) => i.id === selectedId) ?? null;
-  const isReadOnly =
+  const isProtectedDefaultName = (rawName: string) =>
+    ["默认", "預設", "Default"].includes(rawName.trim());
+  const isProtectedDefault =
     selectedItem !== null &&
-    (selectedItem.origin === "seeded" || selectedItem.name.trim() === "默认");
+    (selectedItem.origin === "seeded" || isProtectedDefaultName(selectedItem.name));
+  const isReadOnly = isProtectedDefault && !app.isDevPipeline;
 
   const load = useCallback(async () => {
     if (!repoId) {
@@ -181,7 +189,7 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
     if (!repoId || !selectedId) {
       return;
     }
-    if (isReadOnly || name.trim() === "默认") {
+    if (isReadOnly || (!app.isDevPipeline && isProtectedDefaultName(name))) {
       app.status(app.t("blueprint.protectedHint"), "info");
       return;
     }
@@ -213,8 +221,10 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
         repoId,
         blueprintId: selectedId,
         name: name.trim() || undefined,
-        // 用户保存 = 不再是内置默认：去掉 default_version，停止自动升级覆盖。
-        blueprintJson: JSON.stringify(forUserSave(prepared)),
+        // 开发版更新受保护「默认」蓝图时保留其 default_version；用户蓝图去掉以停止自动升级覆盖。
+        blueprintJson: JSON.stringify(
+          isProtectedDefault && app.isDevPipeline ? prepared : forUserSave(prepared),
+        ),
       });
       mutate(prepared);
       setErrors([]);
@@ -233,6 +243,7 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
     repoId,
     selectedId,
     isReadOnly,
+    isProtectedDefault,
     doc,
     name,
     app,
@@ -489,14 +500,61 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
     [repoId, selectedId, isReadOnly, name],
   );
 
+  /** 开发版（Alpha/dev）：强制用当前代码内置默认蓝图覆写「默认」蓝图。 */
+  const syncBuiltin = useCallback(async () => {
+    if (!repoId || !app.isDevPipeline) return;
+    if (!window.confirm(app.t("blueprint.syncBuiltinConfirm"))) return;
+    setBusy(true);
+    try {
+      const next = JSON.parse(JSON.stringify(DEFAULT_BLUEPRINT)) as BlueprintGraph;
+      const synced = await api.blueprintSyncBuiltin({
+        repoId,
+        name: selectedItem?.name ?? "默认",
+        blueprintJson: JSON.stringify(next),
+      });
+      mutate(next);
+      setErrors([]);
+      setSelectedId(synced.id);
+      setName(synced.name);
+      app.status(app.t("blueprint.syncedBuiltin"), "ok");
+      notifyBlueprintChangedLocally({ id: synced.id, graph: next });
+      await load();
+      app.refresh();
+    } catch (e) {
+      app.status(app.t("blueprint.syncBuiltinFailed", { err: errorTextOf(app.t, e) }), "error");
+    } finally {
+      setBusy(false);
+    }
+  }, [repoId, app, selectedItem, mutate, load, setBusy, setErrors, setSelectedId, setName]);
+
+  /** 导出当前选中蓝图为格式化 JSON 文件（方便开发版对照回填源码）。 */
+  const exportJson = useCallback(async () => {
+    if (!repoId || !selectedId) return;
+    const baseName = (name.trim() || "blueprint").replace(/[\\/:*?"<>|]/g, "_");
+    try {
+      const target = await saveDialog({
+        defaultPath: `${baseName}.json`,
+        filters: [{ name: "Hamster Pouch Blueprint", extensions: ["json"] }],
+      });
+      if (!target) return;
+      await api.blueprintExport({ repoId, blueprintId: selectedId, path: target });
+      app.status(app.t("blueprint.exported", { name: baseName }), "ok");
+    } catch (e) {
+      app.status(app.t("blueprint.exportFailed", { err: errorTextOf(app.t, e) }), "error");
+    }
+  }, [repoId, selectedId, name, app]);
+
   return {
     items,
     templates,
+    isProtectedDefault,
     isReadOnly,
     load,
     select,
     save,
     saveAsNew,
+    syncBuiltin,
+    exportJson,
     create,
     createFromTemplate,
     remove,

@@ -42,6 +42,8 @@ export interface AppContextValue {
   setLanguage: (lang: Language) => void;
   /** 当前主题（`ui.theme` 设置项；控件渲染器等受控渲染需要与宿主同一套 token）。 */
   theme: "light" | "dark";
+  /** 是否为 Alpha / Dev 开发版构建管线（`app.info().pipeline === "dev"`）。 */
+  isDevPipeline: boolean;
   t: Translate;
 }
 

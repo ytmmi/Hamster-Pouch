@@ -105,8 +105,13 @@ function withPanelTitles(
  * 播种的是 `packages/config` 的 `DEFAULT_LAYOUT_LAYERS`（与 `DEFAULT_BLUEPRINT` 逐层配对），
  * 不是"启动时的窗口形状"——后者只是单层快照，两层蓝图会让「界面 2」显示主界面的面板。
  */
+/** 生成带当前语言面板标题的内置出厂默认布局 JSON（供出厂播种与开发版手动同步共用）。 */
+export function buildBuiltinLayoutLayersJson(t: Translate): string {
+  return JSON.stringify(withPanelTitles(DEFAULT_LAYOUT_LAYERS, t));
+}
+
 export async function ensureSeededLayout(_dv: DockviewApi, t: Translate): Promise<void> {
-  const layersJson = JSON.stringify(withPanelTitles(DEFAULT_LAYOUT_LAYERS, t));
+  const layersJson = buildBuiltinLayoutLayersJson(t);
   await api.layoutEnsureSeed({ name: t("menubar.layout.seededName"), layersJson });
 }
 

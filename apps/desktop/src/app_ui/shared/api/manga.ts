@@ -63,3 +63,19 @@ export function mangaPageImage(
 export function mangaCover(repoId: string, fileId: string): Promise<MangaPageImageView | null> {
   return invokeApi<MangaPageImageView | null>("manga_cover", { repoId, fileId });
 }
+
+export function mangaSetCover(
+  repoId: string,
+  fileId: string,
+  imagePath: string,
+): Promise<MangaPageImageView | null> {
+  return invokeApi<MangaPageImageView | null>("manga_set_cover", {
+    repoId,
+    fileId,
+    imagePath,
+  });
+}
+
+export function mangaClearCover(repoId: string, fileId: string): Promise<void> {
+  return invokeApi<void>("manga_clear_cover", { repoId, fileId });
+}

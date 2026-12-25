@@ -144,3 +144,29 @@ export function blueprintTemplateInstall(
     name: args.name ?? null,
   });
 }
+
+/** 开发版（Alpha/dev）强制同步仓库内的「默认」蓝图为内置出厂默认。 */
+export function blueprintSyncBuiltin(args: {
+  repoId: string;
+  name: string;
+  blueprintJson: string;
+}): Promise<BlueprintItem> {
+  return invokeApi<BlueprintItem>("blueprint_sync_builtin", {
+    repoId: args.repoId,
+    name: args.name,
+    blueprintJson: args.blueprintJson,
+  });
+}
+
+/** 导出蓝图为格式化 JSON（给 `path` 时同时落盘）。 */
+export function blueprintExport(args: {
+  repoId: string;
+  blueprintId: string;
+  path?: string | null;
+}): Promise<string> {
+  return invokeApi<string>("blueprint_export", {
+    repoId: args.repoId,
+    blueprintId: args.blueprintId,
+    path: args.path ?? null,
+  });
+}

@@ -70,17 +70,40 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
             "data": {
               "views": [
                 "media",
+                "imageviewer",
                 "player",
                 "music",
-                "programpreview",
                 "mangapreview",
                 "mangareader",
-                "imageviewer",
                 "bookpreview",
-                "bookreader"
+                "bookreader",
+                "programpreview"
               ],
               "activeView": "media",
-              "id": "4"
+              "id": "4",
+              "tabGroups": [
+                {
+                  "id": "tg_media",
+                  "label": "媒体",
+                  "color": "blue",
+                  "collapsed": false,
+                  "panelIds": ["media", "imageviewer", "player", "music"]
+                },
+                {
+                  "id": "tg_manga",
+                  "label": "漫画",
+                  "color": "rose",
+                  "collapsed": true,
+                  "panelIds": ["mangapreview", "mangareader"]
+                },
+                {
+                  "id": "tg_book",
+                  "label": "图书",
+                  "color": "emerald",
+                  "collapsed": true,
+                  "panelIds": ["bookpreview", "bookreader"]
+                }
+              ]
             },
             "size": 825
           },
@@ -97,7 +120,16 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
                     "bookprofile"
                   ],
                   "activeView": "color",
-                  "id": "6"
+                  "id": "6",
+                  "tabGroups": [
+                    {
+                      "id": "tg_profiles",
+                      "label": "档案",
+                      "color": "violet",
+                      "collapsed": true,
+                      "panelIds": ["programprofile", "mangaprofile", "bookprofile"]
+                    }
+                  ]
                 },
                 "size": 93
               },
@@ -330,17 +362,40 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
             "data": {
                 "views": [
                   "media",
+                  "imageviewer",
                   "player",
                   "music",
-                  "programpreview",
-                "mangapreview",
-                "mangareader",
-                  "imageviewer",
+                  "mangapreview",
+                  "mangareader",
                   "bookpreview",
-                  "bookreader"
+                  "bookreader",
+                  "programpreview"
                 ],
                 "activeView": "media",
-                "id": "4"
+                "id": "4",
+                "tabGroups": [
+                  {
+                    "id": "tg_media",
+                    "label": "媒体",
+                    "color": "blue",
+                    "collapsed": false,
+                    "panelIds": ["media", "imageviewer", "player", "music"]
+                  },
+                  {
+                    "id": "tg_manga",
+                    "label": "漫画",
+                    "color": "rose",
+                    "collapsed": true,
+                    "panelIds": ["mangapreview", "mangareader"]
+                  },
+                  {
+                    "id": "tg_book",
+                    "label": "图书",
+                    "color": "emerald",
+                    "collapsed": true,
+                    "panelIds": ["bookpreview", "bookreader"]
+                  }
+                ]
               },
               "size": 825
             },
@@ -353,11 +408,20 @@ export const DEFAULT_LAYOUT_LAYERS: Readonly<Record<string, LayoutLayerState>> =
                     "views": [
                       "color",
                       "programprofile",
-                    "mangaprofile",
-                    "bookprofile"
+                      "mangaprofile",
+                      "bookprofile"
                     ],
                     "activeView": "color",
-                    "id": "6"
+                    "id": "6",
+                    "tabGroups": [
+                      {
+                        "id": "tg_profiles",
+                        "label": "档案",
+                        "color": "violet",
+                        "collapsed": true,
+                        "panelIds": ["programprofile", "mangaprofile", "bookprofile"]
+                      }
+                    ]
                   },
                   "size": 93
                 },

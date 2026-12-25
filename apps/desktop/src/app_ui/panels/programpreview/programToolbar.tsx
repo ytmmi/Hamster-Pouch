@@ -1,27 +1,36 @@
 /**
- * 程序预览面板的**工具条**（D266 阶段 2 / P6）。
+ * 程序预览面板：**统一「图标 + 二级菜单」顶部工具条**。
  *
- * 从 `ProgramPreviewPanel.tsx` 拆出来（单文件 ≤ 1200 行硬门禁；面板本体已经把
- * 网格、菜单、事件订阅都装在身上）。本文件**只渲染控件**，判据全在
- * `programView.ts` / `programLink.ts` 的纯函数里——工具条不自己判定"这一档可不可用"。
- *
- * ## 为什么「跟随源」与「只显示」不做成面板设置
- *
- * 两者都是**当前上下文的临时视角**：
- * - 「跟随源」跟着用户在源树上点的目录走，存下来会在下次打开时指向一个早已
- *   不相干的目录；
- * - 「只显示」是一次性的排障视角（"还有哪些没设 exe"）。
- *
- * 因此它们和媒体预览的后缀筛选同一处置：**本会话覆盖**（`programSession.ts` 的
- * 模块级变量），不进「全部设置」。这也是为什么 `panels.ts` 里**没有** `follow` /
- * `filter` 两个设置项——声明了却没人持久化会变成"改了设置下次就没了"。
+ * 左侧：标题 + 计数 + 搜索框；
+ * 右侧 4 个纯图标按钮：
+ * - 筛选（范围联动 + 状态/标记筛选 + 重置）；
+ * - 视图与尺寸（视图模式 + 图标尺寸滑条）；
+ * - 排序（排序字段 + 升降序）；
+ * - 忽略清单（打开忽略弹窗）。
  */
 
 import type { JSX } from "react";
 
 import { useApp } from "../../core/AppContext";
 import {
+  EyeOffIcon,
+  FilterIcon,
+  LayoutGridIcon,
+  SortIcon,
+} from "../shared/icons";
+import {
+  PreviewIconMenuButton,
+  PreviewMenuRadioItem,
+  PreviewMenuSection,
+  PreviewMenuSlider,
+  PreviewSearchInput,
+  PreviewToolbar,
+} from "../shared/PreviewIconMenu";
+import {
+  ICON_SIZE_MAX,
+  ICON_SIZE_MIN,
   PROGRAM_FILTERS,
+  PROGRAM_SORT_DIRS,
   PROGRAM_SORT_KEYS,
   PROGRAM_VIEW_MODES,
   type ProgramFilter,
@@ -39,18 +48,18 @@ import {
 
 export interface ProgramToolbarProps {
   count: number;
-  /** 当前列表是否被筛选过（决定计数旁是否给"共 N 个"的对照）。 */
   totalCount: number;
   view: ProgramViewMode;
+  iconSize: number;
   sortKey: ProgramSortKey;
   sortDir: ProgramSortDir;
   linkMode: ProgramLinkMode;
   filter: ProgramFilter;
-  /** 当前上下文（与面板取数用的是同一份）。 */
   context: ProgramBadgeContext;
   searchQuery: string;
   busy: boolean;
   onView: (next: ProgramViewMode) => void;
+  onIconSize: (next: number) => void;
   onSort: (key: ProgramSortKey, dir: ProgramSortDir) => void;
   onLinkMode: (next: ProgramLinkMode) => void;
   onFilter: (next: ProgramFilter) => void;
@@ -62,6 +71,7 @@ export function ProgramToolbar({
   count,
   totalCount,
   view,
+  iconSize,
   sortKey,
   sortDir,
   linkMode,
@@ -70,6 +80,7 @@ export function ProgramToolbar({
   searchQuery,
   busy,
   onView,
+  onIconSize,
   onSort,
   onLinkMode,
   onFilter,
@@ -77,108 +88,154 @@ export function ProgramToolbar({
   onOpenIgnored,
 }: ProgramToolbarProps): JSX.Element {
   const { t } = useApp();
-  // **不可用的档位不出现**：没有当前目录就别给「跟随当前目录」——
-  // 一个点下去必然退化成别的档位的选项是噪声（与候选抽屉的范围档同一条口径）。
   const linkModes = PROGRAM_LINK_MODES.filter((mode) => isProgramLinkAvailable(mode, context));
   const activeLinkMode = resolveProgramLinkMode(linkMode, context);
+  const filterActive = filter !== "all" || activeLinkMode !== "off";
+
   return (
-    <div className="pp-toolbar">
-      <span className="pp-title">
-        {t("panel.programpreview")}
-        <span className="pp-count">{count}</span>
-        {/* 筛选生效时给一条对照，避免用户以为"程序少了"（与媒体预览的计数同款）。 */}
-        {count !== totalCount && (
-          <span className="pp-count-total">{t("program.filter.ofTotal", { total: totalCount })}</span>
-        )}
-      </span>
-      <div className="pp-toolbar-right">
-        <div className="pp-search-wrap">
-          <input
-            type="search"
-            className="pp-search"
+    <PreviewToolbar
+      className="pp-toolbar"
+      left={
+        <>
+          <span className="pp-title">
+            {t("panel.programpreview")}
+            <span className="pp-count">{count}</span>
+            {count !== totalCount && (
+              <span className="pp-count-total">
+                {t("program.filter.ofTotal", { total: totalCount })}
+              </span>
+            )}
+          </span>
+          <PreviewSearchInput
             value={searchQuery}
             placeholder={t("program.search.placeholder")}
-            aria-label={t("program.search.placeholder")}
-            onChange={(e) => onSearch(e.currentTarget.value)}
+            clearLabel={t("preview.toolbar.clearSearch")}
+            onChange={onSearch}
           />
-          {searchQuery.length > 0 && (
-            <button
-              type="button"
-              className="pp-search-clear"
-              onClick={() => onSearch("")}
-              aria-label="Clear"
-              title="Clear"
-            >
-              ✕
-            </button>
-          )}
-        </div>
-        <div className="pp-toolbar-group">
-          <select
-            className="pp-select"
-            value={activeLinkMode}
-            onChange={(e) => onLinkMode(e.currentTarget.value as ProgramLinkMode)}
-            title={t("program.link.hint")}
+        </>
+      }
+      right={
+        <>
+          <PreviewIconMenuButton
+            icon={<FilterIcon size={15} />}
+            title={t("preview.toolbar.filter")}
+            active={filterActive}
+            minWidth={210}
           >
-            {linkModes.map((mode) => (
-              <option key={mode} value={mode}>
-                {t(`program.link.${mode}`)}
-              </option>
-            ))}
-          </select>
-          <select
-            className="pp-select"
-            value={filter}
-            onChange={(e) => onFilter(e.currentTarget.value as ProgramFilter)}
-            title={t("program.filter.hint")}
+            {() => (
+              <>
+                <PreviewMenuSection title={t("preview.filter.scope")}>
+                  {linkModes.map((mode) => (
+                    <PreviewMenuRadioItem
+                      key={mode}
+                      label={t(`program.link.${mode}`)}
+                      selected={activeLinkMode === mode}
+                      onSelect={() => onLinkMode(mode)}
+                    />
+                  ))}
+                </PreviewMenuSection>
+                <PreviewMenuSection title={t("preview.toolbar.filter")} ruleBefore>
+                  {PROGRAM_FILTERS.map((f) => (
+                    <PreviewMenuRadioItem
+                      key={f}
+                      label={t(`program.filter.${f}`)}
+                      selected={filter === f}
+                      onSelect={() => onFilter(f)}
+                    />
+                  ))}
+                </PreviewMenuSection>
+                {filterActive && (
+                  <>
+                    <div className="menu-sep" />
+                    <button
+                      type="button"
+                      className="menu-item"
+                      onClick={() => {
+                        onLinkMode("off");
+                        onFilter("all");
+                      }}
+                    >
+                      {t("preview.toolbar.clearAll")}
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </PreviewIconMenuButton>
+
+          <PreviewIconMenuButton
+            icon={<LayoutGridIcon size={15} />}
+            title={t("preview.toolbar.view")}
+            minWidth={210}
           >
-            {PROGRAM_FILTERS.map((f) => (
-              <option key={f} value={f}>
-                {t(`program.filter.${f}`)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="pp-toolbar-group">
-          <select
-            className="pp-select"
-            value={sortKey}
-            onChange={(e) => onSort(e.currentTarget.value as ProgramSortKey, sortDir)}
-            title={t("program.settings.sortKey")}
+            {() => (
+              <>
+                <PreviewMenuSection title={t("program.settings.view")}>
+                  {PROGRAM_VIEW_MODES.map((mode) => (
+                    <PreviewMenuRadioItem
+                      key={mode}
+                      label={t(`program.settings.view.${mode}`)}
+                      selected={view === mode}
+                      onSelect={() => onView(mode)}
+                    />
+                  ))}
+                </PreviewMenuSection>
+                <div className="menu-sep" />
+                <PreviewMenuSlider
+                  label={t("program.settings.iconSize")}
+                  value={iconSize}
+                  min={ICON_SIZE_MIN}
+                  max={ICON_SIZE_MAX}
+                  step={8}
+                  onChange={onIconSize}
+                />
+              </>
+            )}
+          </PreviewIconMenuButton>
+
+          <PreviewIconMenuButton
+            icon={<SortIcon size={15} />}
+            title={t("preview.toolbar.sort")}
+            minWidth={190}
           >
-            {PROGRAM_SORT_KEYS.map((key) => (
-              <option key={key} value={key}>
-                {t(`program.settings.sortKey.${key}`)}
-              </option>
-            ))}
-          </select>
+            {() => (
+              <>
+                <PreviewMenuSection title={t("program.settings.sortKey")}>
+                  {PROGRAM_SORT_KEYS.map((key) => (
+                    <PreviewMenuRadioItem
+                      key={key}
+                      label={t(`program.settings.sortKey.${key}`)}
+                      selected={sortKey === key}
+                      onSelect={() => onSort(key, sortDir)}
+                    />
+                  ))}
+                </PreviewMenuSection>
+                <PreviewMenuSection title={t("program.settings.sortDir")} ruleBefore>
+                  {PROGRAM_SORT_DIRS.map((dir) => (
+                    <PreviewMenuRadioItem
+                      key={dir}
+                      label={t(`program.settings.sortDir.${dir}`)}
+                      selected={sortDir === dir}
+                      onSelect={() => onSort(sortKey, dir)}
+                    />
+                  ))}
+                </PreviewMenuSection>
+              </>
+            )}
+          </PreviewIconMenuButton>
+
           <button
             type="button"
-            className="pp-btn pp-btn-icon"
-            onClick={() => onSort(sortKey, sortDir === "asc" ? "desc" : "asc")}
-            title={t("program.settings.sortDir")}
-            aria-label={t("program.settings.sortDir")}
+            className="pv-icon-btn"
+            onClick={onOpenIgnored}
+            disabled={busy}
+            title={t("program.ignored.button")}
+            aria-label={t("program.ignored.button")}
           >
-            {sortDir === "asc" ? "↑" : "↓"}
+            <EyeOffIcon size={15} />
           </button>
-          <select
-            className="pp-select"
-            value={view}
-            onChange={(e) => onView(e.currentTarget.value as ProgramViewMode)}
-            title={t("program.settings.view")}
-          >
-            {PROGRAM_VIEW_MODES.map((mode) => (
-              <option key={mode} value={mode}>
-                {t(`program.settings.view.${mode}`)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <span className="pp-toolbar-sep" aria-hidden="true" />
-        <button type="button" className="pp-btn" onClick={onOpenIgnored} disabled={busy}>
-          {t("program.ignored.button")}
-        </button>
-      </div>
-    </div>
+        </>
+      }
+    />
   );
 }

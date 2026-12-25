@@ -902,3 +902,26 @@ fn builtin_template_row_crud() {
             .is_none()
     );
 }
+
+#[test]
+fn dev_mode_can_update_protected_blueprint_preserving_seeded_origin() {
+    let mut db =
+        RepoDb::create(&temp_repo_path("bp-dev-protected"), "开发版仓库").expect("创建仓库失败");
+    let doc = valid_blueprint_json();
+    let seeded = db
+        .ensure_seeded_blueprint("r1", "默认", &doc)
+        .expect("播种默认蓝图失败");
+    assert_eq!(seeded.origin, "seeded");
+
+    // 正式版拒绝修改
+    assert!(
+        db.save_blueprint("r1", &seeded.id, "默认", &doc).is_err(),
+        "正式版必须拒绝修改默认蓝图"
+    );
+
+    // 开发版允许修改且保留 origin = 'seeded'
+    let updated = db
+        .save_blueprint_with_options("r1", &seeded.id, "默认", &doc, true)
+        .expect("开发版应允许修改默认蓝图");
+    assert_eq!(updated.origin, "seeded");
+}
