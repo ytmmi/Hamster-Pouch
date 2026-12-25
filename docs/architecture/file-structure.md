@@ -238,6 +238,9 @@ apps/desktop/src/app_ui/
                         #   蓝图双击视频只投递"播放哪个文件"，由面板解析路径并播放——
                         #   宿主不持有播放状态，也就没有"面板还没挂载"的时序竞争
     musicPlayStore.ts   # 音乐播放器的**播放请求通道**（`requestMusicPlay` / `subscribeMusicPlay`，
+    favoriteStore.ts    # 仓库级文件收藏状态通道（`file_favorites`，迁移 0024；`createStore`）
+    musicQueueStore.ts  # 音乐预览 → 音乐播放器可见队列同步通道（`createStore`）
+    musicPlaybackStateStore.ts # 音乐播放器当前播放态广播通道（供 `musicpreview` 播放角标）
                         #   2026-11-13 / D166）：与 `playerPlayStore` 刻意分开——音频与视频
                         #   是两个面板、两条通道，同时开着也不会互相抢 `src`
     InterfacePageBar.tsx  # 垂直「界面页」标签条（D124 / D124-R2 / D124-R3 / D124-R4 / D124-R5）：界面（= 蓝图层）

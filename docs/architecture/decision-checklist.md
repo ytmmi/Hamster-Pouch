@@ -2135,3 +2135,12 @@ D262 只解决了"**已登记**的程序根不递归索引"（`program_shallow`�
 | D-E2 | 媒体播放器「全部设置」单 section 内子分节与高级折叠 | 已实现 | `PanelSettingDecl` / `SettingDecl` 增加纯展示可选字段 `section_key`、`advanced`、`min`、`max`、`step`；保持 `detailSectionsOf("panel", "panel.player")` 单 section 不变，由 `settingsSubsections.ts` 在渲染层呈现 6 个子分节与默认折叠的高级参数区（顶部搜索命中自动展开并滚动高亮）。 |
 | D-E3 | 媒体播放器 WebGPU 视频增强引擎（Anime4K + 通用增强） | 已实现 | 本地引入 `anime4k-webgpu`（MIT，`rgba16float` compute 管线，支持全部 6 模式与 `ClampHighlights`），并自研纯 WGSL 通用增强（AMD FSR 1.0 12-tap EASU + 5-tap RCAS 与 bacondither 风格 Adaptive Sharpen + 局部微对比度 Clarity）；通过 `needsGpuPipeline` 在 `passthrough` 档开启增强时自动激活 WebGPU 管线，关闭后零开销回归 DOM 直通。 |
 | D-E4 | 默认独显优先与核显自动回退（含 `ui.gpuPreference` 设置） | 已实现 | Windows WebView2 GPU 进程在环境创建时绑定显卡，运行期不可热切。现于 `gpu_pref.rs` 启动期通过 `GlobalDb::peek_setting_readonly` 只读预读 `ui.gpuPreference`（默认 `high_performance` 独显优先，可选 `system` / `low_power`，重启生效）并向 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` **拼接**标志（保留已有调试参数）；无独显或独显不可用时由 Chromium 自动回退核显，同时前端统一经 `webgpu.ts` 的 `requestPreferredAdapter` 按 `high-performance → low-power → default` 逐级回退，并在「全部设置 → 界面 → 性能」展示当前实际 GPU 型号。 |
+
+## 2026-12 音乐预览面板与音乐播放器规划功能实装
+
+| 编号 | 决策 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| D-M1 | 新增内置「音乐预览」面板（`musicpreview`，默认 1:1 正方形封面） | 已实现 | 内置面板数 25 → 26，`hasClass: true`，类目域 `unlimited / audio / empty`（缺省 `audio`）；支持 `card`（默认 1:1 正方形封面卡片）/ `cover`（纯封面墙）/ `list` 三视图、自动作用域跟随（`album → dir → source → all`）、零子进程批量元数据读取（直解析 `files.media_info_json`）与有界并发懒提取内嵌封面。 |
+| D-M2 | 独立文件收藏表 `file_favorites`（迁移 0024）与跨面板同步 | 已实现 | 与 `ratings` / `file_marks` / `tags` 正交，已登记 `purge_repo.rs` 的 `DERIVED_TABLES` 与 `SourceDataCounts`；前端通过 `createStore` 版 `favoriteStore.ts` 实现 `musicpreview` 与 `music` 播放器实时乐观同步。 |
+| D-M3 | 蓝图 v12 联动与 `player` / `music` 精准分流 | 已实现 | `DEFAULT_BLUEPRINT_VERSION` 升至 12（90 节点 / 84 边）：`c_musicpreview` 双击音频 → `show c_music` + `play: true`，`albums` 点击带 `music` 标记项 → `show c_musicpreview`，`c_media` 双击音频维持 `c_player`（D167）；`blueprintEngine` / `blueprintExecutor` 的 `playFile` 增传 `targetPanelId`，`mediaPreviewSelection.ts` 与 `MusicPreviewPanel.tsx` 上报分别携带 `panelId: "media"` / `"musicpreview"` 彻底防串线。 |
+| D-M4 | 音乐播放器规划功能实装（取消标签自定义色晕） | 已实现 | 实装交互式收藏按钮（`aria-pressed`、暖金星标/玫瑰红心双态，防焦点窃取保持 D174 传输按钮计数）、同步歌词点击跳转（仅设 `audio.currentTime`，**严格保持当前播放/暂停态**）、`musicQueueStore` 队列跟随与玻璃拟态右侧滑出抽屉（`MusicQueueDrawer.tsx`，使用 `useDismissableLayer` 遵守 D257）。**已取消**：「通过标签定义颜色晕」（用户明确取消，色晕保持封面主导色/自定义纯色覆盖 → 浅色兜底）。 |
