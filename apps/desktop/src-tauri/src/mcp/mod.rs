@@ -119,6 +119,8 @@ struct Running {
     allow_write: bool,
     /// 置 `true` 即让监听循环与 SSE 连接退出。
     shutdown: Arc<AtomicBool>,
+    /// 监听线程句柄；停止时 `join` 确保旧 `TcpListener` 已释放端口后再重启。
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 /// 内置 MCP 服务的生命周期（放在 [`AppState`] 上，随应用存活）。
@@ -194,11 +196,19 @@ impl McpRuntime {
     }
 
     /// 停止当前实例（幂等）。
+    ///
+    /// 先释放互斥锁再 `join` 监听线程，确保旧 `TcpListener` 已关闭释放端口，
+    /// 避免紧接着重启同端口时触发 OS error 10048 (`AddrInUse`)。
     pub(crate) fn stop(&self) {
         let taken = self.lock_running().take();
-        if let Some(run) = taken {
+        if let Some(mut run) = taken {
             run.shutdown
                 .store(true, std::sync::atomic::Ordering::SeqCst);
+            if let Some(handle) = run.thread.take()
+                && handle.thread().id() != std::thread::current().id()
+            {
+                let _ = handle.join();
+            }
             diag_log(&format!("[mcp] 已停止（原端口 {}）", run.port));
         }
     }
@@ -250,7 +260,7 @@ impl McpRuntime {
             Arc::new(http::TauriHandler::new(app.clone(), cfg.allow_write));
         let port = cfg.port;
         let stop_flag = Arc::clone(&shutdown);
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("hp-mcp-server".into())
             .spawn(move || {
                 http::serve(handler, listener, port, token, stop_flag);
@@ -261,6 +271,7 @@ impl McpRuntime {
             port,
             allow_write: cfg.allow_write,
             shutdown,
+            thread: Some(handle),
         });
         Ok(port)
     }
@@ -347,5 +358,53 @@ mod tests {
         runtime.stop();
         runtime.stop();
         assert_eq!(runtime.status(), None);
+    }
+
+    /// 回归：stop() 必须等监听线程真正退出并释放端口，紧接着绑定同一端口不得报 AddrInUse。
+    #[test]
+    fn stop_waits_for_listener_thread_before_rebind() {
+        struct NoopHandler;
+        impl http::Handler for NoopHandler {
+            fn dispatch(&self, _request: &jsonrpc::Request) -> Option<jsonrpc::Response> {
+                None
+            }
+        }
+
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind ephemeral port");
+        let port = listener.local_addr().expect("local_addr").port();
+        listener.set_nonblocking(true).expect("set_nonblocking");
+
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let stop_flag = Arc::clone(&shutdown);
+        let handle = std::thread::Builder::new()
+            .name("hp-mcp-test-server".into())
+            .spawn(move || {
+                http::serve(
+                    Arc::new(NoopHandler),
+                    listener,
+                    port,
+                    "test-token".into(),
+                    stop_flag,
+                );
+            })
+            .expect("spawn");
+
+        let runtime = McpRuntime::new();
+        *runtime.lock_running() = Some(Running {
+            port,
+            allow_write: true,
+            shutdown,
+            thread: Some(handle),
+        });
+
+        runtime.stop();
+        assert_eq!(runtime.status(), None);
+        // 立刻重绑同一端口：若 stop 未等待监听线程退出，这里会报 AddrInUse。
+        let rebound = std::net::TcpListener::bind(("127.0.0.1", port));
+        assert!(
+            rebound.is_ok(),
+            "stop() 后立刻重绑同端口必须成功: {:?}",
+            rebound.err()
+        );
     }
 }
