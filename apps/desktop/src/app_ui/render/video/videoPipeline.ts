@@ -40,7 +40,7 @@ import {
 
 const BUFFER_UNIFORM_DST = 0x0040 | 0x0008;
 const BUFFER_MAP_READ_DST = 0x0001 | 0x0008;
-const TEX_USAGE_INTERMEDIATE = 0x04 | 0x10; // TEXTURE_BINDING | RENDER_ATTACHMENT
+const TEX_USAGE_INTERMEDIATE = 0x01 | 0x04 | 0x10; // COPY_SRC | TEXTURE_BINDING | RENDER_ATTACHMENT
 const TEX_USAGE_LUT = 0x02 | 0x04; // COPY_DST | TEXTURE_BINDING
 const TEX_USAGE_CAPTURE = 0x10 | 0x01; // RENDER_ATTACHMENT | COPY_SRC
 const TELEMETRY_THROTTLE_MS = 250;
@@ -423,18 +423,6 @@ export function createVideoPipeline(
           : swapFormat.includes("16") || swapFormat.includes("10")
             ? 1023
             : 255;
-    fillPostUniform(
-      postData,
-      config,
-      draw,
-      cw,
-      ch,
-      needsScale ? targetTexW : sw,
-      needsScale ? targetTexH : sh,
-      frameIndex,
-      quantLevels,
-    );
-    device.queue.writeBuffer(uPost, 0, postData);
 
     try {
       const encoder = device.createCommandEncoder();
@@ -491,9 +479,16 @@ export function createVideoPipeline(
           config.anime4kClampHighlights,
         );
         if (a4kOut) {
-          finalTex = a4kOut;
+          const a4kW = a4kOut.width ?? outW;
+          const a4kH = a4kOut.height ?? outH;
           activeEnhanceLabel = anime4kLabelOf(config.anime4kMode);
-          enhanceHandledScale = true;
+          if (isDown && needsScale && a4kW === sw && a4kH === sh) {
+            // 缩小场景 Anime4K 仅做原分辨率复原，保留标准下采样 Pass 获得更佳抗混叠。
+            inputTex = a4kOut;
+          } else {
+            finalTex = a4kOut;
+            enhanceHandledScale = true;
+          }
         }
       } else if (config.superResEngine === "general" && generalStage) {
         const plan = resolveGeneralEnhancePlan(
@@ -606,6 +601,21 @@ export function createVideoPipeline(
           }
         }
       }
+
+      const finalTexW = finalTex.width ?? outW;
+      const finalTexH = finalTex.height ?? outH;
+      fillPostUniform(
+        postData,
+        config,
+        draw,
+        cw,
+        ch,
+        finalTexW,
+        finalTexH,
+        frameIndex,
+        quantLevels,
+      );
+      device.queue.writeBuffer(uPost, 0, postData);
 
       const bgPost = device.createBindGroup({
         layout: pPost.getBindGroupLayout(0),

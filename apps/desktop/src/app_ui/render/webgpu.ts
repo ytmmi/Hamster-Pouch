@@ -45,6 +45,8 @@ export interface GpuCanvasContextLike {
 }
 
 export interface GpuTextureLike {
+  readonly width?: number;
+  readonly height?: number;
   createView(desc?: unknown): GpuTextureViewLike;
   destroy(): void;
 }

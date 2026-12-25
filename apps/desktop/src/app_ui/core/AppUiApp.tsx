@@ -382,7 +382,17 @@ export function AppUiApp(): JSX.Element {
       lastActivePanelByScopeRef.current[scope] = panelId;
     };
 
-    recordActive(dv.activePanel?.id);
+    const seedActiveIfMissing = () => {
+      const panelId = dv.activePanel?.id;
+      if (!panelId) return;
+      const scope = panelHistoryScopeKey(repoIdRef.current, currentLayerKey());
+      if (!scope) return;
+      if (!lastActivePanelByScopeRef.current[scope]) {
+        lastActivePanelByScopeRef.current[scope] = panelId;
+      }
+    };
+
+    seedActiveIfMissing();
 
     const activeSub = dv.onDidActivePanelChange((event) => {
       recordActive(event.panel?.id);
@@ -393,6 +403,7 @@ export function AppUiApp(): JSX.Element {
       }
     });
     const runtimeUnsub = subscribeBlueprintRuntime(() => {
+      seedActiveIfMissing();
       if (fullWindowPanelIdRef.current) {
         const current = apiRef.current?.getPanel(fullWindowPanelIdRef.current);
         if (!current) {
@@ -407,6 +418,16 @@ export function AppUiApp(): JSX.Element {
       runtimeUnsub();
     };
   }, [dvReadySeq]);
+
+  // 仓库加载完成或切换后补种当前界面层的初始活跃面板，避免首次切面板后 Esc 无法回退。
+  useEffect(() => {
+    const dv = apiRef.current;
+    const panelId = dv?.activePanel?.id;
+    const scope = panelHistoryScopeKey(repoId, currentLayerKey());
+    if (scope && panelId && !lastActivePanelByScopeRef.current[scope]) {
+      lastActivePanelByScopeRef.current[scope] = panelId;
+    }
+  }, [dvReadySeq, repoId]);
 
   // 切换仓库时退出全窗口状态。
   useEffect(() => {
