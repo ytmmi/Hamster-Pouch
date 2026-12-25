@@ -16,10 +16,12 @@ export interface PlayerMediaResult {
   /**
    * **可直接 `convertFileSrc` 的封面绝对路径**；无封面则 `null`。
    *
-   * 回退顺序（后端定）：内嵌封面 → 同目录同名图片 → `null`。
-   * `null` 不是错误：面板据此画**兜底晕染**，不画假封面。
+   * 回退顺序（后端定）：自定义覆盖 → 内嵌封面 → 同目录同名图片 → `null`。
+   * `null` 不是错误：面板据此画**兜底晕染**或纯色覆盖，不画假封面。
    */
   cover_path: string | null;
+  /** 用户自设的**纯色封面**（`#rrggbb`）；未设纯色覆盖时为 `null`。 */
+  cover_color: string | null;
   /**
    * **已解码**的歌词正文（LRC 原文，`[mm:ss.xx]` 切分与当前行高亮在前端）；
    * 无同名 `.lrc` / 文件为空则 `null`，面板不显示歌词区。
@@ -42,4 +44,8 @@ export interface PlayerMediaResult {
   title: string | null;
   /** 容器标签里的**艺术家**（`ARTIST`，缺失时取 `album_artist`）；没有则 `null`。 */
   artist: string | null;
+  /** 容器标签里的**专辑**（`ALBUM`）；没有则 `null`。 */
+  album: string | null;
+  /** 是否已在仓库 `file_favorites` 表中收藏。 */
+  favorited: boolean;
 }

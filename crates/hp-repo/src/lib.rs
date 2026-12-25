@@ -10,6 +10,7 @@ mod blueprint_repo;
 mod checkpoint_repo;
 mod color_repo;
 mod cover_repo;
+mod favorite_repo;
 mod file_repo;
 mod format_repo;
 mod ops_repo;

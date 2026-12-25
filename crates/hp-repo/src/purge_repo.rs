@@ -57,6 +57,8 @@ pub struct SourceDataCounts {
     pub color_refs: u64,
     /// 封面覆盖数（用户自设的封面颜色 / 图片，迁移 0009）。
     pub covers: u64,
+    /// 文件收藏数（迁移 0024）。
+    pub favorites: u64,
     /// 文件标记数（`book` / `manga` …，迁移 0010；**2026-10-16 补登清点**）。
     pub marks: u64,
     /// 已取消自动标记记忆行数（迁移 0023）。
@@ -93,6 +95,7 @@ impl SourceDataCounts {
             + self.ratings
             + self.color_refs
             + self.covers
+            + self.favorites
             + self.marks
             + self.mark_dismissed
             + self.annotations
@@ -164,6 +167,7 @@ pub(crate) const DERIVED_TABLES: &[&str] = &[
     "ratings",
     "color_refs",
     "file_covers",
+    "file_favorites",
     "reader_annotations",
     "reading_sessions",
     "work_profiles",
@@ -198,6 +202,7 @@ impl RepoDb {
             ratings: count("ratings")?,
             color_refs: count("color_refs")?,
             covers: count("file_covers")?,
+            favorites: count("file_favorites")?,
             marks: count("file_marks")?,
             mark_dismissed: count("file_mark_dismissed")?,
             annotations: count("reader_annotations")?,
@@ -318,6 +323,7 @@ impl RepoDb {
                 "ratings" => removed.ratings = n,
                 "color_refs" => removed.color_refs = n,
                 "file_covers" => removed.covers = n,
+                "file_favorites" => removed.favorites = n,
                 // 标记与阅读批注：本次一并补登（见 `DERIVED_TABLES` 的说明）。
                 "file_marks" => removed.marks = n,
                 "file_mark_dismissed" => removed.mark_dismissed = n,

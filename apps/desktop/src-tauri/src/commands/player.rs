@@ -66,6 +66,8 @@ const TAGS_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) struct PlayerMediaResult {
     /// 可直接给 `convertFileSrc` 的**封面绝对路径**；无封面则 `null`。
     cover_path: Option<String>,
+    /// 用户自设的**纯色封面**（`#rrggbb`）；未设纯色覆盖时为 `null`。
+    cover_color: Option<String>,
     /// 已解码的**歌词正文**（LRC 原文，解析在前端）；无歌词文件则 `null`。
     lyrics_text: Option<String>,
     /// 封面主色（`#rrggbb`，按占比降序）——前端色晕的**唯一**取色来源。
@@ -82,16 +84,23 @@ pub(crate) struct PlayerMediaResult {
     title: Option<String>,
     /// 容器标签里的**艺术家**（`ARTIST`，缺失时 `album_artist`）；没有则 `null`。
     artist: Option<String>,
+    /// 容器标签里的**专辑**（`ALBUM`）；没有则 `null`。
+    album: Option<String>,
+    /// 是否已在 `file_favorites` 中收藏。
+    favorited: bool,
 }
 
 impl PlayerMediaResult {
     fn empty() -> Self {
         Self {
             cover_path: None,
+            cover_color: None,
             lyrics_text: None,
             haze_colors: Vec::new(),
             title: None,
             artist: None,
+            album: None,
+            favorited: false,
         }
     }
 }
@@ -102,7 +111,7 @@ impl PlayerMediaResult {
 /// 只有**确定没有**（`extract_embedded_cover` 明确返回 `false`）才落 `.none` 标记；
 /// 超时/ffmpeg 缺失这类"这次问不出来"的情况不落标记，下次仍会重试，并当场退回
 /// 同名图片兜底。
-fn resolve_cover(
+pub(crate) fn resolve_cover(
     src_path: &Path,
     content_hash: Option<&str>,
     cache: &hp_media::ThumbnailCache,
@@ -180,21 +189,35 @@ pub(crate) async fn player_media(
 ) -> ApiAsync<PlayerMediaResult> {
     let outcome = async {
         // 同步取出所需数据后立即释放锁，避免跨 await 持有 MutexGuard（与 `thumb.get` 同款）。
-        let (src_path, media_type, content_hash, cache, ffmpeg, ffprobe) =
-            with_repo(&state, &repo_id, |db| {
-                let file = db
-                    .get_file(&file_id)?
-                    .ok_or_else(|| HpError::NotFound(format!("文件不存在: {file_id}")))?;
-                let src_path = resolve_file_path(db, &file)?;
-                Ok((
-                    src_path,
-                    file.media_type,
-                    file.content_hash,
-                    (*state.thumb_cache).clone(),
-                    (*state.ffmpeg_bin).clone(),
-                    (*state.ffprobe_bin).clone(),
-                ))
-            })?;
+        let (
+            src_path,
+            media_type,
+            content_hash,
+            media_info_json,
+            cover_override,
+            favorited,
+            cache,
+            ffmpeg,
+            ffprobe,
+        ) = with_repo(&state, &repo_id, |db| {
+            let file = db
+                .get_file(&file_id)?
+                .ok_or_else(|| HpError::NotFound(format!("文件不存在: {file_id}")))?;
+            let src_path = resolve_file_path(db, &file)?;
+            let cov = db.get_file_cover(&file_id)?;
+            let fav = db.is_file_favorited(&file_id)?;
+            Ok((
+                src_path,
+                file.media_type,
+                file.content_hash,
+                file.media_info_json,
+                cov,
+                fav,
+                (*state.thumb_cache).clone(),
+                (*state.ffmpeg_bin).clone(),
+                (*state.ffprobe_bin).clone(),
+            ))
+        })?;
 
         if media_type != MediaType::Audio {
             return Ok(PlayerMediaResult::empty());
@@ -206,39 +229,68 @@ pub(crate) async fn player_media(
         let src_for_task = src_path.clone();
         let ffprobe_for_task = ffprobe.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let cover = resolve_cover(
-                &src_for_task,
-                hash_for_task.as_deref(),
-                &cache_for_task,
-                ffmpeg.as_deref(),
-            );
-            // 标签读不出来 = 没有标签（前端回落文件名），不是错误。
-            let tags = ffprobe_for_task
+            let (override_path, cover_color, has_override) =
+                crate::commands::music::resolve_cover_override(cover_override.as_ref());
+            let cover = if has_override {
+                override_path
+            } else {
+                resolve_cover(
+                    &src_for_task,
+                    hash_for_task.as_deref(),
+                    &cache_for_task,
+                    ffmpeg.as_deref(),
+                )
+            };
+            // 优先从已探测的 `media_info_json` 解析标签（零子进程）；缺失字段时再回退 ffprobe。
+            let mut tags = media_info_json
                 .as_deref()
-                .and_then(|bin| hp_media::read_audio_tags(&src_for_task, bin, TAGS_TIMEOUT).ok())
+                .map(|raw| hp_media::parse_tags_from_probe_json(raw).0)
                 .unwrap_or_default();
+            if (tags.title.is_none() || tags.artist.is_none() || tags.lyrics.is_none())
+                && let Some(bin) = ffprobe_for_task.as_deref()
+                && let Ok(probed) = hp_media::read_audio_tags(&src_for_task, bin, TAGS_TIMEOUT)
+            {
+                if tags.title.is_none() {
+                    tags.title = probed.title;
+                }
+                if tags.artist.is_none() {
+                    tags.artist = probed.artist;
+                }
+                if tags.album.is_none() {
+                    tags.album = probed.album;
+                }
+                if tags.lyrics.is_none() {
+                    tags.lyrics = probed.lyrics;
+                }
+            }
             let lyrics = read_lyrics(&src_for_task, tags.lyrics.as_deref());
-            // 取色失败 = 没有兜底色（前端用 CSS 默认晕染），不向上抛：
-            // 色晕是观感，不该让"封面取不到色"变成切歌失败。
-            let haze = cover
-                .as_deref()
-                .and_then(|path| {
-                    hp_media::decode_image_fallback(
-                        path,
-                        ffmpeg.as_deref(),
-                        HAZE_DECODE_BOUND,
-                        HAZE_TIMEOUT,
-                    )
-                    .ok()
-                })
-                .map(|img| hp_media::dominant_colors_from_image(&img, HAZE_COLOR_COUNT))
-                .unwrap_or_default();
+            // 自定义纯色覆盖时直接把该颜色作为色晕种子；否则从封面图片提取主导色。
+            let haze = if let Some(ref hex) = cover_color {
+                vec![hex.clone()]
+            } else {
+                cover
+                    .as_deref()
+                    .and_then(|path| {
+                        hp_media::decode_image_fallback(
+                            path,
+                            ffmpeg.as_deref(),
+                            HAZE_DECODE_BOUND,
+                            HAZE_TIMEOUT,
+                        )
+                        .ok()
+                    })
+                    .map(|img| hp_media::dominant_colors_from_image(&img, HAZE_COLOR_COUNT))
+                    .unwrap_or_default()
+            };
             Ok::<PlayerMediaResult, HpError>(PlayerMediaResult {
                 cover_path: cover.map(|p| p.to_string_lossy().to_string()),
+                cover_color,
                 lyrics_text: lyrics,
                 haze_colors: haze,
                 title: tags.title,
                 artist: tags.artist,
+                album: tags.album,
+                favorited,
             })
         })
         .await

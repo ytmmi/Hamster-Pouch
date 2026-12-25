@@ -60,7 +60,7 @@ pub use subtitle::{
     read_external_subtitle_text, srt_to_webvtt,
 };
 pub use svg::{SVG_EXTS, is_svg, rasterize_svg};
-pub use tags::{AudioTags, read_audio_tags};
+pub use tags::{AudioTags, parse_tags_from_probe_json, read_audio_tags};
 pub use thumbnail::{
     IMAGE_THUMB_DIM_LADDER, IMAGE_THUMB_MAX_DIM, IMAGE_THUMB_MAX_LADDER_DIM,
     IMAGE_THUMB_WEBP_QUALITY, VIDEO_BLACK_SKIP_WINDOW, encode_image_thumbnail, extract_thumbnail,

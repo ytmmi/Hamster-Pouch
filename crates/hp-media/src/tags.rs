@@ -33,6 +33,8 @@ pub struct AudioTags {
     pub title: Option<String>,
     /// 艺术家（`ARTIST` / `album_artist` 兜底）。
     pub artist: Option<String>,
+    /// 专辑（`ALBUM` / `album`）。
+    pub album: Option<String>,
     /// 内嵌歌词（`LYRICS` / `UNSYNCEDLYRICS` / … 或标签里的一段 JSON，见
     /// [`lyrics_of_tags`]）。
     ///
@@ -42,9 +44,12 @@ pub struct AudioTags {
 }
 
 impl AudioTags {
-    /// 三个字段都为空——调用方据此决定是否回退到文件名。
+    /// 四个字段都为空——调用方据此决定是否回退到文件名。
     pub fn is_empty(&self) -> bool {
-        self.title.is_none() && self.artist.is_none() && self.lyrics.is_none()
+        self.title.is_none()
+            && self.artist.is_none()
+            && self.album.is_none()
+            && self.lyrics.is_none()
     }
 }
 
@@ -80,6 +85,108 @@ pub fn read_audio_tags(
     parse_tags_json(&output.stdout)
 }
 
+/// 解析 `ffprobe -show_format -show_streams -print_format json`（如 `files.media_info_json`）
+/// 中的音频标签与时长（毫秒）。损坏或缺失 JSON 时安全降级为空值。
+pub fn parse_tags_from_probe_json(raw_json: &str) -> (AudioTags, Option<i64>) {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw_json) else {
+        return (AudioTags::default(), None);
+    };
+    let duration_ms = parse_duration_ms(&value);
+    let format_tags = value.pointer("/format/tags");
+    let stream_tags = first_audio_stream_tags(&value);
+    let mut tags = extract_tags_from_value(format_tags);
+    if tags.title.is_none()
+        || tags.artist.is_none()
+        || tags.album.is_none()
+        || tags.lyrics.is_none()
+    {
+        let fallback = extract_tags_from_value(stream_tags);
+        if tags.title.is_none() {
+            tags.title = fallback.title;
+        }
+        if tags.artist.is_none() {
+            tags.artist = fallback.artist;
+        }
+        if tags.album.is_none() {
+            tags.album = fallback.album;
+        }
+        if tags.lyrics.is_none() {
+            tags.lyrics = fallback.lyrics;
+        }
+    }
+    (tags, duration_ms)
+}
+
+fn first_audio_stream_tags(value: &serde_json::Value) -> Option<&serde_json::Value> {
+    value
+        .pointer("/streams")?
+        .as_array()?
+        .iter()
+        .find(|s| s.get("codec_type").and_then(|v| v.as_str()) == Some("audio"))
+        .and_then(|s| s.get("tags"))
+}
+
+fn parse_duration_ms(value: &serde_json::Value) -> Option<i64> {
+    let parse_sec = |v: &serde_json::Value| -> Option<f64> {
+        match v {
+            serde_json::Value::String(s) => s.trim().parse::<f64>().ok(),
+            serde_json::Value::Number(n) => n.as_f64(),
+            _ => None,
+        }
+    };
+    let sec = value
+        .pointer("/format/duration")
+        .and_then(parse_sec)
+        .or_else(|| {
+            value
+                .pointer("/streams")?
+                .as_array()?
+                .iter()
+                .find(|s| s.get("codec_type").and_then(|v| v.as_str()) == Some("audio"))
+                .and_then(|s| s.get("duration"))
+                .and_then(parse_sec)
+        })?;
+    if !sec.is_finite() || sec <= 0.0 {
+        return None;
+    }
+    Some((sec * 1000.0).round() as i64)
+}
+
+fn extract_tags_from_value(tags: Option<&serde_json::Value>) -> AudioTags {
+    let get = |keys: &[&str]| -> Option<String> {
+        let map = tags?.as_object()?;
+        for key in keys {
+            if let Some(raw) = map.get(*key)
+                && let Some(text) = tag_text(Some(raw))
+            {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+        // 大小写兜底（部分容器返回混合大小写键名）。
+        for (k, raw) in map {
+            if keys.iter().any(|want| k.eq_ignore_ascii_case(want))
+                && let Some(text) = tag_text(Some(raw))
+            {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+        None
+    };
+
+    AudioTags {
+        title: get(&["title", "TITLE", "Title"]),
+        artist: get(&["artist", "ARTIST", "Artist", "album_artist", "ALBUM_ARTIST"]),
+        album: get(&["album", "ALBUM", "Album"]),
+        lyrics: lyrics_of_tags(tags),
+    }
+}
+
 /// 解析 `ffprobe -show_entries format_tags -of json` 的输出。
 ///
 /// 键名大小写随容器而变（Matroska 给 `TITLE`，FLAC 给 `TITLE`，MP4 给 `title`），
@@ -87,36 +194,7 @@ pub fn read_audio_tags(
 fn parse_tags_json(bytes: &[u8]) -> HpResult<AudioTags> {
     let value: serde_json::Value = serde_json::from_slice(bytes)
         .map_err(|e| HpError::Io(format!("解析 ffprobe 标签 JSON 失败: {e}")))?;
-    let tags = value.pointer("/format/tags");
-
-    let get = |keys: &[&str]| -> Option<String> {
-        let tags = tags?;
-        for key in keys {
-            let Some(raw) = tags.get(*key) else { continue };
-            // 少数容器把同名标签写成数组（Vorbis 允许多值），取第一条即可。
-            let text = match raw {
-                serde_json::Value::String(s) => s.clone(),
-                serde_json::Value::Array(items) => items
-                    .iter()
-                    .find_map(|item| item.as_str())
-                    .unwrap_or_default()
-                    .to_string(),
-                _ => continue,
-            };
-            let text = text.trim();
-            if !text.is_empty() {
-                return Some(text.to_string());
-            }
-        }
-        None
-    };
-
-    // ffprobe 的 JSON 键大小写与容器一致，这里对两种常见写法都试一遍。
-    Ok(AudioTags {
-        title: get(&["title", "TITLE", "Title"]),
-        artist: get(&["artist", "ARTIST", "Artist", "album_artist", "ALBUM_ARTIST"]),
-        lyrics: lyrics_of_tags(tags),
-    })
+    Ok(extract_tags_from_value(value.pointer("/format/tags")))
 }
 
 /// 歌词可能出现的标签名（不同来源的叫法差别很大，逐个试）。
@@ -272,6 +350,33 @@ mod tests {
     fn no_lyrics_is_none() {
         let json = br#"{"format":{"tags":{"TITLE":"x","COMMENT":"{not json"}}}"#;
         assert!(parse_tags_json(json).expect("应能解析").lyrics.is_none());
+    }
+
+    #[test]
+    fn parses_album_and_duration_from_probe_json() {
+        let json = r#"{
+            "format": {
+                "duration": "243.456",
+                "tags": {
+                    "TiTlE": "Night",
+                    "ALBUM": "Midnight",
+                    "artist": "Synth"
+                }
+            },
+            "streams": [
+                { "codec_type": "audio", "tags": { "LYRICS": "[00:01.00]la" } }
+            ]
+        }"#;
+        let (tags, duration_ms) = parse_tags_from_probe_json(json);
+        assert_eq!(tags.title.as_deref(), Some("Night"));
+        assert_eq!(tags.artist.as_deref(), Some("Synth"));
+        assert_eq!(tags.album.as_deref(), Some("Midnight"));
+        assert_eq!(tags.lyrics.as_deref(), Some("[00:01.00]la"));
+        assert_eq!(duration_ms, Some(243_456));
+
+        let (empty, dur) = parse_tags_from_probe_json("{broken");
+        assert!(empty.is_empty());
+        assert_eq!(dur, None);
     }
 
     #[test]

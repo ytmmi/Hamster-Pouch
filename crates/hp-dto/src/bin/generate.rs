@@ -145,6 +145,10 @@ fn export_all(out: &Path) {
         hp_dto::PlayerPgsCue,
         hp_dto::PlayerSubtitleLoadResult,
         hp_dto::PlayerCaptureFrameResult,
+        // music.*：音乐预览元数据、封面与收藏。
+        hp_dto::MusicTrackMetaItem,
+        hp_dto::MusicCoverResult,
+        hp_dto::MusicFavoriteResult,
         // work.* / manga.* / parent-child tags.
         hp_dto::WorkReadingStats,
         hp_dto::WorkProfileView,
@@ -274,6 +278,9 @@ fn write_index(out: &Path) {
         "PlayerPgsCue",
         "PlayerSubtitleLoadResult",
         "PlayerCaptureFrameResult",
+        "MusicTrackMetaItem",
+        "MusicCoverResult",
+        "MusicFavoriteResult",
         "WorkReadingStats",
         "WorkProfileView",
         "RelatedWorkItem",

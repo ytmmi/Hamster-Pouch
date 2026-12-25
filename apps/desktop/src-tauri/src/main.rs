@@ -315,6 +315,14 @@ fn main() {
             // 播放器面板的旁挂取料：内嵌封面（缓存在 `<hash>.audio-cover.jpg`）与
             // 同名 `.lrc` 歌词（编码自动判定）。无封面 / 无歌词返回 null，不是错误。
             commands::player::player_media,
+            // 音乐预览与收藏：批量元数据（零子进程）、按需封面、自定义封面覆盖与 file_favorites。
+            commands::music::music_favorites,
+            commands::music::music_set_favorite,
+            commands::music::music_set_favorites_batch,
+            commands::music::music_meta_batch,
+            commands::music::music_cover,
+            commands::music::music_set_cover,
+            commands::music::music_clear_cover,
             // 媒体播放器视频增强：轨道探测、本地 HTTP 流会话、字幕/字体/PGS、截图。
             commands::player_video::player_probe_tracks,
             commands::player_video::player_open_session,

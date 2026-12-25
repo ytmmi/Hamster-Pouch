@@ -20,6 +20,7 @@ export * from "./blueprint";
 export * from "./interfacePages";
 export * from "./panelMarks";
 export * from "./mcp";
+export * from "./music";
 export * from "./player";
 export * from "./program";
 export * from "./stats";

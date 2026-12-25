@@ -21,6 +21,8 @@ pub(crate) mod fsops;
 pub(crate) mod interface_pages;
 pub(crate) mod layout;
 pub(crate) mod manga;
+// 音乐预览与收藏命令桥接（`music.*`）。
+pub(crate) mod music;
 // 内置 MCP 服务的命令面（D119）：只有"看状态 / 立即重应用"两条——
 // 启停本身由设置项 `mcp.*` 驱动，不给命令开第二个开关。
 pub(crate) mod mcp;

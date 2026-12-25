@@ -912,3 +912,4 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_blueprints_default
 - **全局库 `0007_default_layout_protection.sql`**：将 `媒体-测试` 及旧seeded默认布局规范命名为 `默认`，置 `origin = 'seeded'`，只读保护禁止用户直接修改/删除/重命名。
 - **仓库库 `0022_default_blueprint_origin.sql`**：为 `blueprints` 表新增 `origin TEXT NOT NULL DEFAULT 'user'`，并将旧seeded默认蓝图规范为 `默认` / `origin = 'seeded'`。
 - **仓库库 `0023_work_profiles.sql`**：新增 `work_profiles`（作品显示名/简介覆盖）、`reading_sessions`（阅读进度与时长历史，含 `(file_id, ended_at DESC)` 索引）、`file_mark_dismissed`（自动标记取消记忆，防重扫复活）。三张表均已登记至 `crates/hp-repo/src/purge_repo.rs`。
+- **仓库库 `0024_file_favorites.sql`**：新增 `file_favorites`（`file_id PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE`, `created_at NOT NULL`，含 `idx_file_favorites_created_at` 索引），作为与评分/标记/标签正交的独立收藏集合，供「音乐预览」与「音乐播放器」共享。已登记至 `crates/hp-repo/src/purge_repo.rs`。

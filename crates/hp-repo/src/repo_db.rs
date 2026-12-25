@@ -44,6 +44,8 @@ const REPO_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/repo/0022_default_blueprint_origin.sql"),
     // 作品档案、阅读会话与自动标记取消记忆。
     include_str!("../migrations/repo/0023_work_profiles.sql"),
+    // 文件收藏表（file_favorites）：与评分/标记/标签正交的收藏集合。
+    include_str!("../migrations/repo/0024_file_favorites.sql"),
 ];
 
 /// `repo_meta` 里「某源派生参数版本」的键名前缀。
