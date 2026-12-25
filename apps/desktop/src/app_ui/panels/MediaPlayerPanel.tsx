@@ -857,7 +857,7 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
         sharpenKernel={enhanceFilter.sharpenKernel}
       />
 
-      {/* 顶栏：对齐图书阅读器 .br-top，右侧放同款「更多」按钮，播放时自动隐藏 */}
+      {/* 顶栏：对齐图书阅读器 .br-top，右侧放同款「更多」按钮，指针移至顶边热区时自动显示 */}
       <div
         className={`br-top player-top${topHud.hudVisible ? "" : " br-hud-hidden"}`}
         onPointerEnter={topHud.onTopEnter}
@@ -917,16 +917,13 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
               onTimeUpdate={onTimeUpdate}
               onSeeked={onSeeked}
               onEnded={() => {
-                topHud.onEnded();
                 onEnded();
               }}
               onError={onVideoError}
               onPlay={() => {
-                topHud.onPlay();
                 playbackTracker.onPlay();
               }}
               onPause={() => {
-                topHud.onPause();
                 playbackTracker.onPause();
               }}
               aria-label={app.t("player.progress")}
