@@ -49,6 +49,7 @@ import { PanelTabGroupChip } from "./PanelTabGroupChip";
 import {
   buildTabContextMenuItems,
   ensurePanelVisibleInTabGroup,
+  installKeepForegroundOnTabGroupCollapse,
   PANEL_TAB_GROUP_COLORS,
 } from "./panelTabGroups";
 import { SettingsApp } from "../settings/SettingsApp";
@@ -371,6 +372,8 @@ export function AppUiApp(): JSX.Element {
     (event: DockviewReadyEvent) => {
       apiRef.current = event.api;
       const dv = event.api;
+      // 胶囊收起只隐藏标签条里的标签，不将当前前台面板切至后台。
+      installKeepForegroundOnTabGroupCollapse(dv);
       // 默认布局：左侧功能栏 + 中央媒体预览 + 右侧检查器
       addDefaultPanels(dv, t);
 

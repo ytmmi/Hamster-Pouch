@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   PANEL_TAB_GROUP_COLORS,
+  patchGroupKeepForegroundOnCollapse,
   pickNextTabGroupColor,
   resolveTabGroupColor,
 } from "./panelTabGroups.ts";
@@ -19,4 +20,25 @@ test("pickNextTabGroupColor selects first unused palette id", () => {
   assert.equal(pickNextTabGroupColor(["blue", "violet"]), "emerald");
   const all = PANEL_TAB_GROUP_COLORS.map((c) => c.id);
   assert.equal(pickNextTabGroupColor(all), "blue");
+});
+
+test("patchGroupKeepForegroundOnCollapse neutralizes _handleGroupCollapse and handles invalid inputs", () => {
+  let switched = false;
+  const fakeGroup = {
+    model: {
+      activePanel: "media",
+      _handleGroupCollapse() {
+        switched = true;
+        this.activePanel = "other";
+      },
+    },
+  };
+  assert.equal(patchGroupKeepForegroundOnCollapse(fakeGroup), true);
+  fakeGroup.model._handleGroupCollapse();
+  assert.equal(switched, false);
+  assert.equal(fakeGroup.model.activePanel, "media");
+
+  assert.equal(patchGroupKeepForegroundOnCollapse(null), false);
+  assert.equal(patchGroupKeepForegroundOnCollapse({}), false);
+  assert.equal(patchGroupKeepForegroundOnCollapse({ model: {} }), false);
 });

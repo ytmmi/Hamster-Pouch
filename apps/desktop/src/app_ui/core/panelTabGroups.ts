@@ -52,6 +52,34 @@ export function pickNextTabGroupColor(existingColors: readonly (string | undefin
 }
 
 /**
+ * 覆写 Dockview 组模型的 `_handleGroupCollapse`，使折叠标签组胶囊时**仅收起标签条里的标签**，
+ * 绝不把组内当前激活面板强制切走、卸载 DOM 或置为后台（`isVisible: false`）。
+ */
+export function patchGroupKeepForegroundOnCollapse(group: unknown): boolean {
+  if (!group || typeof group !== "object") {
+    return false;
+  }
+  const model = (group as { model?: { _handleGroupCollapse?: (tabGroup: ITabGroup) => void } }).model;
+  if (!model || typeof model._handleGroupCollapse !== "function") {
+    return false;
+  }
+  model._handleGroupCollapse = () => undefined;
+  return true;
+}
+
+/**
+ * 为当前与后续新增的全部 Dockview 分组安装「胶囊收起不切后台」补丁。
+ */
+export function installKeepForegroundOnTabGroupCollapse(dv: DockviewApi): { dispose: () => void } {
+  for (const group of dv.groups) {
+    patchGroupKeepForegroundOnCollapse(group);
+  }
+  return dv.onDidAddGroup((group) => {
+    patchGroupKeepForegroundOnCollapse(group);
+  });
+}
+
+/**
  * 面板被激活（如蓝图跳转 / `focusPanel`）时，若其所在标签组处于折叠态，
  * 自动展开该组，避免出现“已激活但标签条上看不见”的困惑。
  */

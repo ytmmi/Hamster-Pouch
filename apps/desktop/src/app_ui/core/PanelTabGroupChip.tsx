@@ -24,6 +24,7 @@ import { panelTitle } from "./panelRegistry";
 import {
   PANEL_TAB_GROUP_COLORS,
   closeTabGroupPanels,
+  patchGroupKeepForegroundOnCollapse,
   resolveTabGroupColor,
   ungroupTabGroup,
 } from "./panelTabGroups";
@@ -82,10 +83,18 @@ export function PanelTabGroupChip({ tabGroup, api }: IDockviewTabGroupChipProps)
     return api.activeGroup?.id ?? null;
   }, [api, tabGroup.panelIds]);
 
-  const activePanelId = api.activePanel?.id ?? null;
-  const containsActive = activePanelId !== null && tabGroup.panelIds.includes(activePanelId);
+  const ownerGroup = ownerGroupId ? api.getGroup(ownerGroupId) : undefined;
+  const groupActivePanelId = ownerGroup?.activePanel?.id ?? api.activePanel?.id ?? null;
+  const containsActive = groupActivePanelId !== null && tabGroup.panelIds.includes(groupActivePanelId);
   const accentColor = resolveTabGroupColor(tabGroup.color);
   const displayLabel = tabGroup.label.trim() || t("tabgroup.untitled");
+
+  const toggleKeepForeground = () => {
+    if (ownerGroup) {
+      patchGroupKeepForegroundOnCollapse(ownerGroup);
+    }
+    tabGroup.toggle();
+  };
 
   const openEditorAt = (x: number, y: number) => {
     setDropdownAnchor(null);
@@ -97,7 +106,7 @@ export function PanelTabGroupChip({ tabGroup, api }: IDockviewTabGroupChipProps)
     e.stopPropagation();
     setDropdownAnchor(null);
     setEditorAnchor(null);
-    tabGroup.toggle();
+    toggleKeepForeground();
   };
 
   const handleChipContextMenu = (e: MouseEvent<HTMLDivElement>) => {
@@ -143,7 +152,7 @@ export function PanelTabGroupChip({ tabGroup, api }: IDockviewTabGroupChipProps)
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          tabGroup.toggle();
+          toggleKeepForeground();
         }
       }}
     >
@@ -171,10 +180,10 @@ export function PanelTabGroupChip({ tabGroup, api }: IDockviewTabGroupChipProps)
               <button
                 key={pid}
                 type="button"
-                className={`menu-item${activePanelId === pid ? " first" : ""}`}
+                className={`menu-item${groupActivePanelId === pid ? " first" : ""}`}
                 onClick={() => activateMember(pid)}
               >
-                {activePanelId === pid ? "● " : "　"}
+                {groupActivePanelId === pid ? "● " : "　"}
                 {panelTitle(pid, t)}
               </button>
             ))}
@@ -227,7 +236,7 @@ export function PanelTabGroupChip({ tabGroup, api }: IDockviewTabGroupChipProps)
                 type="button"
                 className="menu-item"
                 onClick={() => {
-                  tabGroup.toggle();
+                  toggleKeepForeground();
                   setEditorAnchor(null);
                 }}
               >
@@ -238,10 +247,10 @@ export function PanelTabGroupChip({ tabGroup, api }: IDockviewTabGroupChipProps)
                 <button
                   key={pid}
                   type="button"
-                  className={`menu-item${activePanelId === pid ? " first" : ""}`}
+                  className={`menu-item${groupActivePanelId === pid ? " first" : ""}`}
                   onClick={() => activateMember(pid)}
                 >
-                  {activePanelId === pid ? "● " : "　"}
+                  {groupActivePanelId === pid ? "● " : "　"}
                   {panelTitle(pid, t)}
                 </button>
               ))}
