@@ -39,6 +39,7 @@
 1. **单一事实来源（Single Source of Truth）**：
    - 修改跨层 DTO（[crates/hp-dto](../../crates/hp-dto)）后，必须运行 `pnpm generate:types` 同步生成 `packages/shared-types/`，禁止手改生成产物。
    - 修改 `packages/config` 下的设置/面板/控件声明后，必须运行对应生成命令：`pnpm gen:setting-facts`、`pnpm gen:panel-facts`、`pnpm gen:control-facts`。
+   - **新建内置面板强制规划蓝图节点与 MCP 工具**：每新增 `BUILTIN_PANEL_IDS` 项，必须在 [packages/config/src/panelMcpPlans.ts](../../packages/config/src/panelMcpPlans.ts) 的 `BUILTIN_PANEL_PLANS` 中登记 `blueprintRole`、`blueprintNotes` 与 `mcpTools`（若刻意不开放自身 MCP 工具则必须填写 `mcpRationale`），并补齐对应后端 MCP 工具实现。
    - 修改默认蓝图后，必须运行 `pnpm generate:blueprint-fixture` 同步夹具。
 2. **代码质量与边界**：
    - 前端（TypeScript）：严禁使用 `any`、`@ts-ignore`、`@ts-expect-error`；新增纯逻辑工具与 Store 需补充 `*.test.ts` 单元测试（`pnpm test:frontend`）。
@@ -65,7 +66,7 @@
 1. **提交前验证**（与 `tools/hooks/pre-commit` 对齐，秒级）：
    - `pnpm typecheck`（覆盖 `apps/desktop` 与 `packages/*`）
    - `pnpm test:frontend`
-   - `pnpm check:encoding`、`pnpm check:line-count`、`pnpm check:doc-status`、`pnpm check:doc-facts`、`pnpm check:gate-coverage`、`pnpm check:workflow-sync` 及受影响域的 `check:*`（提交时 `pre-commit` 会自动跑全量 `text` 档门禁与 `rustfmt --check`）。
+   - `pnpm check:encoding`、`pnpm check:line-count`、`pnpm check:doc-status`、`pnpm check:doc-facts`、`pnpm check:gate-coverage`、`pnpm check:workflow-sync`、`pnpm check:mcp` 及受影响域的 `check:*`（提交时 `pre-commit` 会自动跑全量 `text` 档门禁与 `rustfmt --check`）。
 2. **推送前验证**（与 `tools/hooks/pre-push` 对齐，分钟级）：
    - `compile` 档门禁：`pnpm check:clippy`、`pnpm check:types`、`pnpm check:control-facts`、`pnpm check:fmt`
    - 全量 Rust 测试：`cargo test --workspace --all-targets` 与 `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets`

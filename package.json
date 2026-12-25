@@ -60,6 +60,7 @@
     "check:fmt": "node tools/check-fmt.mjs",
     "check:clippy": "node tools/check-clippy.mjs",
     "check:line-count": "node tools/check-line-count.mjs",
+    "check:mcp": "node --no-warnings --import ./tools/blueprint-check-register.mjs tools/check-mcp.mjs",
     "check:encoding": "node tools/check-encoding.mjs",
     "check:commands": "node tools/check-commands.mjs",
     "check:db-boundary": "node tools/check-db-boundary.mjs",

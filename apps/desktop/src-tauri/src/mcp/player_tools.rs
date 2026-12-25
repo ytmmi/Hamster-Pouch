@@ -9,8 +9,8 @@ use tauri::Manager;
 
 use super::jsonrpc::{INVALID_PARAMS, RpcError};
 use super::tools::{
-    ToolSpec, block_on_async, flatten, opt_bool, opt_f64, opt_i64, opt_str, req_str, string,
-    to_json,
+    ToolSpec, block_on_async, block_on_async_unit, flatten, opt_bool, opt_f64, opt_i64, opt_str,
+    req_str, string,
 };
 use crate::AppState;
 use crate::commands::shared::emit_hp_checked;
@@ -66,32 +66,9 @@ pub(super) fn read_tools() -> Vec<ToolSpec> {
     ]
 }
 
-/// 播放器与设置写工具（`write: true`，受 `mcp.allowWrite` 开关约束）。
+/// 播放器写工具（`write: true`，受 `mcp.allowWrite` 开关约束）。
 pub(super) fn write_tools() -> Vec<ToolSpec> {
     vec![
-        ToolSpec {
-            name: "setting_set",
-            title: "写入设置项",
-            description: "按设置注册表校验并写入单个应用/面板设置值（如 panel.player.qualityPreset），并广播 setting.changed 热更新界面。",
-            write: true,
-            schema: super::tools::object(
-                json!({
-                    "key": string("设置键（如 panel.player.qualityPreset）。"),
-                    "value": {
-                        "type": ["string", "number", "boolean"],
-                        "description": "设置值（标量）。",
-                    },
-                }),
-                &["key", "value"],
-            ),
-        },
-        ToolSpec {
-            name: "setting_reset",
-            title: "重置设置项",
-            description: "删除单个已写入的设置值，使其恢复声明默认值并广播 setting.changed。",
-            write: true,
-            schema: super::tools::object(json!({ "key": string("设置键。") }), &["key"]),
-        },
         ToolSpec {
             name: "player_close_session",
             title: "关闭播放流会话",
@@ -148,7 +125,7 @@ pub(super) fn write_tools() -> Vec<ToolSpec> {
     ]
 }
 
-/// 分派执行播放器与设置工具；返回 `None` 表示工具名不属于本模块。
+/// 分派执行播放器工具；返回 `None` 表示工具名不属于本模块。
 pub(super) fn call(
     app: &tauri::AppHandle,
     repo_id: String,
@@ -175,10 +152,10 @@ pub(super) fn call(
         "player_close_session" => {
             let client_id = opt_str(args, "clientId").unwrap_or_else(|| "mcp-player".to_string());
             Ok(
-                block_on_async(crate::commands::player_video::player_close_session(
+                block_on_async_unit(crate::commands::player_video::player_close_session(
                     client_id, state,
                 ))
-                .map(|_| json!({ "closed": true })),
+                .map(|()| json!({ "closed": true })),
             )
         }
         "player_load_subtitle" => (|| {
@@ -215,40 +192,6 @@ pub(super) fn call(
                     repo_id, file_id, time_sec, rotation, flip_h, flip_v, save_path, state,
                 ),
             ))
-        })(),
-        "setting_set" => (|| {
-            let key = req_str(args, "key")?;
-            let Some(value) = args.get("value").cloned() else {
-                return Err(RpcError::new(INVALID_PARAMS, "缺少参数 value"));
-            };
-            let scoped_repo = if repo_id.is_empty() {
-                None
-            } else {
-                Some(repo_id)
-            };
-            Ok(flatten(crate::commands::repo::setting_set(
-                key,
-                value,
-                scoped_repo,
-                state,
-                app.clone(),
-            ))
-            .and_then(to_json))
-        })(),
-        "setting_reset" => (|| {
-            let key = req_str(args, "key")?;
-            let scoped_repo = if repo_id.is_empty() {
-                None
-            } else {
-                Some(repo_id)
-            };
-            Ok(flatten(crate::commands::repo::setting_reset(
-                key,
-                scoped_repo,
-                state,
-                app.clone(),
-            ))
-            .and_then(to_json))
         })(),
         "player_play" => (|| {
             let file_id = req_str(args, "fileId")?;

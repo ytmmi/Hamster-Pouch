@@ -192,6 +192,19 @@ pub(super) fn write_tools() -> Vec<ToolSpec> {
             write: true,
             schema: object(json!({ "layerKey": string("目标层 key。") }), &["layerKey"]),
         },
+        ToolSpec {
+            name: "blueprint_export",
+            title: "导出蓝图",
+            description: "将指定蓝图序列化为格式化 JSON 字符串；若提供 path 则同时写入目标本地文件。",
+            write: true,
+            schema: object(
+                json!({
+                    "blueprintId": string("目标蓝图 ID。"),
+                    "path": string("可选：导出目标文件绝对路径。"),
+                }),
+                &["blueprintId"],
+            ),
+        },
     ]
 }
 
@@ -332,6 +345,20 @@ pub(super) fn call(
                 repo_id, layer_key, state,
             ))
             .map(|()| json!({ "ok": true }))))
+        }
+        "blueprint_export" => {
+            let blueprint_id = match req_str(args, "blueprintId") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            };
+            let path = opt_str(args, "path");
+            Some(Ok(flatten(blueprint::blueprint_export(
+                repo_id,
+                blueprint_id,
+                path,
+                state,
+            ))
+            .map(|text| json!({ "blueprint_json": text }))))
         }
         _ => None,
     }

@@ -90,6 +90,14 @@
 - `id` 与 `(plugin_id, local_id)` 的映射关系见第 6 节。
 - 未知参数一律**忽略并记录**；**已知参数取值非法**一律硬错误（歧义即拒绝，不静默降级）。
 
+### 4.1 新建内置面板的蓝图节点与 MCP 工具规划准入条件
+
+每新建一个内置面板（向 `packages/config/src/panels.ts` 的 `BUILTIN_PANEL_IDS` 新增项），必须在同一次提交中完成以下三项规划与实现：
+
+1. **蓝图节点角色规划**：明确该面板在蓝图中的角色（`source_trigger` / `media_list` / `viewer_target` / `info_follower` / `system_tool`）及触发/消费联动关系。
+2. **MCP 工具规划与实现**：评估该面板对应的数据读写与实时控制能力，在 `apps/desktop/src-tauri/src/mcp/` 下对应域模块中补齐读/写工具（写工具必须显式标记 `write: true`，高危/外部动作需在 `assistant/tools.rs` 中标记为 `PermissionLevel::Destructive`）；若因安全边界刻意不开放自身 MCP 工具，必须给出明确理由。
+3. **声明式登记与门禁验收**：在 `packages/config/src/panelMcpPlans.ts` 的 `BUILTIN_PANEL_PLANS` 中登记 `blueprintRole`、`blueprintNotes` 及 `mcpTools`（或 `mcpRationale`），并通过 `pnpm check:mcp` 校验。
+
 ## 5. 声明的语义
 
 ### 5.1 `has_class`（有无类目）

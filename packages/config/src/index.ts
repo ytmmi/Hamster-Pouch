@@ -5,6 +5,7 @@
 export * from "./settings";
 export * from "./settingValue";
 export * from "./panels";
+export * from "./panelMcpPlans";
 export * from "./layout";
 export * from "./blueprint";
 export * from "./blueprintNodes";

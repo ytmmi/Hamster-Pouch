@@ -8,14 +8,14 @@ use serde_json::{Value, json};
 use tauri::Manager;
 
 use super::blueprint_tools::req_json_str;
-use super::jsonrpc::{INVALID_PARAMS, RpcError};
+use super::jsonrpc::RpcError;
 use super::tools::{
-    ToolSpec, flatten, object, opt_bool, opt_str, req_str, req_str_list, string, string_array,
-    to_json,
+    ToolSpec, flatten, object, opt_bool, opt_str, opt_str_list, req_str, req_str_list, string,
+    string_array, to_json,
 };
 use crate::AppState;
 use crate::commands::layout;
-use crate::commands::shared::with_global_mut;
+use crate::commands::shared::{emit_hp_checked, with_global_mut};
 
 fn json_doc_schema(desc: &str) -> Value {
     json!({
@@ -122,30 +122,56 @@ pub(super) fn write_tools() -> Vec<ToolSpec> {
                 &[],
             ),
         },
+        ToolSpec {
+            name: "layout_rename",
+            title: "重命名布局预设",
+            description: "重命名一个应用级布局预设，并广播 layout.changed。",
+            write: true,
+            schema: object(
+                json!({
+                    "name": string("原布局预设名称。"),
+                    "newName": string("新布局预设名称。"),
+                }),
+                &["name", "newName"],
+            ),
+        },
+        ToolSpec {
+            name: "layout_delete",
+            title: "删除布局预设",
+            description: "删除应用级布局预设（若为默认或被仓库绑定则拒绝），并广播 layout.changed。高危操作。",
+            write: true,
+            schema: object(
+                json!({ "name": string("要删除的布局预设名称。") }),
+                &["name"],
+            ),
+        },
+        ToolSpec {
+            name: "layout_export",
+            title: "导出布局预设",
+            description: "将布局预设导出为 JSON 字符串；若提供 path 则同时写入目标本地文件。",
+            write: true,
+            schema: object(
+                json!({
+                    "name": string("布局预设名称。"),
+                    "path": string("可选：导出目标文件绝对路径。"),
+                }),
+                &["name"],
+            ),
+        },
+        ToolSpec {
+            name: "layout_import",
+            title: "导入布局预设",
+            description: "从 JSON 字符串/对象或本地文件 path 导入布局预设，并广播 layout.changed。",
+            write: true,
+            schema: object(
+                json!({
+                    "layoutJson": json_doc_schema("布局预设导出文档（JSON 字符串或对象）。传 path 时可传空串。"),
+                    "path": string("可选：从本地文件读取导入文档。"),
+                }),
+                &["layoutJson"],
+            ),
+        },
     ]
-}
-
-fn opt_str_list(args: &Value, key: &str) -> Result<Option<Vec<String>>, RpcError> {
-    let Some(val) = args.get(key) else {
-        return Ok(None);
-    };
-    if val.is_null() {
-        return Ok(None);
-    }
-    let Some(arr) = val.as_array() else {
-        return Err(RpcError::new(
-            INVALID_PARAMS,
-            format!("参数 {key} 必须是字符串数组"),
-        ));
-    };
-    arr.iter()
-        .map(|item| {
-            item.as_str()
-                .map(str::to_string)
-                .ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("{key} 里含有非字符串项")))
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map(Some)
 }
 
 /// 分发执行布局工具；非布局工具返回 `None`。
@@ -205,14 +231,18 @@ pub(super) fn call(
                 Ok(v) => v,
                 Err(e) => return Some(Err(e)),
             };
-            Some(Ok(flatten(layout::layout_save(
+            let out = flatten(layout::layout_save(
                 preset_name,
                 layout_json,
                 layer_key,
                 blueprint_ids,
                 state,
             ))
-            .and_then(to_json)))
+            .and_then(to_json);
+            if out.is_ok() {
+                emit_hp_checked(app, "layout.changed", json!({ "source": "mcp" }));
+            }
+            Some(Ok(out))
         }
         "layout_set_blueprints" => {
             let preset_name = match req_str(args, "name") {
@@ -239,6 +269,9 @@ pub(super) fn call(
                 }))
             })
             .map_err(|e| format!("{e:?}"));
+            if res.is_ok() {
+                emit_hp_checked(app, "layout.changed", json!({ "source": "mcp" }));
+            }
             Some(Ok(res))
         }
         "layout_set_default" => {
@@ -246,20 +279,73 @@ pub(super) fn call(
                 Ok(v) => v,
                 Err(e) => return Some(Err(e)),
             };
-            Some(Ok(flatten(layout::layout_set_default(preset_name, state))
-                .map(|()| json!({ "ok": true }))))
+            let out = flatten(layout::layout_set_default(preset_name, state))
+                .map(|()| json!({ "ok": true }));
+            if out.is_ok() {
+                emit_hp_checked(app, "layout.changed", json!({ "source": "mcp" }));
+            }
+            Some(Ok(out))
         }
         "layout_bind_repo" => {
             if repo_id.is_empty() {
                 return Some(Ok(Err("当前未打开仓库，无法绑定仓库布局".to_string())));
             }
             let preset_name = opt_str(args, "name");
-            Some(Ok(flatten(layout::layout_bind_repo(
-                repo_id,
-                preset_name,
-                state,
-            ))
-            .map(|()| json!({ "ok": true }))))
+            let out = flatten(layout::layout_bind_repo(repo_id, preset_name, state))
+                .map(|()| json!({ "ok": true }));
+            if out.is_ok() {
+                emit_hp_checked(app, "layout.changed", json!({ "source": "mcp" }));
+            }
+            Some(Ok(out))
+        }
+        "layout_rename" => {
+            let preset_name = match req_str(args, "name") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            };
+            let new_name = match req_str(args, "newName") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            };
+            let out = flatten(layout::layout_rename(preset_name, new_name, state))
+                .map(|()| json!({ "ok": true }));
+            if out.is_ok() {
+                emit_hp_checked(app, "layout.changed", json!({ "source": "mcp" }));
+            }
+            Some(Ok(out))
+        }
+        "layout_delete" => {
+            let preset_name = match req_str(args, "name") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            };
+            let out =
+                flatten(layout::layout_delete(preset_name, state)).map(|()| json!({ "ok": true }));
+            if out.is_ok() {
+                emit_hp_checked(app, "layout.changed", json!({ "source": "mcp" }));
+            }
+            Some(Ok(out))
+        }
+        "layout_export" => {
+            let preset_name = match req_str(args, "name") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            };
+            let path = opt_str(args, "path");
+            Some(Ok(flatten(layout::layout_export(preset_name, path, state))
+                .map(|text| json!({ "layout_json": text }))))
+        }
+        "layout_import" => {
+            let layout_json = match req_json_str(args, "layoutJson") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            };
+            let path = opt_str(args, "path");
+            let out = flatten(layout::layout_import(layout_json, path, state)).and_then(to_json);
+            if out.is_ok() {
+                emit_hp_checked(app, "layout.changed", json!({ "source": "mcp" }));
+            }
+            Some(Ok(out))
         }
         _ => None,
     }

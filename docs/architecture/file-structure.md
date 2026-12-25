@@ -194,9 +194,20 @@ crates/hp-dict/migrations/   # 迁移 SQL（forward-only，发布后禁止修改
     jsonrpc.rs          # JSON-RPC 2.0 类型与错误码（-32700 / -32600 / -32601 / -32602 / -32603）
     protocol.rs         # MCP 方法分发：initialize / ping / tools.list / tools.call；
                         #   通知（无 id）不回包；**业务失败走 isError 而不是协议错误**
-    tools.rs            # 26 个工具（16 只读 + 10 写）。**不重写业务逻辑**——每个工具直接调
-                        #   既有 `#[tauri::command]` 函数，因此与界面同一套语义与错误串
-    player_tools.rs     # MCP 播放器与设置控制工具（3 只读 + 6 写，含 player.play / player.control 广播）
+    tools.rs            # 工具聚合注册表（12 个域模块，先只读后写）、统一参数提取与分发入口
+    tools_tests.rs      # MCP 工具表唯一性、schema 自洽、写标记与参数助手单测
+    repo_source_tools.rs # 仓库、媒体源、任务、设置、界面页、面板标记与应用信息工具
+    file_color_tools.rs # 文件查询/变更（含 8 种 MediaType）、标记、评分与主色板工具
+    album_tag_tools.rs  # 相册、标签树、标签关系与标签词典工具
+    book_tools.rs       # 图书元信息/目录/正文/检索/封面与阅读批注工具
+    work_tools.rs       # 漫画列表/元信息/页/封面与作品档案/阅读记录/相关推荐工具
+    music_tools.rs      # 音乐收藏/元数据/封面、音视频旁挂取料与实时播放控制工具
+    program_tools.rs    # 程序列表/档案/候选/按需扫描/导入/封面/启动/定位工具
+    stats_plugin_tools.rs # 数据统计、插件管理、Python 运行时与 AI 打标任务工具
+    player_tools.rs     # 视频播放器轨道探测/流会话/字幕/抽帧与实时播放控制工具
+    ui_tools.rs         # 实时 UI 控制工具（panel_focus / viewer_open / book_reader_open / manga_reader_open）
+    blueprint_tools.rs  # 蓝图增删改查、校验、模板安装、导出与当前层工具
+    layout_tools.rs     # 布局预设增删改查、导入导出、仓库绑定与 layout.changed 广播
     http.rs             # 手写 HTTP/1.1 + SSE 传输（单端点 /mcp + 免鉴权 /health）。
                         #   **不引入 axum/hyper**（D119 ③）：std TcpListener + 每连接一线程，
                         #   非阻塞 accept + 20ms 轮询 + 15s 读写超时，请求体上限 8 MiB。
@@ -1351,7 +1362,10 @@ hp-dto -> hp-core（跨层 DTO；由 ts-rs 生成 packages/shared-types）
 - `crates/hp-dto/src/work.rs`：漫画、作品档案、阅读会话与父子标签跨层 DTO。
 - `apps/desktop/src-tauri/src/commands/manga/`（`mod.rs` / `pages.rs` / `cover.rs`）：`manga.*` 命令族。
 - `apps/desktop/src-tauri/src/commands/work.rs`：`work.*` 命令族。
-- `apps/desktop/src-tauri/src/mcp/work_tools.rs`：新增面板对应的 MCP 工具集。
+- `apps/desktop/src-tauri/src/mcp/work_tools.rs`：漫画与作品档案 MCP 工具集。
+- `packages/config/src/panelMcpPlans.ts`：全部 26 个内置面板的蓝图角色与 MCP 工具规划单一事实来源（含 `SYSTEM_DOMAIN_MCP_TOOLS`）。
+- `apps/desktop/src/app_ui/core/useMcpUiBridge.ts`：MCP 实时 UI 控制事件桥接（`panel.focus` / `viewer.open` / `bookreader.open` / `mangareader.open` / `music.play` / `layout.changed`），纯函数抽取在同级 `mcpUiBridgeHelpers.ts`（单测 `useMcpUiBridge.test.ts`）。
+- `tools/check-mcp.mjs`：MCP 工具表、AI 助手去重、面板规划登记与文档计数对账门禁（`pnpm check:mcp`）。
 - `apps/desktop/src-tauri/src/assistant/blueprint_guide.rs`：注入 AI 助手 system prompt 的面板对象联动说明。
 - `apps/desktop/src-tauri/src/gpu_pref.rs`：启动期 WebView2 GPU 偏好注入（只读预读 `ui.gpuPreference`，拼接 `--force_high_performance_gpu` / `--force_low_power_gpu`，默认独显优先、核显自动回退）。
 - `apps/desktop/src/app_ui/panels/mangapreview/`：漫画预览面板（含 `mangaPreviewHelpers.ts` 封面尺寸/筛选/排序纯逻辑）。

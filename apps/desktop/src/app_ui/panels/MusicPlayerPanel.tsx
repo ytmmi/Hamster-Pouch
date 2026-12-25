@@ -40,6 +40,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
+import { listenHp } from "../shared/events";
+import { parseMusicControlPayload } from "../core/useMcpUiBridge";
 import * as api from "../shared/api";
 import { errorTextOf } from "../shared/api/response";
 import { assetUrlOrNull } from "../shared/assetUrl";
@@ -722,8 +724,54 @@ export function MusicPlayerPanel({ api: panelApi }: MusicPlayerPanelProps): JSX.
     };
   }, []);
 
-  /** 进度条显示的播放头：拖动中取本地值，否则取元素推进出来的位置。 */
+  // 进度条显示的播放头：拖动中取本地值，否则取元素推进出来的位置。
   const displayPosition = scrubMs ?? positionMs;
+
+  // 监听 MCP 派发的 `music.control` 实时控制指令（通过 ref 读取最新回调，避免重绑）。
+  const mcpCtrlRef = useRef({
+    playSelected,
+    togglePlay,
+    commitSeek,
+    stepTrack,
+  });
+  mcpCtrlRef.current = { playSelected, togglePlay, commitSeek, stepTrack };
+  useEffect(() => {
+    const un = listenHp<unknown>("music.control", (e) => {
+      const payload = parseMusicControlPayload(e.payload);
+      if (!payload) return;
+      const audio = audioRef.current;
+      const cur = mcpCtrlRef.current;
+      switch (payload.action) {
+        case "play":
+          if (audio) {
+            void audio.play().catch(() => undefined);
+          } else {
+            void cur.playSelected();
+          }
+          break;
+        case "pause":
+          audio?.pause();
+          break;
+        case "toggle":
+          cur.togglePlay();
+          break;
+        case "seek":
+          if (typeof payload.timeSec === "number") {
+            cur.commitSeek(payload.timeSec * 1000);
+          }
+          break;
+        case "next":
+          cur.stepTrack(1);
+          break;
+        case "prev":
+          cur.stepTrack(-1);
+          break;
+      }
+    });
+    return () => {
+      void un.then((fn) => fn());
+    };
+  }, []);
 
   /**
    * ← / → 切换上一首/下一首（与图像查看器同一套键盘语言）。

@@ -1,33 +1,16 @@
-//! 漫画 / 作品档案 / 父子标签 MCP 工具集（复用既有命令实现）。
+//! 漫画与作品档案 MCP 工具集（复用既有命令实现）。
 
 use serde_json::{Value, json};
 use tauri::Manager;
 
 use super::jsonrpc::RpcError;
-use super::tools::{ToolSpec, flatten, object, opt_i64, opt_str, req_str, string, to_json};
+use super::tools::{
+    ToolSpec, flatten, flatten_unit, integer, number, object, opt_i64, opt_str, opt_str_keep_empty,
+    opt_usize, req_f64, req_i64, req_str, req_str_list, string, string_array, to_json,
+};
 use crate::AppState;
 
-fn opt_bool(args: &Value, key: &str) -> bool {
-    args.get(key).and_then(|v| v.as_bool()).unwrap_or(false)
-}
-
-fn opt_f64(args: &Value, key: &str) -> Option<f64> {
-    args.get(key).and_then(|v| v.as_f64())
-}
-
-fn req_str_vec(args: &Value, key: &str) -> Result<Vec<String>, RpcError> {
-    let arr = args.get(key).and_then(|v| v.as_array()).ok_or_else(|| {
-        RpcError::new(
-            super::jsonrpc::INVALID_PARAMS,
-            format!("缺少数组参数: {key}"),
-        )
-    })?;
-    Ok(arr
-        .iter()
-        .filter_map(|v| v.as_str().map(str::to_string))
-        .collect())
-}
-
+/// 只读工具（`write: false`）。
 pub(super) fn read_tools() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
@@ -67,6 +50,16 @@ pub(super) fn read_tools() -> Vec<ToolSpec> {
             ),
         },
         ToolSpec {
+            name: "manga_cover",
+            title: "读取漫画封面",
+            description: "获取单部漫画的封面图路径与缓存元数据。",
+            write: false,
+            schema: object(
+                json!({ "fileId": string("漫画文件或目录行 ID。") }),
+                &["fileId"],
+            ),
+        },
+        ToolSpec {
             name: "work_profile_get",
             title: "获取作品档案",
             description: "获取漫画/图书作品档案（显示名、简介、标记与阅读统计摘要）。",
@@ -84,26 +77,78 @@ pub(super) fn read_tools() -> Vec<ToolSpec> {
             schema: object(
                 json!({
                     "fileId": string("作品文件或目录行 ID。"),
-                    "limit": { "type": "integer", "description": "最多返回条数，默认 20。" },
+                    "limit": integer("最多返回条数，默认 20。"),
                 }),
                 &["fileId"],
             ),
         },
         ToolSpec {
-            name: "tag_file_with_parents",
-            title: "查询对象标签及父级",
-            description: "返回对象上的全部标签（人工 + 自动）及各自的层级父标签名，用于父子标签分组展示。",
+            name: "work_reading_stats_batch",
+            title: "批量获取阅读统计",
+            description: "批量查询一组漫画/图书作品的阅读统计摘要。",
             write: false,
             schema: object(
-                json!({ "fileId": string("对象文件或目录行 ID。") }),
-                &["fileId"],
+                json!({ "fileIds": string_array("作品文件或目录行 ID 列表。") }),
+                &["fileIds"],
+            ),
+        },
+        ToolSpec {
+            name: "work_related",
+            title: "推荐相关作品",
+            description: "基于共享标签推荐同作者/同系列相关漫画或图书作品。",
+            write: false,
+            schema: object(
+                json!({
+                    "fileId": string("作品文件或目录行 ID。"),
+                    "kind": string("作品类型（manga / book）。"),
+                    "limit": integer("可选：最多返回条数。"),
+                }),
+                &["fileId", "kind"],
             ),
         },
     ]
 }
 
+/// 写工具（`write: true`，受 `mcp.allowWrite` 约束）。
 pub(super) fn write_tools() -> Vec<ToolSpec> {
     vec![
+        ToolSpec {
+            name: "manga_set_cover",
+            title: "设置漫画封面",
+            description: "为漫画设置本地图片作为自定义封面。",
+            write: true,
+            schema: object(
+                json!({
+                    "fileId": string("漫画文件或目录行 ID。"),
+                    "imagePath": string("本地封面图片绝对路径。"),
+                }),
+                &["fileId", "imagePath"],
+            ),
+        },
+        ToolSpec {
+            name: "manga_clear_cover",
+            title: "清除漫画封面",
+            description: "清除漫画自定义封面并删除落盘图片文件。",
+            write: true,
+            schema: object(
+                json!({ "fileId": string("漫画文件或目录行 ID。") }),
+                &["fileId"],
+            ),
+        },
+        ToolSpec {
+            name: "manga_set_cover_from_page",
+            title: "从漫画页设封面",
+            description: "将漫画指定页导出并设为自定义封面。",
+            write: true,
+            schema: object(
+                json!({
+                    "fileId": string("漫画文件或目录行 ID。"),
+                    "pageKey": string("页面键（来自 manga_pages）。"),
+                    "chapterKey": string("可选：章节键。"),
+                }),
+                &["fileId", "pageKey"],
+            ),
+        },
         ToolSpec {
             name: "work_profile_update",
             title: "更新作品档案",
@@ -112,8 +157,8 @@ pub(super) fn write_tools() -> Vec<ToolSpec> {
             schema: object(
                 json!({
                     "fileId": string("作品文件或目录行 ID。"),
-                    "displayTitle": string("可选：自定义显示标题。"),
-                    "description": string("可选：简介文本。"),
+                    "displayTitle": string("可选：自定义显示标题；传空字符串清空。"),
+                    "description": string("可选：简介文本；传空字符串清空。"),
                 }),
                 &["fileId"],
             ),
@@ -128,50 +173,28 @@ pub(super) fn write_tools() -> Vec<ToolSpec> {
                     "fileId": string("作品文件或目录行 ID。"),
                     "kind": { "type": "string", "enum": ["manga", "book"], "description": "阅读类型。" },
                     "chapterKey": string("可选：章节键。"),
-                    "pageIndex": { "type": "integer", "description": "当前页码（0-indexed）。" },
-                    "pageCount": { "type": "integer", "description": "总页数（可选）。" },
-                    "progress": { "type": "number", "description": "阅读进度 0.0~1.0。" },
-                    "durationSec": { "type": "integer", "description": "本次阅读时长（秒）。" },
+                    "pageIndex": integer("当前页码（0-indexed）。"),
+                    "pageCount": integer("总页数（可选）。"),
+                    "progress": number("阅读进度 0.0~1.0。"),
+                    "durationSec": integer("本次阅读时长（秒）。"),
                 }),
                 &["fileId", "kind", "pageIndex", "progress", "durationSec"],
             ),
         },
         ToolSpec {
-            name: "file_mark_folder",
-            title: "标记文件夹",
-            description: "为源内任意文件夹添加或取消标记（如 manga），enabled=true 时自动确保文件夹索引行存在。",
+            name: "work_reveal",
+            title: "在资源管理器中定位作品",
+            description: "调用系统资源管理器打开并定位作品文件或目录。高危/外部动作。",
             write: true,
             schema: object(
-                json!({
-                    "sourceId": string("媒体源 ID。"),
-                    "relativePath": string("相对于媒体源根目录的文件夹路径。"),
-                    "mark": string("标记名，例如 \"manga\"。"),
-                    "enabled": { "type": "boolean", "description": "true 为添加，false 为取消。" },
-                }),
-                &["sourceId", "relativePath", "mark", "enabled"],
-            ),
-        },
-        ToolSpec {
-            name: "tag_add_parent_child",
-            title: "添加父子标签",
-            description: "为对象添加「父：子1 子2」父子标签，自动创建父/子标签并建立层级关系。",
-            write: true,
-            schema: object(
-                json!({
-                    "fileId": string("对象文件或目录行 ID。"),
-                    "parentName": string("父标签名，例如 \"作者\"。"),
-                    "childNames": {
-                        "type": "array",
-                        "items": { "type": "string" },
-                        "description": "子标签名列表，支持多个。",
-                    },
-                }),
-                &["fileId", "parentName", "childNames"],
+                json!({ "fileId": string("作品文件或目录行 ID。") }),
+                &["fileId"],
             ),
         },
     ]
 }
 
+/// 分发执行；非本模块工具返回 `None`。
 pub(super) fn call(
     app: &tauri::AppHandle,
     repo_id: String,
@@ -179,68 +202,98 @@ pub(super) fn call(
     args: &Value,
 ) -> Option<Result<Result<Value, String>, RpcError>> {
     let state = app.state::<AppState>();
-    let res = match name {
-        "manga_list" => flatten(crate::commands::manga::manga_list(
+    let res: Result<Result<Value, String>, RpcError> = match name {
+        "manga_list" => Ok(flatten(crate::commands::manga::manga_list(
             repo_id,
             opt_str(args, "sourceId"),
             opt_str(args, "dirPrefix"),
             state,
         ))
-        .and_then(to_json),
-        "manga_meta" => {
-            let file_id = match req_str(args, "fileId") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            flatten(crate::commands::manga::manga_meta(repo_id, file_id, state)).and_then(to_json)
-        }
-        "manga_pages" => {
-            let file_id = match req_str(args, "fileId") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            flatten(crate::commands::manga::pages::manga_pages(
+        .and_then(to_json)),
+        "manga_meta" => (|| {
+            let file_id = req_str(args, "fileId")?;
+            Ok(
+                flatten(crate::commands::manga::manga_meta(repo_id, file_id, state))
+                    .and_then(to_json),
+            )
+        })(),
+        "manga_pages" => (|| {
+            let file_id = req_str(args, "fileId")?;
+            Ok(flatten(crate::commands::manga::pages::manga_pages(
                 repo_id,
                 file_id,
                 opt_str(args, "chapterKey"),
                 state,
             ))
-            .and_then(to_json)
-        }
-        "work_profile_get" => {
-            let file_id = match req_str(args, "fileId") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            flatten(crate::commands::work::work_profile(repo_id, file_id, state)).and_then(to_json)
-        }
-        "work_profile_update" => {
-            let file_id = match req_str(args, "fileId") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            flatten(crate::commands::work::work_update_profile(
+            .and_then(to_json))
+        })(),
+        "manga_cover" => (|| {
+            let file_id = req_str(args, "fileId")?;
+            Ok(flatten(crate::commands::manga::cover::manga_cover(
                 repo_id,
                 file_id,
-                opt_str(args, "displayTitle"),
-                opt_str(args, "description"),
+                state,
+                app.clone(),
+            ))
+            .and_then(to_json))
+        })(),
+        "manga_set_cover" => (|| {
+            let file_id = req_str(args, "fileId")?;
+            let image_path = req_str(args, "imagePath")?;
+            Ok(flatten(crate::commands::manga::cover::manga_set_cover(
+                repo_id, file_id, image_path, state,
+            ))
+            .and_then(to_json))
+        })(),
+        "manga_clear_cover" => (|| {
+            let file_id = req_str(args, "fileId")?;
+            Ok(
+                flatten_unit(crate::commands::manga::cover::manga_clear_cover(
+                    repo_id, file_id, state,
+                ))
+                .map(|()| json!({ "ok": true })),
+            )
+        })(),
+        "manga_set_cover_from_page" => (|| {
+            let file_id = req_str(args, "fileId")?;
+            let page_key = req_str(args, "pageKey")?;
+            Ok(
+                flatten(crate::commands::manga::cover::manga_set_cover_from_page(
+                    repo_id,
+                    file_id,
+                    opt_str(args, "chapterKey"),
+                    page_key,
+                    state,
+                    app.clone(),
+                ))
+                .and_then(to_json),
+            )
+        })(),
+        "work_profile_get" => (|| {
+            let file_id = req_str(args, "fileId")?;
+            Ok(
+                flatten(crate::commands::work::work_profile(repo_id, file_id, state))
+                    .and_then(to_json),
+            )
+        })(),
+        "work_profile_update" => (|| {
+            let file_id = req_str(args, "fileId")?;
+            Ok(flatten(crate::commands::work::work_update_profile(
+                repo_id,
+                file_id,
+                opt_str_keep_empty(args, "displayTitle"),
+                opt_str_keep_empty(args, "description"),
                 state,
             ))
-            .and_then(to_json)
-        }
-        "work_record_reading" | "work_reading_record" => {
-            let file_id = match req_str(args, "fileId") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            let kind = match req_str(args, "kind") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            let page_index = opt_i64(args, "pageIndex").unwrap_or(0);
-            let progress = opt_f64(args, "progress").unwrap_or(0.0);
-            let duration_sec = opt_i64(args, "durationSec").unwrap_or(0);
-            flatten(crate::commands::work::work_record_reading(
+            .and_then(to_json))
+        })(),
+        "work_reading_record" => (|| {
+            let file_id = req_str(args, "fileId")?;
+            let kind = req_str(args, "kind")?;
+            let page_index = req_i64(args, "pageIndex")?;
+            let progress = req_f64(args, "progress")?;
+            let duration_sec = req_i64(args, "durationSec")?;
+            Ok(flatten(crate::commands::work::work_record_reading(
                 repo_id,
                 file_id,
                 kind,
@@ -251,77 +304,45 @@ pub(super) fn call(
                 duration_sec,
                 state,
             ))
-            .and_then(to_json)
-        }
-        "work_reading_sessions" => {
-            let file_id = match req_str(args, "fileId") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            flatten(crate::commands::work::work_reading_sessions(
+            .and_then(to_json))
+        })(),
+        "work_reading_sessions" => (|| {
+            let file_id = req_str(args, "fileId")?;
+            Ok(flatten(crate::commands::work::work_reading_sessions(
                 repo_id,
                 file_id,
                 opt_i64(args, "limit"),
                 state,
             ))
-            .and_then(to_json)
-        }
-        "file_mark_folder" => {
-            let source_id = match req_str(args, "sourceId") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            let relative_path = match req_str(args, "relativePath") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            let mark = match req_str(args, "mark") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            flatten(crate::commands::file::file_mark_folder(
-                repo_id,
-                source_id,
-                relative_path,
-                mark,
-                opt_bool(args, "enabled"),
-                state,
+            .and_then(to_json))
+        })(),
+        "work_reading_stats_batch" => (|| {
+            let file_ids = req_str_list(args, "fileIds")?;
+            Ok(flatten(crate::commands::work::work_reading_stats_batch(
+                repo_id, file_ids, state,
             ))
-            .map(|file_id| json!({ "file_id": file_id }))
-        }
-        "tag_file_with_parents" => {
-            let file_id = match req_str(args, "fileId") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            flatten(crate::commands::tag::tag_file_with_parents(
-                repo_id, file_id, state,
-            ))
-            .and_then(to_json)
-        }
-        "tag_add_parent_child" => {
-            let file_id = match req_str(args, "fileId") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            let parent_name = match req_str(args, "parentName") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            let child_names = match req_str_vec(args, "childNames") {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            flatten(crate::commands::tag::tag_add_parent_child(
+            .and_then(to_json))
+        })(),
+        "work_related" => (|| {
+            let file_id = req_str(args, "fileId")?;
+            let kind = req_str(args, "kind")?;
+            Ok(flatten(crate::commands::work::work_related(
                 repo_id,
                 file_id,
-                parent_name,
-                child_names,
+                kind,
+                opt_usize(args, "limit"),
                 state,
             ))
-            .and_then(to_json)
-        }
+            .and_then(to_json))
+        })(),
+        "work_reveal" => (|| {
+            let file_id = req_str(args, "fileId")?;
+            Ok(
+                flatten_unit(crate::commands::work::work_reveal(repo_id, file_id, state))
+                    .map(|()| json!({ "ok": true })),
+            )
+        })(),
         _ => return None,
     };
-    Some(Ok(res))
+    Some(res)
 }

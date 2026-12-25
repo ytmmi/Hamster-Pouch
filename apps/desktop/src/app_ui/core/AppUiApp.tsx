@@ -78,6 +78,7 @@ import { useOverlayHost } from "./overlayHost";
 import { usePluginRegistrations } from "./usePluginRegistrations";
 import { useHostSettingValue, useHostSwitch } from "../shared/settingValue";
 import { useShellSettings } from "./useShellSettings";
+import { resolveRepoChangedId, useMcpUiBridge } from "./useMcpUiBridge";
 import { useTaskWiring } from "./useTaskWiring";
 import { bootstrapDefaultRepo } from "./workspaceBootstrap";
 import { appInfo } from "../shared/api";
@@ -295,17 +296,34 @@ export function AppUiApp(): JSX.Element {
     [getDockview, language, status, t],
   );
 
-  // 监听对话框窗口的仓库变更（创建/切换）
+  // 监听对话框窗口或 MCP 的仓库变更（创建/切换/关闭）
   useEffect(() => {
     const un = listenHp<{ repoId: string }>("repo.changed", (e) => {
-      setRepoId(e.payload.repoId);
+      const nextRepoId = resolveRepoChangedId(e.payload.repoId);
+      setRepoId(nextRepoId);
+      if (!nextRepoId) {
+        setSelectedFile(null);
+        setSelectedIds(new Set());
+      }
       refresh();
-      status(`${t("repo.opened")}: ${e.payload.repoId.slice(0, 8)}`, "ok");
+      if (nextRepoId) {
+        status(`${t("repo.opened")}: ${nextRepoId.slice(0, 8)}`, "ok");
+      }
     });
     return () => {
       void un.then((fn) => fn());
     };
   }, [refresh, status, t]);
+
+  // MCP 实时 UI 控制桥接（panel.focus / viewer.open / bookreader.open / mangareader.open / music.play / layout.changed）
+  useMcpUiBridge({
+    repoId,
+    focusPanel,
+    setSelectedFile,
+    setSelectedIds,
+    getDockview,
+    refresh,
+  });
 
   // 监听独立窗口的「收回主窗口」请求
   useEffect(() => {

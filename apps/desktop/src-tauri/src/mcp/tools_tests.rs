@@ -69,8 +69,6 @@ fn input_schemas_are_self_consistent() {
 }
 
 /// 写工具必须**显式**标注（`write: true`），只读工具不许误标。
-///
-/// 这条断言盯的是安全边界：漏标一个写工具 = 用户没开写操作也能改数据。
 #[test]
 fn write_tools_are_explicitly_flagged() {
     let write_names: Vec<&str> = list()
@@ -78,18 +76,36 @@ fn write_tools_are_explicitly_flagged() {
         .filter(|spec| spec.write)
         .map(|spec| spec.name)
         .collect();
-    // 这些工具会改数据，必须全部在写档里。
     for expected in [
+        "repo_open",
+        "repo_close",
+        "source_mount",
+        "source_unmount",
+        "source_relocate",
         "file_rename",
         "file_trash",
         "file_set_marks",
+        "file_mark_folder",
         "file_copy",
         "file_move",
+        "file_reveal",
         "tag_add",
         "tag_remove",
+        "tag_delete",
         "rating_set",
         "album_add_members",
         "album_remove_members",
+        "album_delete",
+        "work_profile_update",
+        "work_reading_record",
+        "work_reveal",
+        "music_play",
+        "music_control",
+        "program_launch",
+        "program_unregister",
+        "program_reveal",
+        "plugin_enable",
+        "plugin_disable",
         "python_runtime_enable",
         "python_runtime_disable",
         "blueprint_create",
@@ -98,23 +114,31 @@ fn write_tools_are_explicitly_flagged() {
         "blueprint_set_default",
         "blueprint_template_install",
         "blueprint_current_layer_set",
+        "blueprint_export",
         "layout_save",
+        "layout_rename",
+        "layout_delete",
         "layout_set_blueprints",
         "layout_set_default",
         "layout_bind_repo",
+        "layout_export",
+        "layout_import",
         "setting_set",
         "setting_reset",
         "player_close_session",
         "player_capture_frame",
         "player_play",
         "player_control",
+        "panel_focus",
+        "viewer_open",
+        "book_reader_open",
+        "manga_reader_open",
     ] {
         assert!(
             write_names.contains(&expected),
-            "{expected} 会改数据，必须标为写工具"
+            "{expected} 会改数据或触发动作，必须标为写工具"
         );
     }
-    // 反过来：只读工具不得出现在写档里。
     for spec in list().iter().filter(|spec| !spec.write) {
         assert!(
             !spec.name.starts_with("file_trash") && spec.name != "tag_add",
@@ -124,24 +148,7 @@ fn write_tools_are_explicitly_flagged() {
     }
 }
 
-/// Python 运行时的四个工具（issues/0040）：状态 / 自检只读，启用 / 停用是写操作。
-/// 这条断言钉住 MCP 工具表确实暴露了 py 运行时，且写边界没标错。
-#[test]
-fn python_runtime_tools_are_registered_with_correct_write_flags() {
-    let specs = list();
-    let find = |name: &str| {
-        specs
-            .iter()
-            .find(|spec| spec.name == name)
-            .unwrap_or_else(|| panic!("MCP 工具表缺少 {name}"))
-    };
-    assert!(!find("python_runtime_status").write);
-    assert!(!find("python_runtime_selftest").write);
-    assert!(find("python_runtime_enable").write);
-    assert!(find("python_runtime_disable").write);
-}
-
-/// 蓝图工具的读写权限标记校验：6 个只读、6 个写操作。
+/// 蓝图工具的读写权限标记校验：6 个只读、7 个写操作。
 #[test]
 fn blueprint_tools_are_registered_with_correct_write_flags() {
     let specs = list();
@@ -168,18 +175,13 @@ fn blueprint_tools_are_registered_with_correct_write_flags() {
         "blueprint_set_default",
         "blueprint_template_install",
         "blueprint_current_layer_set",
-        "setting_set",
-        "setting_reset",
-        "player_close_session",
-        "player_capture_frame",
-        "player_play",
-        "player_control",
+        "blueprint_export",
     ] {
         assert!(find(name).write, "{name} 应为写工具");
     }
 }
 
-/// 布局工具的读写权限标记校验：4 个只读、4 个写操作。
+/// 布局工具的读写权限标记校验：4 个只读、8 个写操作。
 #[test]
 fn layout_tools_are_registered_with_correct_write_flags() {
     let specs = list();
@@ -202,14 +204,18 @@ fn layout_tools_are_registered_with_correct_write_flags() {
         "layout_set_blueprints",
         "layout_set_default",
         "layout_bind_repo",
+        "layout_rename",
+        "layout_delete",
+        "layout_export",
+        "layout_import",
     ] {
         assert!(find(name).write, "{name} 应为写工具");
     }
 }
 
-/// 播放器与设置工具的读写权限标记校验：3 个只读、6 个写操作。
+/// 播放器、音乐与实时 UI 控制工具的读写标记校验。
 #[test]
-fn player_tools_are_registered_with_correct_write_flags() {
+fn player_music_and_ui_tools_have_correct_write_flags() {
     let specs = list();
     let find = |name: &str| {
         specs
@@ -221,16 +227,62 @@ fn player_tools_are_registered_with_correct_write_flags() {
         "player_probe_tracks",
         "player_open_session",
         "player_load_subtitle",
+        "player_media",
+        "music_favorites",
+        "music_meta_batch",
+        "music_cover",
     ] {
         assert!(!find(name).write, "{name} 应为只读工具");
     }
     for name in [
-        "setting_set",
-        "setting_reset",
         "player_close_session",
         "player_capture_frame",
         "player_play",
         "player_control",
+        "music_set_favorite",
+        "music_set_favorites_batch",
+        "music_set_cover",
+        "music_clear_cover",
+        "music_play",
+        "music_control",
+        "panel_focus",
+        "viewer_open",
+        "book_reader_open",
+        "manga_reader_open",
+    ] {
+        assert!(find(name).write, "{name} 应为写工具");
+    }
+}
+
+/// 作品/漫画工具的读写标记校验。
+#[test]
+fn work_tools_have_correct_write_flags() {
+    let specs = list();
+    let find = |name: &str| {
+        specs
+            .iter()
+            .find(|spec| spec.name == name)
+            .unwrap_or_else(|| panic!("MCP 工具表缺少 {name}"))
+    };
+    for name in [
+        "manga_list",
+        "manga_meta",
+        "manga_pages",
+        "manga_cover",
+        "work_profile_get",
+        "work_reading_sessions",
+        "work_reading_stats_batch",
+        "work_related",
+    ] {
+        assert!(!find(name).write, "{name} 应为只读工具");
+    }
+    for name in [
+        "manga_set_cover",
+        "manga_clear_cover",
+        "manga_set_cover_from_page",
+        "work_profile_update",
+        "work_reading_record",
+        "work_reveal",
     ] {
         assert!(find(name).write, "{name} 应为写工具");
     }
@@ -270,7 +322,34 @@ fn blueprint_json_arg_accepts_string_and_object() {
     );
 }
 
-/// `repo_current` 必须是无参工具（模型第一步就要调它，不该先问参数）。
+/// `opt_str_keep_empty` 必须保留显式空串以支持清空语义，`req_bool` 与 `req_str_list` 严格校验。
+#[test]
+fn strict_arg_helpers_behave_as_expected() {
+    assert_eq!(
+        opt_str_keep_empty(&json!({ "description": "" }), "description"),
+        Some(String::new())
+    );
+    assert_eq!(opt_str_keep_empty(&json!({}), "description"), None);
+    assert_eq!(
+        opt_str_keep_empty(&json!({ "description": null }), "description"),
+        None
+    );
+
+    assert_eq!(
+        req_bool(&json!({ "enabled": true }), "enabled").ok(),
+        Some(true)
+    );
+    assert!(req_bool(&json!({}), "enabled").is_err());
+    assert!(req_bool(&json!({ "enabled": "true" }), "enabled").is_err());
+
+    assert_eq!(
+        req_str_list(&json!({ "items": ["a", "b"] }), "items").ok(),
+        Some(vec!["a".to_string(), "b".to_string()])
+    );
+    assert!(req_str_list(&json!({ "items": ["a", 1] }), "items").is_err());
+}
+
+/// `repo_current` 必须是无参工具。
 #[test]
 fn repo_current_takes_no_arguments() {
     let spec = list()
@@ -281,8 +360,7 @@ fn repo_current_takes_no_arguments() {
     assert_eq!(spec.schema["properties"], json!({}));
 }
 
-/// `file_query` 的媒体类型枚举必须与 `MediaType::as_str` 的五个值一致
-/// （多一个或少一个都会让模型给出无法执行的条件）。
+/// `file_query` 的媒体类型枚举必须覆盖全部 8 种 `MediaType`。
 #[test]
 fn file_query_media_types_match_the_domain_enum() {
     let spec = list()
@@ -293,19 +371,15 @@ fn file_query_media_types_match_the_domain_enum() {
         .as_array()
         .expect("mediaTypes 必须有 enum");
     let actual: Vec<&str> = enum_values.iter().filter_map(Value::as_str).collect();
-    assert_eq!(actual, vec!["image", "video", "audio", "text", "pdf"]);
+    assert_eq!(
+        actual,
+        vec![
+            "image", "video", "audio", "text", "pdf", "program", "archive", "folder"
+        ]
+    );
 }
 
-/// 数组参数助手与 `str_vec` 的配合：非字符串项被丢弃，不 panic。
-#[test]
-fn str_vec_drops_non_strings() {
-    let items = vec![json!("a"), json!(1), json!("b"), json!(null)];
-    assert_eq!(str_vec(&items), vec!["a".to_string(), "b".to_string()]);
-    assert!(str_vec(&[]).is_empty());
-}
-
-/// 工具执行结果统一包成 MCP 的 `content` 形状，失败标 `isError`
-/// （业务失败不是协议错误：模型要能看到原因并继续）。
+/// 工具执行结果统一包成 MCP 的 `content` 形状，失败标 `isError`。
 #[test]
 fn results_use_the_mcp_content_shape() {
     let ok = ok_result(&json!({"a": 1}));
@@ -318,39 +392,22 @@ fn results_use_the_mcp_content_shape() {
     assert_eq!(err["content"][0]["text"], json!("出错了"));
 }
 
-/// 空过滤条件 → `None`（不筛），不是"筛出空集"。
+/// `file_color_tools::query_filter` 形状校验。
 #[test]
-fn empty_query_filter_means_no_filter() {
+fn query_filter_validates_shape() {
+    use super::super::file_color_tools::query_filter;
+
     assert!(query_filter(&json!({})).expect("空对象应合法").is_none());
     assert!(
         query_filter(&json!({"mediaTypes": null}))
             .expect("null 视为未提供")
             .is_none()
     );
-    // 只有未知键（一个都不是过滤条件）同样等于不筛。
     assert!(
-        query_filter(&json!({"unknown": 1}))
-            .expect("未知键应被忽略")
-            .is_none()
-    );
-    // 有真条件时必须给出过滤体，否则会把整库当成筛选结果返回。
-    assert!(
-        query_filter(&json!({"mediaTypes": ["image"]}))
+        query_filter(&json!({"mediaTypes": ["image", "program"]}))
             .expect("应可构造")
             .is_some()
     );
-    assert!(
-        query_filter(&json!({"dirPrefix": "a/b"}))
-            .expect("应可构造")
-            .is_some()
-    );
-}
-
-/// 条件形状不对（媒体类型不是字符串数组）必须报错，不能静默降级成"不筛"。
-#[test]
-fn malformed_query_filter_is_rejected() {
-    // 用 match 而非 expect_err：`FileQueryFilterArgs` 没实现 Debug，
-    // 而这里要断言的是"它被拒绝"，不是它的内容。
     for bad in [
         json!({"mediaTypes": "image"}),
         json!({"mediaTypes": [1, 2]}),

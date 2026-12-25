@@ -639,7 +639,7 @@ libmpv 播放路径 2026-09 起休眠（播放器面板改走 DOM `<video>`，�
 
 **HTTP 端点**（同一端口）：`POST /mcp` 收发 JSON-RPC 2.0、`GET /mcp` 打开 SSE 通道（只发保活注释）、`DELETE /mcp` 结束会话、`GET /health` 免鉴权探活。
 
-**MCP 工具表**（`tools/list`，共 74 个；写工具 32 个）：覆盖仓库/文件/媒体源/标签/相册/图书/设置/Python 运行时/统计/蓝图/布局/播放器/漫画与作品档案等域，其中布局域新增 8 个工具——只读：`layout_list`、`layout_get`、`layout_get_default`、`layout_blueprints`；写：`layout_save`、`layout_set_blueprints`、`layout_set_default`、`layout_bind_repo`（`layout_save` 与 `layout_set_blueprints` 在开发版允许更新受保护默认预设，正式版保持保护）。蓝图域含 12 个工具（6 只读：`blueprint_list` / `blueprint_get` / `blueprint_get_default` / `blueprint_validate` / `blueprint_template_list` / `blueprint_current_layer_get`；6 写：`blueprint_create` / `blueprint_save` / `blueprint_delete` / `blueprint_set_default` / `blueprint_template_install` / `blueprint_current_layer_set`）。**每个工具都是对既有 `#[tauri::command]` 或同口径仓储函数的直接调用**，因此 MCP 与界面是同一套语义与错误串。
+**MCP 工具表**（`tools/list`，共 202 个；写工具 115 个）：按 12 个领域模块组织（`repo_source_tools` / `file_color_tools` / `album_tag_tools` / `book_tools` / `work_tools` / `music_tools` / `program_tools` / `stats_plugin_tools` / `player_tools` / `ui_tools` / `blueprint_tools` / `layout_tools`），覆盖全部 26 个内置面板与系统域（布局域 12 个：4 只读 + 8 写，全部写操作广播 `layout.changed`；蓝图域 13 个：6 只读 + 7 写；实时面板控制含 `panel_focus` / `viewer_open` / `book_reader_open` / `manga_reader_open` / `player_play` / `player_control` / `music_play` / `music_control`）。**安全边界（「实用开放边界」）**：明确不暴露 `repo_delete`、插件安装/回滚、`update_*`、`assistant_*`、`debug_log`、`app_open_url`、纯二进制/拖拽/控件通道与启动种子同步命令；`program_launch`、`repo_open` / `repo_close`、`source_mount` / `source_unmount` / `source_relocate`、`*_reveal`、`*_delete`、`file_trash` / `file_move` / `file_rename` / `file_copy`、`program_unregister`、`plugin_disable`、`python_runtime_disable` 在 `assistant/tools.rs` 中全部归入 `PermissionLevel::Destructive` 强制人工确认。**每个工具都是对既有 `#[tauri::command]` 或同口径仓储函数的直接调用**，因此 MCP 与界面是同一套语义与错误串。
 
 ### 3.17 `interfacePages.*`（垂直界面页的页面组）
 
@@ -877,6 +877,7 @@ manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
 - `manga.setCoverFromPage`：将漫画指定页导出并设置为自定义封面（复用 `file_covers` 表）。
 - `work.related`：基于共享标签推荐同作者 / 同系列相关作品（按 `kind` 过滤漫画或图书）。
 - `work.reveal`：在系统资源管理器中定位作品文件或目录（Windows 经 `hidden_command("explorer")`）。
+- **MCP 实时 UI 控制事件**：`panel.focus`（`{ panelId, floating?, layerKey? }`）、`viewer.open`（`{ repoId?, fileId, panelId? }`）、`bookreader.open`（`{ repoId?, fileId, pageIndex?, cursor? }`）、`mangareader.open`（`{ repoId?, fileId, chapterKey?, pageIndex? }`）、`music.play`（`{ repoId?, fileId }`）、`music.control`（`{ action, timeSec? }`），以及 `layout.changed` 来源补充 `mcp`、`repo.changed` 支持 `repoId: ""` 表示仓库关闭。
 - `tag.addParentChild`：为对象添加「父：子1 子2」父子标签并建立层级关系。
 - `manga.list` / `manga.meta` / `manga.pages` / `manga.pageImage` / `manga.cover`：漫画列表（含 A2 祖先折叠）、元信息与章节探测、自然排序页列表、单页提取缓存与封面提取。
 - `work.profile` / `work.updateProfile` / `work.recordReading` / `work.readingSessions`：作品档案读取与编辑、阅读会话与进度统计。
