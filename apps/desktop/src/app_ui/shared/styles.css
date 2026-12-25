@@ -422,7 +422,7 @@ body {
   flex-wrap: wrap;
 }
 
-input,
+input:not([type="range"]),
 select {
   background: var(--bg-2);
   border: 1px solid var(--border);
@@ -6696,8 +6696,8 @@ button.danger {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 8px 6px;
+  gap: 8px;
+  padding: 10px 8px 8px;
   background: var(--bg-3);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -6707,14 +6707,44 @@ button.danger {
 
 /*
  * 原生 range 天生横着躺：整块转 -90° 才是竖条，转完 min 在下、max 在上。
- * `margin` 的 ±38px 是配平旋转后的占位——96×20 的盒子转过来视觉上是 20×96，
- * 于是左右各收回 38px、上下各撑出 38px，浮层不会被它撑宽。
+ * `margin` 的 ±46px 是配平旋转后的占位——96×4 的盒子转过来视觉上是 4×96，
+ * 于是左右各收回 46px、上下各撑出 46px，浮层不会被它撑宽。
  */
 .player-volume-slider {
+  -webkit-appearance: none;
+  appearance: none;
   width: 96px;
-  height: 20px;
-  margin: 38px -38px;
+  height: 4px;
+  margin: 46px -46px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  background: linear-gradient(
+    to right,
+    var(--accent) 0%,
+    var(--accent) var(--range-pct, 0%),
+    var(--bg-sunken) var(--range-pct, 0%),
+    var(--bg-sunken) 100%
+  );
   transform: rotate(-90deg);
+  cursor: pointer;
+}
+
+.player-volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  border: 2px solid var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--motion-fast);
+}
+
+.player-volume-slider:hover::-webkit-slider-thumb,
+.player-volume-slider:active::-webkit-slider-thumb {
+  transform: scale(1.15);
 }
 
 .player-volume-value {

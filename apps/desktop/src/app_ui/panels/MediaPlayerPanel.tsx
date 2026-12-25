@@ -1101,6 +1101,7 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
                 max={100}
                 step={1}
                 value={volume}
+                style={{ "--range-pct": `${volume}%` } as CSSProperties}
                 onChange={(e) => onVolumeInput(Number(e.target.value))}
                 onMouseUp={(e) => commitVolume(Number((e.target as HTMLInputElement).value))}
                 onTouchEnd={(e) => commitVolume(Number((e.target as HTMLInputElement).value))}
