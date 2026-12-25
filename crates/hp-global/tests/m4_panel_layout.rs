@@ -324,7 +324,17 @@ fn dev_mode_can_update_and_force_sync_protected_layout() {
         r#"{"panels":{"b":{"id":"b"}}}"#
     );
 
-    // 开发版强制同步为内置出厂默认
+    // 开发版重启再次播种：不得把手动更新过的默认布局覆写回内置旧形状
+    let reseed_dev = g
+        .ensure_seeded_layout_with_options("默认", seed_v1, &[], true)
+        .expect("开发版重启播种失败");
+    assert!(!reseed_dev.replaced);
+    assert_eq!(
+        g.get_layout_layer("默认", "").unwrap().unwrap(),
+        r#"{"panels":{"b":{"id":"b"}}}"#
+    );
+
+    // 开发版强制同步为内置出厂默认（同时清除覆写标记）
     let seed_v2 = r#"{"":{"panels":{"c":{"id":"c"}}}}"#;
     let synced = g
         .force_sync_seeded_layout("默认", seed_v2, &[])
@@ -335,5 +345,28 @@ fn dev_mode_can_update_and_force_sync_protected_layout() {
     assert_eq!(
         g.get_layout_layer("默认", "").unwrap().unwrap(),
         r#"{"panels":{"c":{"id":"c"}}}"#
+    );
+
+    // 同步后覆写标记已清除：开发版再次启动可自动跟随更新的内置形状
+    let seed_v3 = r#"{"":{"panels":{"d":{"id":"d"}}}}"#;
+    let reseed_after_sync = g
+        .ensure_seeded_layout_with_options("默认", seed_v3, &[], true)
+        .expect("同步后开发版播种失败");
+    assert!(reseed_after_sync.replaced);
+    assert_eq!(
+        g.get_layout_layer("默认", "").unwrap().unwrap(),
+        r#"{"panels":{"d":{"id":"d"}}}"#
+    );
+
+    // 正式版启动播种不受开发版覆写标记影响
+    g.save_layout_layer_with_options("默认", "", r#"{"panels":{"e":{"id":"e"}}}"#, true)
+        .expect("开发版再次更新默认布局失败");
+    let reseed_release = g
+        .ensure_seeded_layout("默认", seed_v3, &[])
+        .expect("正式版重启播种失败");
+    assert!(reseed_release.replaced);
+    assert_eq!(
+        g.get_layout_layer("默认", "").unwrap().unwrap(),
+        r#"{"panels":{"d":{"id":"d"}}}"#
     );
 }

@@ -478,9 +478,10 @@ pub fn layout_ensure_seed(
     blueprint_ids: Option<Vec<String>>,
     state: State<AppState>,
 ) -> ApiResponse<SeedResult> {
+    let respect_dev_override = crate::version::pipeline() == "dev";
     api_from_hp(with_global_mut(&state, |g| {
         let ids = blueprint_ids.unwrap_or_default();
-        g.ensure_seeded_layout(&name, &layers_json, &ids)
+        g.ensure_seeded_layout_with_options(&name, &layers_json, &ids, respect_dev_override)
             .map(SeedResult::from)
     }))
 }

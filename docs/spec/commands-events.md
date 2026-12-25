@@ -111,8 +111,8 @@ RFC 0011：布局是**应用级预设**（`layout_presets`，一份布局 = 一�
 | `layout.bindRepo` | 设置/清除仓库覆盖 | `{ repoId, name? }` | `{ ok, data: null }` | **已包装** | `name` 省略或空串 = 清除绑定（回到应用级默认）；预设不存在 → `not_found` |
 | `layout.export` | 导出预设为 JSON 文本 | `{ name, path? }` | `{ ok, data: string }` | **已包装** | 格式 `{ format: "hamster-pouch.layout", version: 1, name, layers, blueprintIds }`；给 `path` 则同时写文件（Rust 侧 `std::fs`，I/O 失败 → `io`） |
 | `layout.import` | 导入 JSON 文本/文件为新预设 | `{ json?, path? }` | `{ ok, data: LayoutItem }` | **已包装** | 校验 format/version/layers 与布局结构（非法 → `validation`）；重名自动追加 `-2` / `-3`…，**不覆盖、不改绑定** |
-| `layout.ensureSeed` | 首次运行播种出厂布局 | `{ name, layersJson, blueprintIds? }` | `{ ok, data: { seeded, replaced, name } }` | **已包装** | 仅当库里没有任何预设时插入（`origin='seeded'`）；已存在时只替换**未被用户改动**的播种预设 |
-| `layout.syncBuiltin` | 开发版（Alpha/dev）强制同步内置出厂默认布局 | `{ name, layersJson, blueprintIds? }` | `{ ok, data: { seeded, replaced, name } }` | **已包装** | 仅 `pipeline === "dev"` 放行；正式版返回 `validation` 错误 |
+| `layout.ensureSeed` | 首次运行播种出厂布局 | `{ name, layersJson, blueprintIds? }` | `{ ok, data: { seeded, replaced, name } }` | **已包装** | 仅当库里没有任何预设时插入（`origin='seeded'`）；已存在时只替换**未被用户改动**的播种预设（开发版手动更新默认布局后写入 `app_settings['layout.dev_override']`，重启跳过自动覆写） |
+| `layout.syncBuiltin` | 开发版（Alpha/dev）强制同步内置出厂默认布局 | `{ name, layersJson, blueprintIds? }` | `{ ok, data: { seeded, replaced, name } }` | **已包装** | 仅 `pipeline === "dev"` 放行；正式版返回 `validation` 错误；同时清除 `layout.dev_override` 标记 |
 
 布局不再按仓库隔离（D1 的"按仓库"口径由本表取代，见 RFC 0011 / decision-checklist）；
 **每层一份布局**（D53 延续：`layers_json[layer_key]`），保存/套用都针对**当前层**；

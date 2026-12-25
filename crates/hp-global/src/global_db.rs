@@ -25,6 +25,12 @@ const GLOBAL_MIGRATIONS: &[&str] = &[
 /// 受保护的「默认」布局保留名（三语）。
 pub const PROTECTED_DEFAULT_LAYOUT_NAMES: &[&str] = &["默认", "預設", "Default"];
 
+/// 开发版（Alpha/dev）手动覆写「默认」布局后的持久化标记（存入 `app_settings`）。
+///
+/// 当该标记存在时，开发版启动播种不再自动用代码内建形状覆写 `origin = 'seeded'` 的「默认」布局；
+/// 执行 `force_sync_seeded_layout`（手动「同步内置默认」）时会清除该标记。
+const DEV_LAYOUT_OVERRIDE_KEY: &str = "layout.dev_override";
+
 /// 判断名称是否命中受保护的「默认」保留名。
 pub fn is_reserved_default_layout_name(name: &str) -> bool {
     let trimmed = name.trim();
@@ -372,6 +378,9 @@ impl GlobalDb {
                 ],
             )
             .map_err(|e| store_err("写入布局预设", e))?;
+        if allow_protected && is_protected_target {
+            self.set_setting(DEV_LAYOUT_OVERRIDE_KEY, "1")?;
+        }
         Ok(preset)
     }
 
@@ -650,6 +659,20 @@ impl GlobalDb {
         layers_json: &str,
         blueprint_ids: &[String],
     ) -> HpResult<SeedOutcome> {
+        self.ensure_seeded_layout_with_options(name, layers_json, blueprint_ids, false)
+    }
+
+    /// 出厂播种（带开发版覆写保护选项）。
+    ///
+    /// 当 `respect_dev_override = true` 且 `app_settings['layout.dev_override']` 存在时，
+    /// 跳过对已有 `origin = 'seeded'` 预设的自动覆写，避免开发版手动更新的默认布局在重启时被打回旧形状。
+    pub fn ensure_seeded_layout_with_options(
+        &mut self,
+        name: &str,
+        layers_json: &str,
+        blueprint_ids: &[String],
+        respect_dev_override: bool,
+    ) -> HpResult<SeedOutcome> {
         require_nonempty(name, "布局名")?;
         let layers: BTreeMap<String, Value> = serde_json::from_str(layers_json)
             .map_err(|e| HpError::InvalidArgument(format!("布局内容不是合法 JSON: {e}")))?;
@@ -707,7 +730,13 @@ impl GlobalDb {
             });
         };
 
+        let skip_replace = respect_dev_override
+            && self
+                .get_setting(DEV_LAYOUT_OVERRIDE_KEY)?
+                .is_some_and(|v| !v.is_empty());
+
         // 播种预设仍未被改动：内容与出厂形状不一致时按新版本替换。
+        // 开发版手动更新过「默认」布局时（存在 DEV_LAYOUT_OVERRIDE_KEY），启动不自动覆写。
         let current: String = self
             .conn
             .query_row(
@@ -717,7 +746,7 @@ impl GlobalDb {
             )
             .map_err(|e| store_err("读取播种布局", e))?;
         let mut replaced = false;
-        if current != canonical || seeded_name != name {
+        if !skip_replace && (current != canonical || seeded_name != name) {
             let bindings = serde_json::to_string(blueprint_ids)
                 .map_err(|e| HpError::Store(format!("序列化蓝图绑定失败: {e}")))?;
             self.conn
@@ -743,7 +772,11 @@ impl GlobalDb {
         Ok(SeedOutcome {
             seeded: false,
             replaced,
-            name: Some(name.to_string()),
+            name: Some(if skip_replace {
+                seeded_name
+            } else {
+                name.to_string()
+            }),
         })
     }
 
@@ -799,6 +832,7 @@ impl GlobalDb {
                         )
                         .map_err(|e| store_err("补齐默认布局指针", e))?;
                 }
+                self.delete_setting(DEV_LAYOUT_OVERRIDE_KEY)?;
                 Ok(SeedOutcome {
                     seeded: false,
                     replaced: true,
@@ -822,6 +856,7 @@ impl GlobalDb {
                         params![id],
                     )
                     .map_err(|e| store_err("写入默认布局指针", e))?;
+                self.delete_setting(DEV_LAYOUT_OVERRIDE_KEY)?;
                 Ok(SeedOutcome {
                     seeded: true,
                     replaced: false,
