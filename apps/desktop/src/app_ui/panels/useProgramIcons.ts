@@ -63,6 +63,7 @@ const iconResolver = createUrlResolver<[string, string, number], string | null>(
       return null;
     }
   },
+  { maxEntries: 256 },
 );
 
 /**

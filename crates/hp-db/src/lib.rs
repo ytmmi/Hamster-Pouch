@@ -34,6 +34,14 @@ pub struct PragmaSet {
     pub busy_timeout: Option<Duration>,
     /// 是否设 `foreign_keys = ON`。
     pub foreign_keys: bool,
+    /// 是否设 `synchronous = NORMAL`（WAL 下安全且显著减少 fsync）。
+    pub synchronous_normal: bool,
+    /// 是否设 `temp_store = MEMORY`（避免临时 B-tree 落盘）。
+    pub temp_store_memory: bool,
+    /// `cache_size`（负数表示 KiB 上限，兼顾性能与低内存占用）。
+    pub cache_size_kib: Option<i32>,
+    /// 是否设 `query_only = ON`（只读连接池用）。
+    pub query_only: bool,
 }
 
 impl PragmaSet {
@@ -42,20 +50,43 @@ impl PragmaSet {
         wal: true,
         busy_timeout: Some(Duration::from_secs(5)),
         foreign_keys: true,
+        synchronous_normal: true,
+        temp_store_memory: true,
+        cache_size_kib: Some(-8192),
+        query_only: false,
     };
 
-    /// 全局配置库：只有主进程连接，不设 busy_timeout。
+    /// 仓库只读连接池：WAL 下并发读不互斥，低内存页缓存 + `query_only = ON`。
+    pub const REPO_READONLY: Self = Self {
+        wal: false,
+        busy_timeout: Some(Duration::from_secs(5)),
+        foreign_keys: true,
+        synchronous_normal: false,
+        temp_store_memory: true,
+        cache_size_kib: Some(-4096),
+        query_only: true,
+    };
+
+    /// 全局配置库：低内存页缓存 + 并发等待窗口。
     pub const GLOBAL: Self = Self {
         wal: true,
-        busy_timeout: None,
+        busy_timeout: Some(Duration::from_secs(3)),
         foreign_keys: true,
+        synchronous_normal: true,
+        temp_store_memory: true,
+        cache_size_kib: Some(-4096),
+        query_only: false,
     };
 
-    /// tag 词库：同上，不设 busy_timeout。
+    /// tag 词库：低内存页缓存 + 并发等待窗口。
     pub const DICT: Self = Self {
         wal: true,
-        busy_timeout: None,
+        busy_timeout: Some(Duration::from_secs(3)),
         foreign_keys: true,
+        synchronous_normal: true,
+        temp_store_memory: true,
+        cache_size_kib: Some(-4096),
+        query_only: false,
     };
 
     /// 数据层 tag 库（只读打开）：只开外键，不切 WAL（只读连接不做检查点）。
@@ -63,6 +94,10 @@ impl PragmaSet {
         wal: false,
         busy_timeout: None,
         foreign_keys: true,
+        synchronous_normal: false,
+        temp_store_memory: true,
+        cache_size_kib: Some(-4096),
+        query_only: true,
     };
 }
 
@@ -93,6 +128,24 @@ impl Db {
         .map_err(|e| store_err(open_context, e))?;
         apply_pragmas(&conn, PragmaSet::TAGLIB_READONLY)?;
         Ok(Self { conn })
+    }
+
+    /// 以只读方式打开仓库库连接池成员（按 `PragmaSet::REPO_READONLY` 设 pragma）。
+    pub fn open_repo_readonly(path: impl AsRef<Path>, open_context: &str) -> HpResult<Self> {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| store_err(open_context, e))?;
+        apply_pragmas(&conn, PragmaSet::REPO_READONLY)?;
+        Ok(Self { conn })
+    }
+
+    /// 主动收缩 SQLite 页缓存与堆内存（切库、扫描/统计结束或窗口隐藏时调用）。
+    pub fn shrink_memory(&self) {
+        let _ = self.conn.execute_batch("PRAGMA shrink_memory;");
+    }
+
+    /// 让 SQLite 根据统计信息优化查询计划（低成本、幂等）。
+    pub fn optimize(&self) {
+        let _ = self.conn.execute_batch("PRAGMA optimize;");
     }
 
     /// 内部连接访问器（`&Connection`）。
@@ -139,11 +192,15 @@ impl DerefMut for Db {
     }
 }
 
-/// 按固定顺序（WAL → busy_timeout → foreign_keys）设置 pragma。
+/// 按固定顺序（WAL → synchronous → busy_timeout → foreign_keys → temp_store → cache_size → query_only）设置 pragma。
 fn apply_pragmas(conn: &Connection, pragmas: PragmaSet) -> HpResult<()> {
     if pragmas.wal {
         conn.pragma_update(None, "journal_mode", "WAL")
             .map_err(|e| store_err("设置 WAL", e))?;
+    }
+    if pragmas.synchronous_normal {
+        conn.pragma_update(None, "synchronous", "NORMAL")
+            .map_err(|e| store_err("设置 synchronous", e))?;
     }
     if let Some(timeout) = pragmas.busy_timeout {
         conn.busy_timeout(timeout)
@@ -152,6 +209,18 @@ fn apply_pragmas(conn: &Connection, pragmas: PragmaSet) -> HpResult<()> {
     if pragmas.foreign_keys {
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(|e| store_err("开启外键", e))?;
+    }
+    if pragmas.temp_store_memory {
+        conn.pragma_update(None, "temp_store", "MEMORY")
+            .map_err(|e| store_err("设置 temp_store", e))?;
+    }
+    if let Some(kib) = pragmas.cache_size_kib {
+        conn.pragma_update(None, "cache_size", kib)
+            .map_err(|e| store_err("设置 cache_size", e))?;
+    }
+    if pragmas.query_only {
+        conn.pragma_update(None, "query_only", "ON")
+            .map_err(|e| store_err("设置 query_only", e))?;
     }
     Ok(())
 }

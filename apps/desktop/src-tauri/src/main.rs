@@ -187,22 +187,27 @@ fn main() {
                     let _ = win.show();
                 }
             });
-            // 装配 tag 库：内置基底库（RFC 0008 / D36 第一层）+ 已安装扩展包
-            // （`data/plugins/<id>/<version>/`），并建立**重复概念归并索引**。
+            // 装配 tag 库（RFC 0008 / D36）：移至后台线程避免冷启动阻塞主线程。
             // 以**只读**方式打开：数据包是只读资产，宿主只读不写。
             {
-                let plugin_root = app.state::<AppState>().plugin_root.as_ref().clone();
-                if let Some(set) = commands::shared::build_tag_lib_set(&plugin_root) {
-                    if let Some((merged, dup)) = set.duplicate_stats() {
-                        eprintln!(
-                            "[taglib] 装配完成：{} 层，归并后概念 {merged} 条（合并重复 {dup} 条）",
-                            set.len()
-                        );
-                    }
-                    if !commands::shared::set_tag_lib(&app.state::<AppState>(), set) {
-                        eprintln!("[taglib] 装配失败：tag 库锁中毒");
-                    }
-                }
+                let handle = app.handle().clone();
+                std::thread::Builder::new()
+                    .name("taglib-init".into())
+                    .spawn(move || {
+                        let plugin_root = handle.state::<AppState>().plugin_root.as_ref().clone();
+                        if let Some(set) = commands::shared::build_tag_lib_set(&plugin_root) {
+                            if let Some((merged, dup)) = set.duplicate_stats() {
+                                eprintln!(
+                                    "[taglib] 装配完成：{} 层，归并后概念 {merged} 条（合并重复 {dup} 条）",
+                                    set.len()
+                                );
+                            }
+                            if !commands::shared::set_tag_lib(&handle.state::<AppState>(), set) {
+                                eprintln!("[taglib] 装配失败：tag 库锁中毒");
+                            }
+                        }
+                    })
+                    .ok();
             }
             // 随包系统插件的**默认安装**（D40 / RFC 0009）：不依赖前端先发哪条命令。
             // `ensure_global` 既有的调用点（ai / blueprint / layout / interface_pages / mcp）

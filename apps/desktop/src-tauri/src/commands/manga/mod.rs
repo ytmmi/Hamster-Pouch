@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 
 use hp_core::{FileIndexRow, HpError, HpResult, MediaType};
 use hp_dto::{MangaChapterItem, MangaMetaView};
-use hp_repo::FileQueryFilter;
 use serde::Serialize;
 use tauri::State;
 
@@ -92,7 +91,7 @@ fn fold_ancestor_manga_children(rows: Vec<FileIndexRow>) -> Vec<FileIndexRow> {
         .collect()
 }
 
-/// manga.list：列出仓库内带 `manga` 标记的对象（含 A2 祖先目录折叠）。
+/// manga.list：列出仓库内带 `manga` 标记的对象（SQL JOIN `file_marks` + A2 祖先目录折叠）。
 #[tauri::command]
 pub(crate) fn manga_list(
     repo_id: String,
@@ -101,25 +100,12 @@ pub(crate) fn manga_list(
     state: State<AppState>,
 ) -> ApiResponse<Vec<MangaListItem>> {
     api_from_hp(with_repo(&state, &repo_id, |db| {
-        let mut collected = Vec::new();
-        let mut cursor = None;
-        let filter = FileQueryFilter {
-            media_types: &[],
-            source_id: source_id.as_deref(),
-            dir_prefix: dir_prefix.as_deref(),
-        };
-        loop {
-            let (page, next) = db.query_files(&repo_id, &filter, cursor.as_ref(), 1000)?;
-            for row in page {
-                if row.marks.iter().any(|m| m.as_str() == "manga") {
-                    collected.push(row);
-                }
-            }
-            if next.is_none() || collected.len() >= 10_000 {
-                break;
-            }
-            cursor = next;
-        }
+        let collected = db.query_files_with_mark(
+            &repo_id,
+            "manga",
+            source_id.as_deref(),
+            dir_prefix.as_deref(),
+        )?;
         let folded = fold_ancestor_manga_children(collected);
         let items = folded
             .into_iter()

@@ -20,10 +20,13 @@
  *    合并成一次重算，胶片栏逐条更新自己那一格）。合并属于知道成本的一侧。
  */
 
-/** 缓存上限（LRU 淘汰；5 万条 × 一个 number 也只有几 MB，这是防御性的）。 */
-export const RATIO_CACHE_MAX = 20000;
+/** 缓存上限（LRU 淘汰；极限低内存策略压至 4000 条数字映射）。 */
+import { registerRepoCacheCleaner } from "./urlCache";
+
+export const RATIO_CACHE_MAX = 4000;
 
 const ratios = new Map<string, number>();
+registerRepoCacheCleaner(() => clearCachedRatios());
 /** 订阅表：写入即通知，携带写入的 `fileId`。 */
 const listeners = new Set<(fileId: string) => void>();
 /** 写入计数：面板把它放进 `useMemo` 依赖，量到新比例就重算行/列偏移。 */

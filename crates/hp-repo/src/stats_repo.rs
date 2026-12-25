@@ -200,12 +200,14 @@ pub(super) fn date_filter_clause(
     let mut clauses = vec![format!("{col} IS NOT NULL"), format!("length({col}) >= 10")];
     let mut bind_vals = Vec::new();
     if let Some(s) = start {
-        clauses.push(format!("substr({col}, 1, 10) >= ?"));
+        // 对于裸列（如 started_at / created_at），直接比较可命中 B-Tree 范围索引。
+        clauses.push(format!("{col} >= ?"));
         bind_vals.push(s.clone());
     }
     if let Some(e) = end {
-        clauses.push(format!("substr({col}, 1, 10) <= ?"));
-        bind_vals.push(e.clone());
+        // ISO-8601 当天最大值在字典序上严格小于 `YYYY-MM-DD` + `~`（ASCII 126 > 'T'=84 / ' '=32 / 'Z'=90）。
+        clauses.push(format!("{col} < ?"));
+        bind_vals.push(format!("{e}~"));
     }
     (clauses.join(" AND "), bind_vals)
 }
@@ -250,14 +252,41 @@ impl RepoDb {
         let conn = self.conn();
         let mut out = StatsOverviewData::default();
 
-        (out.total_files, out.total_size_bytes, out.missing_files) = conn
-            .query_row(
-                "SELECT COUNT(*), COALESCE(SUM(size), 0), COALESCE(SUM(CASE WHEN missing_status != 0 THEN 1 ELSE 0 END), 0)
-                 FROM files",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        // 单次扫描 files：总数 / 体积 / 缺失数 / 程序数 / 媒体类型分布
+        let mut stmt = conn
+            .prepare(
+                "SELECT media_type, COUNT(*), COALESCE(SUM(size), 0),
+                        COALESCE(SUM(CASE WHEN missing_status != 0 THEN 1 ELSE 0 END), 0)
+                 FROM files
+                 GROUP BY media_type
+                 ORDER BY COUNT(*) DESC",
             )
-            .map_err(|e| store_err("统计文件总览", e))?;
+            .map_err(|e| store_err("准备媒体类型分布查询", e))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            })
+            .map_err(|e| store_err("查询媒体类型分布", e))?;
+        for row in rows {
+            let (media_type, count, size_bytes, missing) =
+                row.map_err(|e| store_err("读取媒体类型行", e))?;
+            out.total_files += count;
+            out.total_size_bytes += size_bytes;
+            out.missing_files += missing;
+            if media_type == "program" {
+                out.program_count = count;
+            }
+            out.media_type_breakdown.push(MediaTypeStatRow {
+                media_type,
+                count,
+                size_bytes,
+            });
+        }
 
         out.source_count = conn
             .query_row("SELECT COUNT(*) FROM sources", [], |r| r.get(0))
@@ -285,114 +314,97 @@ impl RepoDb {
             .query_row("SELECT COUNT(*) FROM reader_annotations", [], |r| r.get(0))
             .map_err(|e| store_err("统计阅读批注数", e))?;
 
-        (out.audio_play_seconds, out.audio_play_count) = conn
-            .query_row(
-                "SELECT COALESCE(SUM(duration_seconds), 0), COUNT(*) FROM media_play_sessions WHERE media_type = 'audio'",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .map_err(|e| store_err("统计音频播放总览", e))?;
-
-        (out.video_play_seconds, out.video_play_count) = conn
-            .query_row(
-                "SELECT COALESCE(SUM(duration_seconds), 0), COUNT(*) FROM media_play_sessions WHERE media_type = 'video'",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .map_err(|e| store_err("统计视频播放总览", e))?;
-
-        out.program_count = conn
-            .query_row(
-                "SELECT COUNT(*) FROM files WHERE media_type = 'program'",
-                [],
-                |r| r.get(0),
-            )
-            .map_err(|e| store_err("统计程序数", e))?;
-
-        (out.program_launch_count, out.program_run_seconds, out.program_estimated_seconds) = conn
-            .query_row(
-                "SELECT COUNT(*),
-                        COALESCE(SUM(COALESCE(seconds, 0)), 0),
-                        COALESCE(SUM(CASE WHEN estimated = 1 THEN COALESCE(seconds, 0) ELSE 0 END), 0)
-                 FROM program_runs",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .map_err(|e| store_err("统计程序运行总览", e))?;
-
-        let mut stmt = conn
-            .prepare(
-                "SELECT media_type, COUNT(*), COALESCE(SUM(size), 0)
-                 FROM files
-                 GROUP BY media_type
-                 ORDER BY COUNT(*) DESC",
-            )
-            .map_err(|e| store_err("准备媒体类型分布查询", e))?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok(MediaTypeStatRow {
-                    media_type: r.get(0)?,
-                    count: r.get(1)?,
-                    size_bytes: r.get(2)?,
-                })
-            })
-            .map_err(|e| store_err("查询媒体类型分布", e))?;
-        for row in rows {
-            out.media_type_breakdown
-                .push(row.map_err(|e| store_err("读取媒体类型行", e))?);
-        }
-
-        out.today = self.recent_activity_since(today_date)?;
-        let week_start_sql: String = self
-            .conn()
+        let week_start_sql: String = conn
             .query_row("SELECT date(?1, '-6 days')", params![today_date], |r| {
                 r.get(0)
             })
             .unwrap_or_else(|_| week_start_date.to_string());
-        out.recent_7d = self.recent_activity_since(&week_start_sql)?;
-        Ok(out)
-    }
 
-    fn recent_activity_since(&self, since_date: &str) -> HpResult<RecentActivityRow> {
-        let conn = self.conn();
-        let imported_count: i64 = conn
+        // 单次扫描 media_play_sessions：总计 + 今日 + 近 7 天
+        let (
+            audio_sec,
+            audio_cnt,
+            video_sec,
+            video_cnt,
+            today_audio,
+            today_video,
+            week_audio,
+            week_video,
+        ): (i64, i64, i64, i64, i64, i64, i64, i64) = conn
             .query_row(
-                "SELECT COUNT(*) FROM files WHERE substr(COALESCE(imported_at, scan_time), 1, 10) >= ?1",
-                params![since_date],
-                |r| r.get(0),
+                "SELECT
+                    COALESCE(SUM(CASE WHEN media_type = 'audio' THEN duration_seconds ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN media_type = 'audio' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN media_type = 'video' THEN duration_seconds ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN media_type = 'video' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN media_type = 'audio' AND started_at >= ?1 THEN duration_seconds ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN media_type = 'video' AND started_at >= ?1 THEN duration_seconds ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN media_type = 'audio' AND started_at >= ?2 THEN duration_seconds ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN media_type = 'video' AND started_at >= ?2 THEN duration_seconds ELSE 0 END), 0)
+                 FROM media_play_sessions",
+                params![today_date, week_start_sql],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                    ))
+                },
+            )
+            .map_err(|e| store_err("统计音视频播放总览", e))?;
+        out.audio_play_seconds = audio_sec;
+        out.audio_play_count = audio_cnt;
+        out.video_play_seconds = video_sec;
+        out.video_play_count = video_cnt;
+
+        // 单次扫描 program_runs：总计 + 今日 + 近 7 天
+        let (prog_cnt, prog_sec, prog_est, today_prog, week_prog): (i64, i64, i64, i64, i64) = conn
+            .query_row(
+                "SELECT
+                    COUNT(*),
+                    COALESCE(SUM(COALESCE(seconds, 0)), 0),
+                    COALESCE(SUM(CASE WHEN estimated = 1 THEN COALESCE(seconds, 0) ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN started_at >= ?1 THEN COALESCE(seconds, 0) ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN started_at >= ?2 THEN COALESCE(seconds, 0) ELSE 0 END), 0)
+                 FROM program_runs",
+                params![today_date, week_start_sql],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .map_err(|e| store_err("统计程序运行总览", e))?;
+        out.program_launch_count = prog_cnt;
+        out.program_run_seconds = prog_sec;
+        out.program_estimated_seconds = prog_est;
+
+        // 单次统计今日与近 7 天导入数
+        let (today_imported, week_imported): (i64, i64) = conn
+            .query_row(
+                "SELECT
+                    COALESCE(SUM(CASE WHEN imported_at >= ?1 OR (imported_at IS NULL AND scan_time >= ?1) THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN imported_at >= ?2 OR (imported_at IS NULL AND scan_time >= ?2) THEN 1 ELSE 0 END), 0)
+                 FROM files",
+                params![today_date, week_start_sql],
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .map_err(|e| store_err("统计近期导入", e))?;
-        let audio_seconds: i64 = conn
-            .query_row(
-                "SELECT COALESCE(SUM(duration_seconds), 0) FROM media_play_sessions
-                 WHERE media_type = 'audio' AND substr(started_at, 1, 10) >= ?1",
-                params![since_date],
-                |r| r.get(0),
-            )
-            .map_err(|e| store_err("统计近期音频时长", e))?;
-        let video_seconds: i64 = conn
-            .query_row(
-                "SELECT COALESCE(SUM(duration_seconds), 0) FROM media_play_sessions
-                 WHERE media_type = 'video' AND substr(started_at, 1, 10) >= ?1",
-                params![since_date],
-                |r| r.get(0),
-            )
-            .map_err(|e| store_err("统计近期视频时长", e))?;
-        let program_seconds: i64 = conn
-            .query_row(
-                "SELECT COALESCE(SUM(COALESCE(seconds, 0)), 0) FROM program_runs
-                 WHERE substr(started_at, 1, 10) >= ?1",
-                params![since_date],
-                |r| r.get(0),
-            )
-            .map_err(|e| store_err("统计近期程序时长", e))?;
 
-        Ok(RecentActivityRow {
-            imported_count,
-            audio_seconds,
-            video_seconds,
-            program_seconds,
-        })
+        out.today = RecentActivityRow {
+            imported_count: today_imported,
+            audio_seconds: today_audio,
+            video_seconds: today_video,
+            program_seconds: today_prog,
+        };
+        out.recent_7d = RecentActivityRow {
+            imported_count: week_imported,
+            audio_seconds: week_audio,
+            video_seconds: week_video,
+            program_seconds: week_prog,
+        };
+        Ok(out)
     }
 
     /// 时间序列统计（支持按日 / 周 / 月聚合）。
@@ -576,8 +588,14 @@ impl RepoDb {
         let conn = self.conn();
         let mut days: BTreeMap<String, CalendarDayRow> = BTreeMap::new();
 
+        let need_all = matches!(category, "all" | "" | "overview");
+        let need_import = need_all || category == "import";
+        let need_media = need_all || category == "audio" || category == "video";
+        let need_program = need_all || category == "program";
+        let need_annotation = need_all || category == "annotation" || category == "curation";
+
         // 1. 导入
-        {
+        if need_import {
             let ts_col = "COALESCE(imported_at, scan_time)";
             let (where_sql, binds) = date_filter_clause(ts_col, &start, &end);
             let sql = format!(
@@ -605,7 +623,7 @@ impl RepoDb {
         }
 
         // 2. 音视频播放
-        {
+        if need_media {
             let (where_sql, binds) = date_filter_clause("started_at", &start, &end);
             let sql = format!(
                 "SELECT substr(started_at, 1, 10) AS d, media_type, COUNT(*), COALESCE(SUM(duration_seconds), 0)
@@ -642,7 +660,7 @@ impl RepoDb {
         }
 
         // 3. 程序运行
-        {
+        if need_program {
             let (where_sql, binds) = date_filter_clause("started_at", &start, &end);
             let sql = format!(
                 "SELECT substr(started_at, 1, 10) AS d, COUNT(*), COALESCE(SUM(COALESCE(seconds, 0)), 0)
@@ -674,7 +692,7 @@ impl RepoDb {
         }
 
         // 4. 阅读批注
-        {
+        if need_annotation {
             let (where_sql, binds) = date_filter_clause("created_at", &start, &end);
             let sql = format!(
                 "SELECT substr(created_at, 1, 10) AS d, COUNT(*)

@@ -242,28 +242,28 @@ pub(crate) fn assistant_provider_remove(
 }
 
 #[tauri::command]
-pub(crate) fn assistant_provider_test(
+pub(crate) async fn assistant_provider_test(
     provider_id: Option<String>,
     protocol: Option<String>,
     base_url: Option<String>,
     api_key: Option<String>,
     model: Option<String>,
     app: tauri::AppHandle,
-) -> ApiResponse<AssistantTestResult> {
+) -> crate::commands::shared::ApiAsync<AssistantTestResult> {
     let endpoint = if let (Some(proto), Some(url), Some(mdl)) = (protocol, base_url, model) {
         let parsed_proto = match ProviderProtocol::parse(&proto) {
             Ok(p) => p,
-            Err(e) => return err("validation", e),
+            Err(e) => return crate::commands::shared::api_async(err("validation", e)),
         };
         let resolved_key = if let Some(k) = api_key.filter(|s| !s.trim().is_empty()) {
             k.trim().to_string()
         } else if let Some(pid) = provider_id.as_deref() {
             match crate::assistant::load_provider_endpoint(&app, Some(pid), false) {
                 Ok(ep) => ep.api_key,
-                Err(e) => return err("validation", e),
+                Err(e) => return crate::commands::shared::api_async(err("validation", e)),
             }
         } else {
-            return err("validation", "请填写 API Key");
+            return crate::commands::shared::api_async(err("validation", "请填写 API Key"));
         };
         ProviderEndpoint {
             protocol: parsed_proto,
@@ -274,11 +274,15 @@ pub(crate) fn assistant_provider_test(
     } else {
         match crate::assistant::load_provider_endpoint(&app, provider_id.as_deref(), false) {
             Ok(ep) => ep,
-            Err(e) => return err("validation", e),
+            Err(e) => return crate::commands::shared::api_async(err("validation", e)),
         }
     };
 
-    match test_connection(&endpoint) {
+    let result = tauri::async_runtime::spawn_blocking(move || test_connection(&endpoint))
+        .await
+        .map_err(|e| format!("测试连接线程异常: {e}"))
+        .and_then(|r| r);
+    crate::commands::shared::api_async(match result {
         Ok((latency_ms, reply_preview)) => api_ok(AssistantTestResult {
             ok: true,
             latency_ms,
@@ -288,42 +292,48 @@ pub(crate) fn assistant_provider_test(
             diag_log(&format!("[assistant] test 失败: {e}"));
             err("io", e)
         }
-    }
+    })
 }
 
 #[tauri::command]
-pub(crate) fn assistant_provider_models(
+pub(crate) async fn assistant_provider_models(
     provider_id: Option<String>,
     protocol: String,
     base_url: String,
     api_key: Option<String>,
     app: tauri::AppHandle,
-) -> ApiResponse<Vec<String>> {
+) -> crate::commands::shared::ApiAsync<Vec<String>> {
     let parsed_proto = match ProviderProtocol::parse(&protocol) {
         Ok(p) => p,
-        Err(e) => return err("validation", e),
+        Err(e) => return crate::commands::shared::api_async(err("validation", e)),
     };
     if base_url.trim().is_empty() {
-        return err("validation", "请先填写 Base URL");
+        return crate::commands::shared::api_async(err("validation", "请先填写 Base URL"));
     }
     let resolved_key = if let Some(k) = api_key.filter(|s| !s.trim().is_empty()) {
         k.trim().to_string()
     } else if let Some(pid) = provider_id.as_deref() {
         match crate::assistant::load_provider_endpoint(&app, Some(pid), false) {
             Ok(ep) => ep.api_key,
-            Err(e) => return err("validation", e),
+            Err(e) => return crate::commands::shared::api_async(err("validation", e)),
         }
     } else {
-        return err("validation", "请先填写 API Key");
+        return crate::commands::shared::api_async(err("validation", "请先填写 API Key"));
     };
 
-    match fetch_models(parsed_proto, &base_url, &resolved_key) {
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        fetch_models(parsed_proto, &base_url, &resolved_key)
+    })
+    .await
+    .map_err(|e| format!("获取模型线程异常: {e}"))
+    .and_then(|r| r);
+    crate::commands::shared::api_async(match result {
         Ok(models) => api_ok(models),
         Err(e) => {
-            diag_log(&format!("[assistant] fetch_models 失败 ({base_url}): {e}"));
+            diag_log(&format!("[assistant] fetch_models 失败: {e}"));
             err("io", e)
         }
-    }
+    })
 }
 
 #[tauri::command]

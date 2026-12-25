@@ -89,6 +89,9 @@ pub(crate) fn serve(
     while !shutdown.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, peer)) => {
+                if shutdown.load(Ordering::SeqCst) {
+                    break;
+                }
                 let handler = Arc::clone(&handler);
                 let token = Arc::clone(&token);
                 let shutdown = Arc::clone(&shutdown);
@@ -115,6 +118,9 @@ pub(crate) fn serve(
                 std::thread::sleep(ACCEPT_POLL);
             }
             Err(err) => {
+                if shutdown.load(Ordering::SeqCst) {
+                    break;
+                }
                 crate::commands::shared::diag_log(&format!("[mcp] accept 失败：{err}"));
                 std::thread::sleep(ACCEPT_POLL);
             }

@@ -20,13 +20,95 @@ pub(crate) fn resolve_file_path(db: &RepoDb, file: &FileIndexRow) -> HpResult<Pa
 /// 装/卸都是**一次** `*guard = ...`，没有中间态可观察。
 /// 字段 `path` 仍单独保留：后台任务要开**独立连接**（`RepoDb` 不可 `Clone`，
 /// 且大视频扫描不能长时间占着命令线程共用的那把锁）。
+/// 仓库只读连接池（WAL 模式下允许多连接并发读，避免读读/读写互堵）。
+///
+/// 固定 3 个槽位，采用低内存 `PragmaSet::REPO_READONLY`（`query_only = ON` + 4 MiB cache）。
+/// 若某个槽位因文件刚被替换等原因打开失败，会回退到下一个槽位或按需重开。
+pub(crate) struct RepoReadPool {
+    path: PathBuf,
+    slots: Vec<std::sync::Mutex<Option<RepoDb>>>,
+    next_idx: std::sync::atomic::AtomicUsize,
+}
+
+impl RepoReadPool {
+    const POOL_SIZE: usize = 3;
+
+    pub(crate) fn new(path: PathBuf) -> Self {
+        let mut slots = Vec::with_capacity(Self::POOL_SIZE);
+        for _ in 0..Self::POOL_SIZE {
+            slots.push(std::sync::Mutex::new(None));
+        }
+        Self {
+            path,
+            slots,
+            next_idx: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    /// 借出一条只读连接执行 `body`；尽量复用空闲槽位，槽位均忙时阻塞等待下一个轮询槽位。
+    pub(crate) fn with_conn<T>(&self, body: impl FnOnce(&RepoDb) -> HpResult<T>) -> HpResult<T> {
+        let start = self
+            .next_idx
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // 优先 try_lock 找空闲槽位，消除不必要等待
+        for offset in 0..self.slots.len() {
+            let idx = (start + offset) % self.slots.len();
+            if let Ok(mut guard) = self.slots[idx].try_lock() {
+                if guard.is_none() {
+                    *guard = Some(RepoDb::open_readonly(&self.path)?);
+                }
+                if let Some(db) = guard.as_ref() {
+                    return body(db);
+                }
+            }
+        }
+        // 所有槽位都忙：阻塞等待轮询槽位
+        let idx = start % self.slots.len();
+        let mut guard = self.slots[idx]
+            .lock()
+            .map_err(|_| HpError::Store("仓库只读连接池锁中毒".into()))?;
+        if guard.is_none() {
+            *guard = Some(RepoDb::open_readonly(&self.path)?);
+        }
+        let db = guard
+            .as_ref()
+            .ok_or_else(|| HpError::NotFound("只读仓库连接不可用".into()))?;
+        body(db)
+    }
+
+    /// 主动收缩所有已打开只读连接的页缓存内存。
+    pub(crate) fn shrink_all(&self) {
+        for slot in &self.slots {
+            if let Ok(guard) = slot.try_lock()
+                && let Some(db) = guard.as_ref()
+            {
+                db.shrink_memory();
+            }
+        }
+    }
+}
+
 pub(crate) struct OpenRepo {
     /// 全局库 `repos` 行里的仓库 ID（`repo.delete` 判断"是否当前仓库"用）。
     pub(crate) id: String,
     /// 仓库库文件路径（后台任务据此另开连接）。
     pub(crate) path: PathBuf,
-    /// 命令线程共用的仓库库连接。
+    /// 命令线程共用的仓库库写连接。
     pub(crate) db: RepoDb,
+    /// 内嵌 WAL 只读连接池（读命令无须长时间持有 `state.repo` 锁）。
+    pub(crate) read_pool: std::sync::Arc<RepoReadPool>,
+}
+
+impl OpenRepo {
+    pub(crate) fn new(id: String, path: PathBuf, db: RepoDb) -> Self {
+        let read_pool = std::sync::Arc::new(RepoReadPool::new(path.clone()));
+        Self {
+            id,
+            path,
+            db,
+            read_pool,
+        }
+    }
 }
 
 /// 未打开仓库 → `HpError::NotFound`（"目标上下文不存在"）。
@@ -34,6 +116,7 @@ pub(crate) struct OpenRepo {
 /// `HpError::code()` 的闭集里没有"前置条件"这一类，最贴近的是 `not_found`：
 /// 请求要作用的仓库上下文不存在。**不要**把它写成 `Store`/`Io`——那会把
 /// "用户还没打开仓库"误报成读写故障。
+#[allow(dead_code)]
 pub(crate) fn open_repo<'g, 'a>(
     guard: &'g std::sync::MutexGuard<'a, Option<OpenRepo>>,
 ) -> HpResult<&'g RepoDb> {
@@ -130,10 +213,31 @@ fn check_repo_id(open_id: &str, repo_id: &str) -> HpResult<()> {
 /// checkpoint 尽早发生；全局库最后关，是因为其它收尾步骤可能还要读它。
 pub(crate) fn close_all_databases(state: &AppState) {
     if let Ok(mut guard) = state.repo.lock() {
-        *guard = None;
+        if let Some(open) = guard.take() {
+            open.read_pool.shrink_all();
+            open.db.shrink_memory();
+        }
     }
     if let Ok(mut guard) = state.global_db.lock() {
         *guard = None;
+    }
+}
+
+/// 主动收缩当前打开仓库的写连接与只读连接池页缓存内存（极限低内存策略）。
+#[allow(dead_code)]
+pub(crate) fn shrink_repo_memory(state: &AppState) {
+    let pool = {
+        if let Ok(guard) = state.repo.lock() {
+            guard.as_ref().map(|open| {
+                open.db.shrink_memory();
+                std::sync::Arc::clone(&open.read_pool)
+            })
+        } else {
+            None
+        }
+    };
+    if let Some(pool) = pool {
+        pool.shrink_all();
     }
 }
 
@@ -142,12 +246,16 @@ pub(crate) fn with_repo<T>(
     repo_id: &str,
     body: impl FnOnce(&RepoDb) -> HpResult<T>,
 ) -> HpResult<T> {
-    let guard = lock_repo(state)?;
-    if let Some(open) = guard.as_ref() {
+    let pool = {
+        let guard = lock_repo(state)?;
+        let Some(open) = guard.as_ref() else {
+            return Err(HpError::NotFound("未打开仓库".into()));
+        };
         check_repo_id(&open.id, repo_id)?;
-    }
-    let db = open_repo(&guard)?;
-    body(db)
+        std::sync::Arc::clone(&open.read_pool)
+    };
+    // 释放 state.repo 主锁后，在 WAL 只读连接池上并发执行读查询。
+    pool.with_conn(body)
 }
 
 /// 同 [`with_repo`]，可变借用（写操作）。

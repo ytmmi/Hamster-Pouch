@@ -16,13 +16,18 @@ export interface AlbumStoreState {
   repoId: string | null;
   refreshKey: number;
   albums: readonly AlbumItem[];
+  albumById: ReadonlyMap<string, AlbumItem>;
   loading: boolean;
 }
+
+const EMPTY_ALBUMS: readonly AlbumItem[] = [];
+const EMPTY_MAP: ReadonlyMap<string, AlbumItem> = new Map<string, AlbumItem>();
 
 const INITIAL_STATE: AlbumStoreState = {
   repoId: null,
   refreshKey: -1,
-  albums: [],
+  albums: EMPTY_ALBUMS,
+  albumById: EMPTY_MAP,
   loading: false,
 };
 
@@ -36,27 +41,37 @@ function ensureAlbumsLoaded(repoId: string | null, refreshKey: number): void {
   }
   const token = ++loadToken;
   if (!repoId) {
-    store.set({ repoId: null, refreshKey, albums: [], loading: false });
+    store.set({
+      repoId: null,
+      refreshKey,
+      albums: EMPTY_ALBUMS,
+      albumById: EMPTY_MAP,
+      loading: false,
+    });
     return;
   }
   const sameRepo = current.repoId === repoId;
   store.set({
     repoId,
     refreshKey,
-    albums: sameRepo ? current.albums : [],
+    albums: sameRepo ? current.albums : EMPTY_ALBUMS,
+    albumById: sameRepo ? current.albumById : EMPTY_MAP,
     loading: true,
   });
   void (async () => {
     try {
       const list = await albumList({ repoId });
       if (token !== loadToken) return;
-      store.set({ repoId, refreshKey, albums: list, loading: false });
+      const byId = new Map<string, AlbumItem>();
+      for (const a of list) byId.set(a.id, a);
+      store.set({ repoId, refreshKey, albums: list, albumById: byId, loading: false });
     } catch {
       if (token !== loadToken) return;
       store.set({
         repoId,
         refreshKey,
-        albums: sameRepo ? current.albums : [],
+        albums: sameRepo ? current.albums : EMPTY_ALBUMS,
+        albumById: sameRepo ? current.albumById : EMPTY_MAP,
         loading: false,
       });
     }
@@ -73,7 +88,13 @@ export interface AlbumStoreView {
   loading: boolean;
 }
 
-/** 订阅当前仓库的相册列表（按 `repoId` + `refreshKey` 自动刷新）。 */
+const EMPTY_VIEW: AlbumStoreView = {
+  albums: EMPTY_ALBUMS,
+  albumById: EMPTY_MAP,
+  loading: false,
+};
+
+/** 订阅当前仓库的相册列表（按 `repoId` + `refreshKey` 自动刷新；`albumById` 单次派生）。 */
 export function useAlbumStore(repoId: string | null, refreshKey: number): AlbumStoreView {
   const snap = useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
 
@@ -81,15 +102,12 @@ export function useAlbumStore(repoId: string | null, refreshKey: number): AlbumS
     ensureAlbumsLoaded(repoId, refreshKey);
   }, [repoId, refreshKey]);
 
-  const albums = snap.repoId === repoId ? snap.albums : [];
-  const albumById = useMemo(
-    () => new Map(albums.map((a) => [a.id, a])),
-    [albums],
+  const sameRepo = snap.repoId === repoId;
+  return useMemo(
+    () =>
+      sameRepo
+        ? { albums: snap.albums, albumById: snap.albumById, loading: snap.loading }
+        : EMPTY_VIEW,
+    [sameRepo, snap.albums, snap.albumById, snap.loading],
   );
-
-  return {
-    albums,
-    albumById,
-    loading: snap.repoId === repoId ? snap.loading : false,
-  };
 }

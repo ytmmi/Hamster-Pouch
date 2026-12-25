@@ -9,8 +9,9 @@ use std::time::{Duration, Instant};
 
 use hp_core::{HpError, HpResult};
 
-/// 轮询间隔。
-const POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// 自适应轮询退避：短 `ffprobe` 调用（5–10ms）不再被 50ms 固定睡眠拖慢。
+const POLL_INITIAL: Duration = Duration::from_millis(2);
+const POLL_MAX: Duration = Duration::from_millis(20);
 
 /// 当前在跑的媒体子进程数（见 [`DispatchSlot`]）。
 static ACTIVE_CHILDREN: AtomicUsize = AtomicUsize::new(0);
@@ -174,6 +175,7 @@ pub(crate) fn run_with_timeout_stdin(
     let err_reader = drain_err(child.stderr.take());
 
     let start = Instant::now();
+    let mut poll = POLL_INITIAL;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -194,7 +196,8 @@ pub(crate) fn run_with_timeout_stdin(
                     }
                     return Err(HpError::Io("外部进程执行超时".into()));
                 }
-                std::thread::sleep(POLL_INTERVAL);
+                std::thread::sleep(poll);
+                poll = (poll * 2).min(POLL_MAX);
             }
             Err(e) => return Err(HpError::Io(format!("等待外部进程失败: {e}"))),
         }

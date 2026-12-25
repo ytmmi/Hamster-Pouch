@@ -34,18 +34,22 @@ import {
   type SettingValue,
 } from "@hamster-pouch/config";
 
-import * as api from "./api";
 import type { PanelRenderCtx } from "../core/panelRegistry";
 import { subscribeSettingChanged } from "../core/settingChangeStore";
+import {
+  fetchSettingKey,
+  hasSettingRaw,
+  peekSettingRaw,
+  subscribeSettingKey,
+} from "../core/settingStore";
 import { usePanelActivity } from "./panelActivity";
 
 /**
  * 通用内核：读取并订阅**一项**设置（按落库键），返回归一化后的值。
  *
- * - 首帧用 `fallback`（调用方从**声明缺省**推出），因此不会"先按错误值闪一次再纠正"；
- * - 读取失败（非 Tauri 运行时、命令异常）保持当前值，不抛错——设置读不到不该让面板不可用；
- * - 归一化结果为 `undefined`（声明缺失/声明本身不合法）时也保持当前值；
- * - `normalize` 放在 ref 里：调用点可以内联箭头函数而不触发重复订阅。
+ * 已收口至集中式 `core/settingStore.ts`：
+ * - 全局仅 1 个 `setting.changed` 与 1 个节流焦点监听（消除 57 处 Alt-Tab IPC 风暴）；
+ * - 任一设置修改仅通知订阅了该 `storageKey` 的组件，其余 0 IPC、0 重渲染。
  */
 export function useStoredSetting<T>(
   storageKey: string,
@@ -53,21 +57,33 @@ export function useStoredSetting<T>(
   fallback: T,
   panelApi?: PanelRenderCtx["api"],
 ): T {
-  const [value, setValue] = useState<T>(fallback);
   const normalizeRef = useRef(normalize);
   normalizeRef.current = normalize;
 
-  const reload = useCallback(async () => {
-    try {
-      const result = await api.settingGet({ key: storageKey });
-      const next = normalizeRef.current(result.value);
-      if (next !== undefined) setValue(next);
-    } catch {
-      /* 保持当前值（首帧即声明缺省值） */
-    }
-  }, [storageKey]);
+  const readNormalized = useCallback((): T => {
+    if (!hasSettingRaw(storageKey)) return fallback;
+    const next = normalizeRef.current(peekSettingRaw(storageKey));
+    return next !== undefined ? next : fallback;
+  }, [storageKey, fallback]);
 
-  useSettingReload(reload, panelApi);
+  const [value, setValue] = useState<T>(readNormalized);
+
+  useEffect(() => {
+    const sync = (): void => {
+      const next = readNormalized();
+      setValue((prev) => (Object.is(prev, next) ? prev : next));
+    };
+    const unsub = subscribeSettingKey(storageKey, sync);
+    sync();
+    return unsub;
+  }, [storageKey, readNormalized]);
+
+  // 面板从后台切回前台时轻量复核（复用单键缓存去重）。
+  usePanelActivity(panelApi, ({ isVisible, isActive }) => {
+    if (isVisible && isActive && !hasSettingRaw(storageKey)) {
+      void fetchSettingKey(storageKey);
+    }
+  });
 
   return value;
 }

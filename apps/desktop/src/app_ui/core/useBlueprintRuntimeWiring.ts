@@ -87,7 +87,9 @@ export function useBlueprintRuntimeWiring(input: BlueprintRuntimeWiringInput): v
     return () => {
       cancelled = true;
     };
-  }, [repoId, refreshKey]);
+    // 蓝图热更新走下方独立的 `subscribeBlueprintHotReload`，不随普通文件 `refreshKey` 重拉。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repoId]);
 
   // 蓝图热更新：保存/设为默认/删除（本窗口或其它窗口）→ 重载生效蓝图并对账布局。
   useEffect(

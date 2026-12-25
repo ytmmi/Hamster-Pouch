@@ -12,7 +12,7 @@
  *   `useTaskWiring.ts`：设置、插件注册表、蓝图运行时、长任务的生命周期接线。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import {
   DockviewReact,
   themeDark,
@@ -48,7 +48,7 @@ import {
   snapshotFromDockview,
 } from "../panels/blueprintStructure";
 
-import { AppContext, useApp, type AppContextValue } from "./AppContext";
+import { AppContext, AppCoreContext, useApp, type AppContextValue, type AppCoreValue } from "./AppContext";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfacePageBar } from "./InterfacePageBar";
 import { useInterfacePages } from "./useInterfacePages";
@@ -70,8 +70,44 @@ import {
   installKeepForegroundOnTabGroupCollapse,
   PANEL_TAB_GROUP_COLORS,
 } from "./panelTabGroups";
-import { SettingsApp } from "../settings/SettingsApp";
+import { clearAllRepoScopedCaches } from "../shared/urlCache";
+import { pushStatus, useStatusMessage } from "./statusStore";
+import { setSelectedFileAction, setSelectedIdsAction } from "./selectionStore";
 import type { FileItem, StatusType } from "../shared/types";
+
+const SettingsApp = lazy(() =>
+  import("../settings/SettingsApp").then((m) => ({ default: m.SettingsApp })),
+);
+
+const STABLE_TAB_GROUP_COLORS = [...PANEL_TAB_GROUP_COLORS];
+
+function StatusBar({
+  repoId,
+  sourceId,
+  selectedFile,
+  panelCount,
+  t,
+}: {
+  repoId: string | null;
+  sourceId: string | null;
+  selectedFile: FileItem | null;
+  panelCount: number;
+  t: ReturnType<typeof makeTranslator>;
+}): JSX.Element {
+  const statusMsg = useStatusMessage();
+  return (
+    <div className="app-status">
+      <span className={`status-text ${statusMsg?.type ?? "info"}`}>
+        {statusMsg?.text ?? t("status.ready")}
+      </span>
+      <span className="dim">
+        {t("status.repo")}: {repoId ?? "—"} | {t("status.source")}: {sourceId ?? "—"} |{" "}
+        {t("status.file")}: {selectedFile?.relative_path ?? "—"} | {t("status.panels")}:{" "}
+        {panelCount}
+      </span>
+    </div>
+  );
+}
 import { useBlueprintRuntimeWiring } from "./useBlueprintRuntimeWiring";
 import { useConfirm } from "./useConfirm";
 import { useOverlayHost } from "./overlayHost";
@@ -130,12 +166,30 @@ export function AppUiApp(): JSX.Element {
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [albumId, setAlbumId] = useState<string | null>(null);
   const [dirPath, setDirPath] = useState<string | null>(null);
-  const [selectedFile, setSelectedFile] = useState<FileItem | null>(null);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectedFile, setSelectedFileState] = useState<FileItem | null>(null);
+  const [selectedIds, setSelectedIdsState] = useState<Set<string>>(new Set());
   const [refreshKey, setRefreshKey] = useState(0);
-  const [statusMsg, setStatusMsg] = useState<{ text: string; type: StatusType } | null>(null);
   const [isDevPipeline, setIsDevPipeline] = useState(false);
   const apiRef = useRef<DockviewApi | null>(null);
+
+  const setSelectedFile = useCallback((f: FileItem | null) => {
+    setSelectedFileAction(f);
+    setSelectedFileState(f);
+  }, []);
+
+  const setSelectedIds = useCallback((ids: Set<string>) => {
+    setSelectedIdsAction(ids);
+    setSelectedIdsState(ids);
+  }, []);
+
+  // 切换仓库时统一清空所有有界 URL / 缩略图 / 宽高比缓存
+  const prevRepoIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (prevRepoIdRef.current !== null && prevRepoIdRef.current !== repoId) {
+      clearAllRepoScopedCaches();
+    }
+    prevRepoIdRef.current = repoId;
+  }, [repoId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -205,7 +259,7 @@ export function AppUiApp(): JSX.Element {
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   const status = useCallback(
-    (text: string, type: StatusType = "info") => setStatusMsg({ text, type }),
+    (text: string, type: StatusType = "info") => pushStatus(text, type),
     [],
   );
 
@@ -294,6 +348,15 @@ export function AppUiApp(): JSX.Element {
       detachPanelToWindow({ panelId: id, getDockview, language, status, t });
     },
     [getDockview, language, status, t],
+  );
+
+  const getTabContextMenuItems = useCallback(
+    (params: Parameters<typeof buildTabContextMenuItems>[0]) =>
+      buildTabContextMenuItems(params, {
+        t,
+        onDetachPanel: detachPanel,
+      }),
+    [detachPanel, t],
   );
 
   // 监听对话框窗口或 MCP 的仓库变更（创建/切换/关闭）
@@ -519,7 +582,7 @@ export function AppUiApp(): JSX.Element {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [backPanelShortcut, backShortcut, confirm, exitFullWindow, repoId, settingsOpen]);
 
-  const ctxValue: AppContextValue = useMemo(
+  const coreValue: AppCoreValue = useMemo(
     () => ({
       repoId,
       setRepoId,
@@ -529,15 +592,12 @@ export function AppUiApp(): JSX.Element {
       setAlbumId,
       dirPath,
       setDirPath,
-      selectedFile,
       setSelectedFile,
-      selectedIds,
       setSelectedIds,
       refreshKey,
       refresh,
       status,
       askConfirm,
-      confirm,
       resolveConfirm,
       focusPanel,
       dispatch,
@@ -553,13 +613,12 @@ export function AppUiApp(): JSX.Element {
       sourceId,
       albumId,
       dirPath,
-      selectedFile,
-      selectedIds,
+      setSelectedFile,
+      setSelectedIds,
       refreshKey,
       refresh,
       status,
       askConfirm,
-      confirm,
       resolveConfirm,
       focusPanel,
       dispatch,
@@ -570,6 +629,16 @@ export function AppUiApp(): JSX.Element {
       isDevPipeline,
       t,
     ],
+  );
+
+  const ctxValue: AppContextValue = useMemo(
+    () => ({
+      ...coreValue,
+      selectedFile,
+      selectedIds,
+      confirm,
+    }),
+    [coreValue, selectedFile, selectedIds, confirm],
   );
 
   const onReady = useCallback(
@@ -612,6 +681,7 @@ export function AppUiApp(): JSX.Element {
   }, [repoId, refreshKey, theme]);
 
   return (
+    <AppCoreContext.Provider value={coreValue}>
     <AppContext.Provider value={ctxValue}>
       <div
         className={`app-root ${theme === "dark" ? "theme-dark" : ""} ${
@@ -662,30 +732,22 @@ export function AppUiApp(): JSX.Element {
               dndStrategy="pointer"
               theme={theme === "dark" ? themeDark : themeLight}
               popoutUrl="/popout.html"
-              tabGroupColors={[...PANEL_TAB_GROUP_COLORS]}
+              tabGroupColors={STABLE_TAB_GROUP_COLORS}
               tabGroupChipComponent={PanelTabGroupChip}
-              getTabContextMenuItems={(params) =>
-                buildTabContextMenuItems(params, {
-                  t,
-                  onDetachPanel: detachPanel,
-                })
-              }
+              getTabContextMenuItems={getTabContextMenuItems}
             />
           </PanelTabDoubleClickProvider>
           {interfacePagesEnabled && interfacePagesPosition === "right" && (
             <InterfacePagesHost position="right" />
           )}
         </div>
-        <div className="app-status">
-          <span className={`status-text ${statusMsg?.type ?? "info"}`}>
-            {statusMsg?.text ?? t("status.ready")}
-          </span>
-          <span className="dim">
-            {t("status.repo")}: {repoId ?? "—"} | {t("status.source")}: {sourceId ?? "—"} |{" "}
-            {t("status.file")}: {selectedFile?.relative_path ?? "—"} | {t("status.panels")}:{" "}
-            {panelDefs.length}
-          </span>
-        </div>
+        <StatusBar
+          repoId={repoId}
+          sourceId={sourceId}
+          selectedFile={selectedFile}
+          panelCount={panelDefs.length}
+          t={t}
+        />
         {/* 调色板**不再**由「选中图像」触发提取（用户口径 2026-09）：它是**全面分析文件**
             的副产品——源扫描 / 源全量重扫 / 「重新分析该文件」在 `hp_scanner` 里顺带写入
             （`Scanner::write_palette`）。因此这里没有选中监视器，色彩参考面板只读缓存。 */}
@@ -697,13 +759,16 @@ export function AppUiApp(): JSX.Element {
         <ConfirmDialog />
         {/* 「全部设置」系统界面（RFC 0010 决策 7）：不进蓝图、不参与布局预设 */}
         {settingsOpen && (
-          <SettingsApp
-            onClose={() => setSettingsOpen(false)}
-            onThemeChange={changeTheme}
-            onLanguageChange={changeLanguage}
-          />
+          <Suspense fallback={null}>
+            <SettingsApp
+              onClose={() => setSettingsOpen(false)}
+              onThemeChange={changeTheme}
+              onLanguageChange={changeLanguage}
+            />
+          </Suspense>
         )}
       </div>
     </AppContext.Provider>
+    </AppCoreContext.Provider>
   );
 }

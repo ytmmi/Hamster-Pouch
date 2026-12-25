@@ -100,10 +100,26 @@ export interface ConfirmRequest {
 
 export const AppContext = createContext<AppContextValue | null>(null);
 
+/** 稳定核心上下文（不包含高频 `selectedFile`/`selectedIds`/`confirm`，避免点选文件导致无关面板重渲染）。 */
+export type AppCoreValue = Omit<
+  AppContextValue,
+  "selectedFile" | "selectedIds" | "confirm"
+>;
+
+export const AppCoreContext = createContext<AppCoreValue | null>(null);
+
 export function useApp(): AppContextValue {
   const ctx = useContext(AppContext);
   if (!ctx) {
     throw new Error("useApp 必须在 AppContext.Provider 内使用");
   }
   return ctx;
+}
+
+export function useAppCore(): AppCoreValue {
+  const core = useContext(AppCoreContext);
+  if (!core) {
+    throw new Error("useAppCore 必须在 AppCoreContext.Provider 内使用");
+  }
+  return core;
 }

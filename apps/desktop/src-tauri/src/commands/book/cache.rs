@@ -61,7 +61,18 @@ impl BookMetaCache {
 /// 直接写目标文件的话，前端可能在"写了一半"时读到它（缓存是跨进程共享的，
 /// 面板刷新与后台解析可以并发）。改名在同一卷上是原子的。
 pub(crate) fn write_atomic(target: &Path, bytes: &[u8]) -> HpResult<()> {
-    let tmp = target.with_extension("tmp");
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_name = format!(
+        "{}.{pid}.{seq}.tmp",
+        target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("cache")
+    );
+    let tmp = target.with_file_name(tmp_name);
     std::fs::write(&tmp, bytes).map_err(|e| HpError::Io(format!("写入缓存失败: {e}")))?;
     std::fs::rename(&tmp, target).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);

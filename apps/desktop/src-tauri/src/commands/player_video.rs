@@ -290,6 +290,7 @@ pub(crate) async fn player_close_session(
     let st = state.inner().clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         st.media_server.kill_client(&client_id);
+        st.media_server.clear_pgs_caches();
         Ok(())
     })
     .await

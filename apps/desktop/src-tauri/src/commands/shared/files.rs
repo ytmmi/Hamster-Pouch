@@ -51,24 +51,24 @@ pub(crate) fn file_to_item(f: FileIndexRow) -> AlbumFileItem {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct PalettePayload {
+    #[serde(default)]
+    locked: bool,
+    version: Option<u64>,
+    #[serde(default)]
+    colors: Vec<String>,
+}
+
 /// 从 `color_refs.color_json` 解析调色板颜色列表（与前端 `parsePaletteJson` 同口径）。
 pub(crate) fn parse_palette_colors(color_json: &str) -> Vec<String> {
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(color_json) else {
+    let Ok(payload) = serde_json::from_str::<PalettePayload>(color_json) else {
         return Vec::new();
     };
-    let locked = val.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-    let version = val.get("version").and_then(|v| v.as_u64());
-    if !locked && version != Some(hp_media::PALETTE_FORMAT_VERSION as u64) {
+    if !payload.locked && payload.version != Some(hp_media::PALETTE_FORMAT_VERSION as u64) {
         return Vec::new();
     }
-    val.get("colors")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
+    payload.colors
 }
 
 /// 批量回填 `items` 的 `colors` 字段（单次 SQL 查询，避免 N+1）。

@@ -70,7 +70,7 @@ export function needsPreview(relativePath: string): boolean {
   return !NATIVE_RENDER_EXTS.includes(relativePath.slice(dot + 1).toLowerCase());
 }
 
-/** 键是 `repoId/fileId`，结果是换好的 asset URL；`null` = 后端明确不可用。 */
+/** 键是 `repoId/fileId`，LRU 上限 16 条（全分辨率预览，极限低内存策略）。 */
 const previewUrls = createUrlResolver<[string, string], string | null>(
   (repoId, fileId) => `${repoId}/${fileId}`,
   (repoId, fileId) =>
@@ -78,6 +78,7 @@ const previewUrls = createUrlResolver<[string, string], string | null>(
       .previewGet({ repoId, fileId })
       .then((path): string | null => assetUrlOrNull(path))
       .catch((): null => null),
+  { maxEntries: 16 },
 );
 
 /**

@@ -62,6 +62,7 @@ export interface MediaUrlOutcome {
 const sourceUrls = createUrlResolver<[string, string], string>(
   (repoId, fileId) => `${repoId}/${fileId}`,
   (repoId, fileId) => api.filePath({ repoId, fileId }).then(assetUrl),
+  { maxEntries: 64 },
 );
 
 /** 解析可直接播放/探测的源 URL（失败抛错）。 */
@@ -83,6 +84,7 @@ const mediaUrls = createUrlResolver<[string, string, string, string], MediaUrlOu
       return { url: null, error };
     }
   },
+  { maxEntries: 64 },
 );
 
 /**

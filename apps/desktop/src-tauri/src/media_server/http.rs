@@ -88,9 +88,13 @@ pub(crate) fn serve_loop(
     registry: Arc<Mutex<MediaRegistry>>,
     ffmpeg: Arc<crate::ffmpeg_resolver::FfmpegRuntime>,
 ) {
+    // 阻塞 accept()：空闲时 0 次轮询唤醒；stop() 通过连接 127.0.0.1:port 唤醒退出。
     while running.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((sock, _addr)) => {
+                if !running.load(Ordering::Acquire) {
+                    break;
+                }
                 let _ = sock.set_nonblocking(false);
                 let _ = sock.set_read_timeout(Some(Duration::from_secs(15)));
                 let _ = sock.set_write_timeout(Some(Duration::from_secs(30)));
@@ -103,10 +107,13 @@ pub(crate) fn serve_loop(
                 });
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(20));
+                std::thread::sleep(Duration::from_millis(50));
             }
             Err(_) => {
-                std::thread::sleep(Duration::from_millis(40));
+                if !running.load(Ordering::Acquire) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
             }
         }
     }

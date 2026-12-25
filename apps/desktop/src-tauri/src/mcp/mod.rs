@@ -213,6 +213,11 @@ impl McpRuntime {
         if let Some(mut run) = taken {
             run.shutdown
                 .store(true, std::sync::atomic::Ordering::SeqCst);
+            // 唤醒阻塞中的 TcpListener::accept()
+            let _ = std::net::TcpStream::connect_timeout(
+                &std::net::SocketAddr::from(([127, 0, 0, 1], run.port)),
+                std::time::Duration::from_millis(100),
+            );
             if let Some(handle) = run.thread.take()
                 && handle.thread().id() != std::thread::current().id()
             {
@@ -259,9 +264,7 @@ impl McpRuntime {
     fn start(&self, app: &tauri::AppHandle, cfg: ServerConfig) -> Result<u16, String> {
         let listener = std::net::TcpListener::bind(("127.0.0.1", cfg.port))
             .map_err(|e| format!("绑定 127.0.0.1:{} 失败：{e}", cfg.port))?;
-        listener
-            .set_nonblocking(true)
-            .map_err(|e| format!("设置非阻塞失败：{e}"))?;
+        // 阻塞 accept()：空闲时 0 轮询唤醒；stop() 通过连接 127.0.0.1:port 唤醒退出。
 
         let token = self.ensure_token();
         let shutdown = Arc::new(AtomicBool::new(false));

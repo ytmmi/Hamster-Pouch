@@ -36,6 +36,7 @@
 import { useState } from "react";
 
 import type { PanelRenderCtx } from "../core/panelRegistry";
+import { useDocumentVisible } from "../core/windowLifecycleStore";
 import { usePanelActivity } from "./panelActivity";
 
 export function usePanelForeground(panelApi?: PanelRenderCtx["api"]): boolean {
@@ -49,10 +50,11 @@ export function usePanelForeground(panelApi?: PanelRenderCtx["api"]): boolean {
    * 也能立刻拿到正确值。
    */
   const [foreground, setForeground] = useState(true);
+  const documentVisible = useDocumentVisible();
 
   // 订阅口只有一处（D212）：激活与可见两个维度都回调，本钩子只取 `isVisible`——
   // 判据里出现 `isActive` 就是上面那个坑，`pnpm check:panels` 断言它不出现。
   usePanelActivity(panelApi, ({ isVisible }) => setForeground(isVisible));
 
-  return foreground;
+  return foreground && documentVisible;
 }

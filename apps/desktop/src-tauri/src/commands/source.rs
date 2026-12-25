@@ -383,15 +383,18 @@ pub(crate) fn source_health(
         // 可疑的那些发起扫描（用户口径：跨源相册不惊动健康大源）。
         let mut suspect_album_source_ids: std::collections::BTreeMap<String, Vec<String>> =
             std::collections::BTreeMap::new();
-        for album in db.list_albums(&repo_id)? {
-            let mut suspects = Vec::new();
-            for source_id in db.list_album_member_source_ids(album.id.as_str())? {
-                if invalid_sources.iter().any(|id| id == &source_id) {
-                    suspects.push(source_id);
+        // 仅在存在路径失效源时才查相册成员源映射，消除健康状态下的 N+1 查询。
+        if !invalid_sources.is_empty() {
+            for album in db.list_albums(&repo_id)? {
+                let mut suspects = Vec::new();
+                for source_id in db.list_album_member_source_ids(album.id.as_str())? {
+                    if invalid_sources.iter().any(|id| id == &source_id) {
+                        suspects.push(source_id);
+                    }
                 }
-            }
-            if !suspects.is_empty() {
-                suspect_album_source_ids.insert(album.id.as_str().to_string(), suspects);
+                if !suspects.is_empty() {
+                    suspect_album_source_ids.insert(album.id.as_str().to_string(), suspects);
+                }
             }
         }
         Ok(SourceHealthResult {

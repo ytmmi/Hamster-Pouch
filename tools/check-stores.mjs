@@ -29,6 +29,9 @@ const STORES = [
   ["apps/desktop/src/app_ui/core/panelMarksStore.ts", "createStore"],
   ["apps/desktop/src/app_ui/core/albumStore.ts", "createStore"],
   ["apps/desktop/src/app_ui/core/programStore.ts", "createStore"],
+  ["apps/desktop/src/app_ui/core/windowLifecycleStore.ts", "createStore"],
+  ["apps/desktop/src/app_ui/core/selectionStore.ts", "createStore"],
+  ["apps/desktop/src/app_ui/core/statusStore.ts", "createStore"],
   ["apps/desktop/src/app_ui/panels/bookpreview/bookCoverCache.ts", "createStore"],
 ];
 

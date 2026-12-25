@@ -527,6 +527,10 @@ impl RepoDb {
         if prefix.is_empty() {
             return self.list_files_for_scan(source_id);
         }
+        // 使用左闭右开范围 `[prefix/, prefix0)` 命中 `idx_files_source_path(source_id, relative_path)`。
+        // ASCII `'/'` = 47, `'0'` = 48，严格等价于以 `prefix/` 开头。
+        let lower = format!("{prefix}/");
+        let upper = format!("{prefix}0");
         let mut stmt = self
             .conn()
             .prepare(
@@ -534,12 +538,11 @@ impl RepoDb {
                         c.color_json, f.missing_status, f.thumb_status, f.perceptual_hash,
                         f.perceptual_hash_algo_version
                  FROM files f LEFT JOIN color_refs c ON c.file_id = f.id
-                 WHERE f.source_id = ?1 AND substr(f.relative_path, 1, ?3) = ?2 || '/'",
+                 WHERE f.source_id = ?1 AND f.relative_path >= ?2 AND f.relative_path < ?3",
             )
             .map_err(|e| store_err("查询子树扫描准备行", e))?;
-        let prefix_len = prefix.chars().count() as i64 + 1;
         let mut rows = stmt
-            .query_map(params![source_id, prefix, prefix_len], |row| {
+            .query_map(params![source_id, lower, upper], |row| {
                 Ok(ScanPrepareRow {
                     id: row.get(0)?,
                     relative_path: row.get(1)?,
@@ -641,25 +644,20 @@ impl RepoDb {
     ) -> HpResult<(Vec<FileIndexRow>, Option<FileQueryCursor>)> {
         require_nonempty(repo_id, "仓库 ID")?;
         let limit = limit.clamp(1, FILE_QUERY_MAX_LIMIT);
-        let dir_pattern = filter
-            .dir_prefix
-            .filter(|p| !p.trim().is_empty())
-            .map(|p| format!("{}/%", escape_like(p.trim_matches('/'))));
-        // 媒体类型集合 → **六个固定旗标**（与 `query_album_members_page` 同一手法）：
-        // 这样 SQL 是静态的、参数个数固定，不必按集合长度拼 `IN (...)` 并把游标参数的
-        // 编号整体挪位（`?N` 是手写的，动态长度会让人算错）。
+        let dir_bounds = filter.dir_prefix.filter(|p| !p.trim().is_empty()).map(|p| {
+            let clean = p.trim_matches('/').replace('\\', "/");
+            (format!("{clean}/"), format!("{clean}0"))
+        });
+        let (dir_lower, dir_upper) = match dir_bounds {
+            Some((lo, hi)) => (Some(lo), Some(hi)),
+            None => (None, None),
+        };
+        // 媒体类型集合 → 固定旗标：SQL 静态、参数个数固定。
         let want_image = filter.media_types.contains(&MediaType::Image) as i64;
         let want_video = filter.media_types.contains(&MediaType::Video) as i64;
         let want_audio = filter.media_types.contains(&MediaType::Audio) as i64;
         let want_text = filter.media_types.contains(&MediaType::Text) as i64;
         let want_pdf = filter.media_types.contains(&MediaType::Pdf) as i64;
-        // **`program` 这一旗标不能少**（2026-12-10 真机实测抓到的缺陷）：
-        // 少它 ⇒ 只筛 `program` 时**五个旗标全是 0** ⇒ 命中 SQL 里
-        // 「`?2..?6` 全为 0 ⇒ 不筛」那一支 ⇒ **`program.list` 把库里所有文件都当成程序返回**
-        // （实测一次返回 500 条，而当时只登记了 1 个程序——程序预览面板里全是普通文件）。
-        //
-        // 为什么它当初不在：程序这一档是 D262 才加的，而 `query_files` 的旗标集合
-        // 从那时起就没跟着加。**"少一个取值"在这里不是"少一个选项"，而是"这一档永远筛不出来"**。
         let want_program = filter.media_types.contains(&MediaType::Program) as i64;
         let want_archive = filter.media_types.contains(&MediaType::Archive) as i64;
         let want_folder = filter.media_types.contains(&MediaType::Folder) as i64;
@@ -686,7 +684,7 @@ impl RepoDb {
                     OR (?15 = 1 AND f.media_type = 'archive')
                     OR (?16 = 1 AND f.media_type = 'folder'))
                AND (?7 IS NULL OR f.source_id = ?7)
-               AND (?8 IS NULL OR f.relative_path LIKE ?8 ESCAPE '\\')
+               AND (?8 IS NULL OR (f.relative_path >= ?8 AND f.relative_path < ?17))
                AND (?9 = 0 OR {after})
                AND {excluded}
              ORDER BY f.relative_path, f.source_id, f.id
@@ -709,17 +707,17 @@ impl RepoDb {
                     want_text,
                     want_pdf,
                     filter.source_id,
-                    dir_pattern,
+                    dir_lower,
                     if cursor.is_empty() { 0 } else { 1 },
                     cursor.relative_path,
                     cursor.source_id,
                     cursor.id,
                     limit + 1,
-                    // `?14` = `want_program`, `?15` = `want_archive`, `?16` = `want_folder`：**放在最后**，
-                    // 不去动 `?2..?13` 的编号。
+                    // `?14` = `want_program`, `?15` = `want_archive`, `?16` = `want_folder`, `?17` = `dir_upper`
                     want_program,
                     want_archive,
-                    want_folder
+                    want_folder,
+                    dir_upper
                 ],
                 row_to_file,
             )
@@ -807,7 +805,7 @@ impl RepoDb {
         Ok(())
     }
 
-    /// 批量增删标记（图书预览的右键入口用；返回实际改动的文件数）。
+    /// 批量增删标记（图书预览的右键入口用；单事务提交，返回实际改动的文件数）。
     ///
     /// `add` / `remove` 各自幂等，因此重复点击不会累积出重复行，
     /// "打上已打上的标记"也不算失败（与 `file.trash` 对不存在的 id 静默跳过同口径）。
@@ -817,20 +815,54 @@ impl RepoDb {
         add: &[String],
         remove: &[String],
     ) -> HpResult<u64> {
-        let mut changed = 0u64;
-        for file_id in file_ids {
-            let before = self.list_file_marks(file_id)?.len();
-            for mark in add {
-                self.add_file_mark(file_id, mark)?;
+        if file_ids.is_empty() || (add.is_empty() && remove.is_empty()) {
+            return Ok(0);
+        }
+        self.begin_write_batch()?;
+        let result = (|| -> HpResult<u64> {
+            let mut changed = 0u64;
+            for file_id in file_ids {
+                let mut touched = false;
+                for mark in add {
+                    let n = self
+                        .conn()
+                        .execute(
+                            "INSERT OR IGNORE INTO file_marks (file_id, mark, added_at) VALUES (?1, ?2, ?3)",
+                            params![file_id, mark, now_iso()],
+                        )
+                        .map_err(|e| store_err("写入文件标记", e))?;
+                    if n > 0 {
+                        touched = true;
+                    }
+                }
+                for mark in remove {
+                    let n = self
+                        .conn()
+                        .execute(
+                            "DELETE FROM file_marks WHERE file_id = ?1 AND mark = ?2",
+                            params![file_id, mark],
+                        )
+                        .map_err(|e| store_err("移除文件标记", e))?;
+                    if n > 0 {
+                        touched = true;
+                    }
+                }
+                if touched {
+                    changed += 1;
+                }
             }
-            for mark in remove {
-                self.remove_file_mark(file_id, mark)?;
+            Ok(changed)
+        })();
+        match result {
+            Ok(changed) => {
+                self.commit_write_batch()?;
+                Ok(changed)
             }
-            if self.list_file_marks(file_id)?.len() != before {
-                changed += 1;
+            Err(err) => {
+                let _ = self.rollback_write_batch();
+                Err(err)
             }
         }
-        Ok(changed)
     }
 
     /// 级联删除仓库内所有对象（文件/程序）上的指定标记，返回移除的关联行数。
@@ -1025,18 +1057,6 @@ impl RepoDb {
             .query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))
             .map_err(|e| store_err("统计文件数", e))
     }
-}
-
-/// 转义 SQL `LIKE` 通配符（配合 `ESCAPE '\'`）。
-fn escape_like(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        if matches!(ch, '\\' | '%' | '_') {
-            out.push('\\');
-        }
-        out.push(ch);
-    }
-    out
 }
 
 /// 文件行映射：`FILE_COLUMNS_F` 的列顺序 → [`FileIndexRow`]。

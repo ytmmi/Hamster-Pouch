@@ -46,6 +46,8 @@ const REPO_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/repo/0023_work_profiles.sql"),
     // 文件收藏表（file_favorites）：与评分/标记/标签正交的收藏集合。
     include_str!("../migrations/repo/0024_file_favorites.sql"),
+    // 高频查询复合索引（只增不改表结构、不动存量数据）。
+    include_str!("../migrations/repo/0025_perf_indexes.sql"),
 ];
 
 /// `repo_meta` 里「某源派生参数版本」的键名前缀。
@@ -115,18 +117,48 @@ impl RepoDb {
         Self::open_inner(path)
     }
 
+    /// 以只读方式打开已有仓库库（供 WAL 只读连接池使用；不跑迁移、不写 `repo_meta`）。
+    pub fn open_readonly(path: impl AsRef<Path>) -> HpResult<Self> {
+        let path = path.as_ref();
+        if !path.exists() {
+            return Err(HpError::NotFound(format!(
+                "仓库库文件不存在: {}",
+                path.display()
+            )));
+        }
+        let conn = hp_db::Db::open_repo_readonly(path, "以只读方式打开仓库库")?;
+        Ok(Self { conn })
+    }
+
+    /// 主动收缩 SQLite 页缓存内存（切库、大查询/扫描结束或闲置时调用）。
+    pub fn shrink_memory(&self) {
+        self.conn.shrink_memory();
+    }
+
+    /// 触发 SQLite `PRAGMA optimize` 更新查询统计。
+    pub fn optimize(&self) {
+        self.conn.optimize();
+    }
+
     fn open_inner(path: &Path) -> HpResult<Self> {
         // 扫描线程持有**独立连接**（不占用主连接的锁以免整个 UI 被长扫描堵住），
         // 因此同一仓库库可能存在两个连接；给写冲突留出等待窗口，避免直接 SQLITE_BUSY。
-        // WAL / busy_timeout / 外键三件套由 `PragmaSet::REPO` 一处声明（hp-db，D185）。
+        // WAL / synchronous / busy_timeout / 外键 / 低内存缓存由 `PragmaSet::REPO` 一处声明（hp-db，D185）。
         let mut conn = hp_db::Db::open(path, hp_db::PragmaSet::REPO, "打开仓库库")?;
         conn.apply_migrations(REPO_MIGRATIONS)?;
         // 打开即把低版本蓝图文档一次性迁移到当前版本并回写（RFC 0007 / D52）。
-        crate::blueprint_repo::migrate_blueprint_documents(conn.as_conn_mut())?;
-        // 版本的**唯一权威**是 `PRAGMA user_version`（database-schema.md 第 5 节）；
-        // `repo_meta.schema_version` 只是镜像键，必须在**新建与打开两条路径的唯一汇合点**回写，
-        // 否则升级过的库会与权威值分叉（缺陷 0006）。此处不能下沉到 `hp_db::Db::apply_migrations`：
-        // 那个执行器由四个库共用，且只有仓库库有 `repo_meta`。
+        // 仅在确有低版本行时才开启写事务，避免 `source_watch::flush` / 定时巡检产生无谓 WAL 写入。
+        let needs_bp_migrate: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM blueprints WHERE schema_version < ?1)",
+                params![hp_core::blueprint::BLUEPRINT_SCHEMA_VERSION],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|n| n != 0)
+            .unwrap_or(true);
+        if needs_bp_migrate {
+            crate::blueprint_repo::migrate_blueprint_documents(conn.as_conn_mut())?;
+        }
         let db = Self { conn };
         db.sync_schema_version_meta()?;
         Ok(db)
@@ -134,9 +166,12 @@ impl RepoDb {
 
     /// 以 `PRAGMA user_version` 为准回写 `repo_meta.schema_version` 镜像键。
     ///
-    /// 幂等：每次打开都写一次，值恒等于权威版本。镜像键**不得**被当作版本依据读取。
+    /// 仅在镜像值缺失或与权威值不一致时写入，避免每次只读巡检/监听开库产生 WAL 写事务。
     fn sync_schema_version_meta(&self) -> HpResult<()> {
         let version = self.schema_version()?.to_string();
+        if self.meta("schema_version")?.as_deref() == Some(version.as_str()) {
+            return Ok(());
+        }
         self.set_meta("schema_version", &version)
     }
 

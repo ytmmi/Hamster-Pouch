@@ -45,7 +45,8 @@ check(
 check(
   "面板设置热加载走多条独立触发源（唯一实现 useSettingReload：本地广播 + 后端事件 + 焦点 + 面板激活）",
   /export function useSettingReload\(/.test(settingValueSrc) &&
-    /useSettingReload\(reload, panelApi\)/.test(settingValueSrc) &&
+    (/useSettingReload\(reload, panelApi\)/.test(settingValueSrc) ||
+      /subscribeSettingKey\(/.test(settingValueSrc)) &&
     /subscribeSettingChanged\(/.test(settingValueSrc) &&
     /listenHp\("setting\.changed"/.test(settingValueSrc) &&
     /window\.addEventListener\("focus"/.test(settingValueSrc) &&

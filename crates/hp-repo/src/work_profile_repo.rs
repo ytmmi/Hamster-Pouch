@@ -250,88 +250,91 @@ impl RepoDb {
         })
     }
 
-    /// 批量汇总一组作品的阅读次数、总时长与最新进度（供预览列表避免 N+1 IPC）。
+    /// 批量汇总一组作品的阅读次数、总时长与最新进度（分块查询避免 `too many SQL variables`）。
     pub fn get_reading_stats_batch(
         &self,
         file_ids: &[String],
     ) -> HpResult<std::collections::HashMap<String, ReadingStatsSummary>> {
         use std::collections::HashMap;
+        const CHUNK_SIZE: usize = 400;
         let mut out: HashMap<String, ReadingStatsSummary> = HashMap::new();
         if file_ids.is_empty() {
             return Ok(out);
         }
-        let placeholders = (1..=file_ids.len())
-            .map(|i| format!("?{i}"))
-            .collect::<Vec<_>>()
-            .join(", ");
+        for chunk in file_ids.chunks(CHUNK_SIZE) {
+            let placeholders = (1..=chunk.len())
+                .map(|i| format!("?{i}"))
+                .collect::<Vec<_>>()
+                .join(", ");
 
-        let agg_sql = format!(
-            "SELECT file_id, COUNT(*), COALESCE(SUM(duration_sec), 0)
-             FROM reading_sessions
-             WHERE file_id IN ({placeholders})
-             GROUP BY file_id"
-        );
-        let mut stmt = self
-            .conn()
-            .prepare(&agg_sql)
-            .map_err(|e| store_err("批量统计阅读次数", e))?;
-        let agg_rows = stmt
-            .query_map(rusqlite::params_from_iter(file_ids.iter()), |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, i64>(2)?,
-                ))
-            })
-            .map_err(|e| store_err("读取批量阅读统计", e))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| store_err("解析批量阅读统计", e))?;
-        for (fid, cnt, dur) in agg_rows {
-            out.insert(
-                fid,
-                ReadingStatsSummary {
-                    read_count: cnt.max(0) as u64,
-                    total_duration_sec: dur.max(0) as u64,
-                    ..ReadingStatsSummary::default()
-                },
-            );
-        }
-
-        let latest_sql = format!(
-            "SELECT rs.file_id, rs.chapter_key, rs.page_index, rs.page_count, rs.progress, rs.ended_at
-             FROM reading_sessions rs
-             INNER JOIN (
-                 SELECT file_id, MAX(rowid) AS max_rowid
+            let agg_sql = format!(
+                "SELECT file_id, COUNT(*), COALESCE(SUM(duration_sec), 0)
                  FROM reading_sessions
                  WHERE file_id IN ({placeholders})
-                 GROUP BY file_id
-             ) latest ON rs.file_id = latest.file_id AND rs.rowid = latest.max_rowid"
-        );
-        let mut stmt2 = self
-            .conn()
-            .prepare(&latest_sql)
-            .map_err(|e| store_err("批量查询最新阅读位置", e))?;
-        let latest_rows = stmt2
-            .query_map(rusqlite::params_from_iter(file_ids.iter()), |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, Option<i64>>(3)?,
-                    row.get::<_, f64>(4)?,
-                    row.get::<_, String>(5)?,
-                ))
-            })
-            .map_err(|e| store_err("读取批量最新阅读位置", e))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| store_err("解析批量最新阅读位置", e))?;
-        for (fid, chapter_key, page_index, page_count, progress, ended_at) in latest_rows {
-            let entry = out.entry(fid).or_default();
-            entry.last_chapter_key = chapter_key;
-            entry.last_page_index = page_index;
-            entry.last_page_count = page_count;
-            entry.last_progress = progress;
-            entry.last_read_at = Some(ended_at);
+                 GROUP BY file_id"
+            );
+            let mut stmt = self
+                .conn()
+                .prepare(&agg_sql)
+                .map_err(|e| store_err("批量统计阅读次数", e))?;
+            let agg_rows = stmt
+                .query_map(rusqlite::params_from_iter(chunk.iter()), |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                })
+                .map_err(|e| store_err("读取批量阅读统计", e))?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| store_err("解析批量阅读统计", e))?;
+            for (fid, cnt, dur) in agg_rows {
+                out.insert(
+                    fid,
+                    ReadingStatsSummary {
+                        read_count: cnt.max(0) as u64,
+                        total_duration_sec: dur.max(0) as u64,
+                        ..ReadingStatsSummary::default()
+                    },
+                );
+            }
+
+            let latest_sql = format!(
+                "SELECT rs.file_id, rs.chapter_key, rs.page_index, rs.page_count, rs.progress, rs.ended_at
+                 FROM reading_sessions rs
+                 INNER JOIN (
+                     SELECT file_id, MAX(rowid) AS max_rowid
+                     FROM reading_sessions
+                     WHERE file_id IN ({placeholders})
+                     GROUP BY file_id
+                 ) latest ON rs.file_id = latest.file_id AND rs.rowid = latest.max_rowid"
+            );
+            let mut stmt2 = self
+                .conn()
+                .prepare(&latest_sql)
+                .map_err(|e| store_err("批量查询最新阅读位置", e))?;
+            let latest_rows = stmt2
+                .query_map(rusqlite::params_from_iter(chunk.iter()), |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, Option<i64>>(3)?,
+                        row.get::<_, f64>(4)?,
+                        row.get::<_, String>(5)?,
+                    ))
+                })
+                .map_err(|e| store_err("读取批量最新阅读位置", e))?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| store_err("解析批量最新阅读位置", e))?;
+            for (fid, chapter_key, page_index, page_count, progress, ended_at) in latest_rows {
+                let entry = out.entry(fid).or_default();
+                entry.last_chapter_key = chapter_key;
+                entry.last_page_index = page_index;
+                entry.last_page_count = page_count;
+                entry.last_progress = progress;
+                entry.last_read_at = Some(ended_at);
+            }
         }
         Ok(out)
     }

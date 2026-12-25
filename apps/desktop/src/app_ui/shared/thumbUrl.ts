@@ -24,15 +24,28 @@ import { assetUrlOrNull } from "./assetUrl";
 import { THUMB_DIM_BASE, thumbBucket, thumbCacheKey } from "./thumbSize";
 import { createUrlResolver } from "./urlCache";
 
-/** 键是「fileId@档」，结果是换好的 asset URL；`null` = 后端明确不可用（无缩略图）。 */
+/** 键是「repoId/fileId@档」（防跨库串图），LRU 上限 600 条（极限低内存策略）。 */
 const thumbUrls = createUrlResolver<[string, string, number], string | null>(
-  (_repoId, fileId, size) => thumbCacheKey(fileId, thumbBucket(size)),
+  (repoId, fileId, size) => `${repoId}/${thumbCacheKey(fileId, thumbBucket(size))}`,
   (repoId, fileId, size) =>
     api
       .thumbGet({ repoId, fileId, size: thumbBucket(size) })
       .then((path): string | null => assetUrlOrNull(path))
       .catch((): null => null),
+  { maxEntries: 600 },
 );
+
+/**
+ * 同步读取缩略图缓存（命中返回 URL 或 `null`，未命中返回 `undefined`）。
+ * 供虚拟化单元格挂载时直接作为初值，消除滚动复用 1 帧白闪。
+ */
+export function peekThumbUrl(
+  repoId: string,
+  fileId: string,
+  size: number = THUMB_DIM_BASE,
+): string | null | undefined {
+  return thumbUrls.peek(repoId, fileId, size);
+}
 
 /**
  * 解析文件缩略图 URL。

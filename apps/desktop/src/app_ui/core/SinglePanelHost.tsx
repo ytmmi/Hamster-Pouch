@@ -26,6 +26,13 @@ export interface SinglePanelHostProps {
   lang?: string | null;
 }
 
+const STATIC_ACTIVE_API = {
+  isActive: true,
+  isVisible: true,
+  onDidActiveChange: () => ({ dispose: () => undefined }),
+  onDidVisibilityChange: () => ({ dispose: () => undefined }),
+} as unknown as PanelRenderCtx["api"];
+
 export function SinglePanelHost({ panelId, repoId, lang }: SinglePanelHostProps): JSX.Element {
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [albumId, setAlbumId] = useState<string | null>(null);
@@ -114,16 +121,9 @@ export function SinglePanelHost({ panelId, repoId, lang }: SinglePanelHostProps)
     ],
   );
 
-  // 独立单面板窗口**没有** dockview 面板 API：用最小替身让面板正常渲染，
-  // 且视为"始终激活"（该窗口只显示这一个面板，没有标签可切换）。
-  const content = panelRender(panelId, {
-    api: {
-      isActive: true,
-      isVisible: true,
-      onDidActiveChange: () => ({ dispose: () => undefined }),
-      onDidVisibilityChange: () => ({ dispose: () => undefined }),
-    } as unknown as PanelRenderCtx["api"],
-  });
+  // 独立单面板窗口没有 dockview 面板 API：复用模块级恒激活替身，避免每次渲染重建对象导致
+  // `usePanelActivity` / `useSettingReload` 反复解绑重挂。
+  const content = panelRender(panelId, { api: STATIC_ACTIVE_API });
 
   return (
     <AppContext.Provider value={ctxValue}>

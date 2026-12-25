@@ -6,7 +6,104 @@
 use crate::AppState;
 use crate::commands::shared::{ApiAsync, api_async, api_from_hp, resolve_file_path, with_repo};
 use hp_core::{HpError, MediaType};
+use std::collections::HashSet;
+use std::sync::{Condvar, Mutex, OnceLock};
 use tauri::State;
+
+/// 缩略图 / 预览后台解码并发闸门（纯 std，零新依赖；只在 `spawn_blocking` 内阻塞）。
+struct DecodeGate {
+    state: Mutex<usize>,
+    limit: usize,
+    cond: Condvar,
+}
+
+impl DecodeGate {
+    fn acquire(&self) -> DecodePermit<'_> {
+        let mut active = match self.state.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        while *active >= self.limit {
+            active = match self.cond.wait(active) {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+        }
+        *active += 1;
+        DecodePermit(self)
+    }
+}
+
+struct DecodePermit<'a>(&'a DecodeGate);
+
+impl Drop for DecodePermit<'_> {
+    fn drop(&mut self) {
+        let mut active = match self.0.state.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        *active = active.saturating_sub(1);
+        self.0.cond.notify_one();
+    }
+}
+
+fn media_decode_gate() -> &'static DecodeGate {
+    static GATE: OnceLock<DecodeGate> = OnceLock::new();
+    GATE.get_or_init(|| DecodeGate {
+        state: Mutex::new(0),
+        limit: std::thread::available_parallelism()
+            .map(|n| n.get().clamp(2, 4))
+            .unwrap_or(2),
+        cond: Condvar::new(),
+    })
+}
+
+/// 同键在途去重（Singleflight）：并发请求同一 `(hash, max_dim)` 或 preview 时只解码一次。
+struct InflightSet {
+    keys: Mutex<HashSet<String>>,
+    cond: Condvar,
+}
+
+impl InflightSet {
+    fn acquire(&self, key: String) -> InflightGuard<'_> {
+        let mut keys = match self.keys.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        while keys.contains(&key) {
+            keys = match self.cond.wait(keys) {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+        }
+        keys.insert(key.clone());
+        InflightGuard { set: self, key }
+    }
+}
+
+struct InflightGuard<'a> {
+    set: &'a InflightSet,
+    key: String,
+}
+
+impl Drop for InflightGuard<'_> {
+    fn drop(&mut self) {
+        let mut keys = match self.set.keys.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        keys.remove(&self.key);
+        self.set.cond.notify_all();
+    }
+}
+
+fn inflight_set() -> &'static InflightSet {
+    static SET: OnceLock<InflightSet> = OnceLock::new();
+    SET.get_or_init(|| InflightSet {
+        keys: Mutex::new(HashSet::new()),
+        cond: Condvar::new(),
+    })
+}
 
 /// 后台线程按需生成缩略图（缓存未命中时才调用；不阻塞 IPC 线程）。
 ///
@@ -274,15 +371,33 @@ pub(crate) async fn thumb_get(
         } else {
             cache.path_for_format(&hash, format)
         };
-        if thumb_path.exists() {
-            hp_media::touch_mtime_throttled(&thumb_path, std::time::Duration::from_secs(600));
+        let check_path = thumb_path.clone();
+        let hit = tauri::async_runtime::spawn_blocking(move || {
+            if check_path.exists() {
+                hp_media::touch_mtime_throttled(&check_path, std::time::Duration::from_secs(600));
+                true
+            } else {
+                false
+            }
+        })
+        .await
+        .unwrap_or(false);
+        if hit {
             return Ok(Some(thumb_path.to_string_lossy().to_string()));
         }
 
-        // 缓存未命中：后台线程按需生成，避免阻塞 IPC 线程。
+        // 缓存未命中：在阻塞线程内做 Singleflight 去重 + 有界解码闸门
+        let flight_key = format!("thumb:{hash}:{max_dim}");
+        let recheck = thumb_path.clone();
         let gen_out = thumb_path.clone();
-        let generated = tauri::async_runtime::spawn_blocking(move || {
-            generate_thumbnail(
+        let (ok, written) = tauri::async_runtime::spawn_blocking(move || {
+            let _flight = inflight_set().acquire(flight_key);
+            if recheck.exists() {
+                hp_media::touch_mtime_throttled(&recheck, std::time::Duration::from_secs(600));
+                return (true, 0u64);
+            }
+            let _permit = media_decode_gate().acquire();
+            let generated = generate_thumbnail(
                 cache,
                 ThumbJob {
                     hash,
@@ -293,14 +408,21 @@ pub(crate) async fn thumb_get(
                     dims,
                     max_dim,
                 },
-            )
+            );
+            if generated && recheck.exists() {
+                let bytes = std::fs::metadata(&recheck).map(|m| m.len()).unwrap_or(0);
+                (true, bytes)
+            } else {
+                (false, 0u64)
+            }
         })
         .await
-        .unwrap_or(false);
+        .unwrap_or((false, 0));
 
-        if generated && thumb_path.exists() {
-            let written = std::fs::metadata(&thumb_path).map(|m| m.len()).unwrap_or(0);
-            state.cache_manager.record_write(written);
+        if ok {
+            if written > 0 {
+                state.cache_manager.record_write(written);
+            }
             Ok(Some(thumb_path.to_string_lossy().to_string()))
         } else {
             Ok(None)
@@ -350,33 +472,55 @@ pub(crate) async fn preview_get(
         };
 
         let preview_path = cache.path_for_preview(&hash);
-        if preview_path.exists() {
-            hp_media::touch_mtime_throttled(&preview_path, std::time::Duration::from_secs(600));
+        let check_path = preview_path.clone();
+        let hit = tauri::async_runtime::spawn_blocking(move || {
+            if check_path.exists() {
+                hp_media::touch_mtime_throttled(&check_path, std::time::Duration::from_secs(600));
+                true
+            } else {
+                false
+            }
+        })
+        .await
+        .unwrap_or(false);
+        if hit {
             return Ok(Some(preview_path.to_string_lossy().to_string()));
         }
 
-        // 缓存未命中：后台线程按需生成（全分辨率解码，不缩放）。
+        let flight_key = format!("preview:{hash}");
+        let recheck = preview_path.clone();
         let gen_out = preview_path.clone();
-        let generated = tauri::async_runtime::spawn_blocking(move || {
-            if cache.ensure_dir_for(&hash).is_err() {
-                return false;
+        let (ok, written) = tauri::async_runtime::spawn_blocking(move || {
+            let _flight = inflight_set().acquire(flight_key);
+            if recheck.exists() {
+                hp_media::touch_mtime_throttled(&recheck, std::time::Duration::from_secs(600));
+                return (true, 0u64);
             }
-            hp_media::generate_image_preview(
+            let _permit = media_decode_gate().acquire();
+            if cache.ensure_dir_for(&hash).is_err() {
+                return (false, 0u64);
+            }
+            let generated = hp_media::generate_image_preview(
                 &src_path,
                 &gen_out,
                 ffmpeg.as_deref(),
                 std::time::Duration::from_secs(60),
             )
-            .is_ok()
+            .is_ok();
+            if generated && recheck.exists() {
+                let bytes = std::fs::metadata(&recheck).map(|m| m.len()).unwrap_or(0);
+                (true, bytes)
+            } else {
+                (false, 0u64)
+            }
         })
         .await
-        .unwrap_or(false);
+        .unwrap_or((false, 0));
 
-        if generated && preview_path.exists() {
-            let written = std::fs::metadata(&preview_path)
-                .map(|m| m.len())
-                .unwrap_or(0);
-            state.cache_manager.record_write(written);
+        if ok {
+            if written > 0 {
+                state.cache_manager.record_write(written);
+            }
             Ok(Some(preview_path.to_string_lossy().to_string()))
         } else {
             Ok(None)

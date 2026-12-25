@@ -137,7 +137,7 @@ impl MediaServer {
     pub(crate) fn start(ffmpeg: Arc<crate::ffmpeg_resolver::FfmpegRuntime>) -> io::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let port = listener.local_addr()?.port();
-        listener.set_nonblocking(true)?;
+        // 使用阻塞 accept()：空闲期间 0 次轮询唤醒（stop() 通过回环 connect 唤醒退出）。
         let token = Uuid::new_v4().simple().to_string();
         let running = Arc::new(AtomicBool::new(true));
         let registry = Arc::new(Mutex::new(MediaRegistry::default()));
@@ -203,6 +203,12 @@ impl MediaServer {
                 existing.bit_depth = bit_depth;
                 return key.clone();
             }
+        }
+        const MAX_REGISTERED_FILES: usize = 64;
+        if reg.files.len() >= MAX_REGISTERED_FILES
+            && let Some(evict_key) = reg.files.keys().next().cloned()
+        {
+            reg.files.remove(&evict_key);
         }
         let key = Uuid::new_v4().simple().to_string();
         reg.files.insert(
@@ -368,14 +374,35 @@ impl MediaServer {
 
     /// 幂等停机：停止监听并强杀全部活跃 FFmpeg 子进程。
     pub(crate) fn stop(&self) {
-        self.running.store(false, Ordering::Release);
+        let was_running = self.running.swap(false, Ordering::AcqRel);
+        if was_running && self.port > 0 {
+            // 唤醒阻塞的 listener.accept()
+            let _ = std::net::TcpStream::connect_timeout(
+                &std::net::SocketAddr::from(([127, 0, 0, 1], self.port)),
+                Duration::from_millis(100),
+            );
+        }
         if let Ok(mut reg) = self.registry.lock() {
             reg.kill_all_children();
+            reg.pgs_frames.clear();
+            reg.pgs_lru.clear();
+            reg.pgs_tracks.clear();
+            reg.pgs_track_lru.clear();
         }
         if let Ok(mut worker) = self.worker.lock()
             && let Some(handle) = worker.take()
         {
             let _ = handle.join();
+        }
+    }
+
+    /// 关闭播放会话时回收 PGS 字幕缓存（极限低内存策略）。
+    pub(crate) fn clear_pgs_caches(&self) {
+        if let Ok(mut reg) = self.registry.lock() {
+            reg.pgs_frames.clear();
+            reg.pgs_lru.clear();
+            reg.pgs_tracks.clear();
+            reg.pgs_track_lru.clear();
         }
     }
 }

@@ -203,6 +203,23 @@ fn watch_loop(
     let mut last_scan: Option<Instant> = None;
     while !stop.load(Ordering::Relaxed) {
         let mut got = false;
+        // 无待处理事件时用较长超时阻塞（低 CPU 唤醒）；有待处理事件时按 TICK 窗口等静默。
+        let wait = if pending.is_empty() && change_at.is_none() {
+            Duration::from_millis(800)
+        } else {
+            TICK
+        };
+        match watcher.recv_timeout(wait) {
+            Ok(Ok(event)) => {
+                if is_relevant_event(&event) {
+                    pending.extend(event.paths);
+                    got = true;
+                }
+            }
+            Ok(Err(e)) => diag_log(&format!("[watch] 监听出错 {source_id}: {e}")),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
         while let Some(item) = watcher.try_recv() {
             match item {
                 Ok(event) => {
@@ -247,7 +264,6 @@ fn watch_loop(
                 }
             }
         }
-        std::thread::sleep(TICK);
     }
 }
 

@@ -26,9 +26,8 @@
 //! 调度线程本身很轻：每 `TICK` 醒一次，读库算一下「有没有到期的源」，没有就继续睡。
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hp_repo::RepoDb;
 
@@ -45,10 +44,50 @@ const TICK: Duration = Duration::from_secs(5 * 60);
 /// 让它们先跑完；同时让"刚打开就关掉"的短命会话不触发任何扫描。
 const STARTUP_DELAY: Duration = Duration::from_secs(60);
 
+/// 停止信号：`Mutex<bool>` + `Condvar`，休眠期间 0 CPU 轮询唤醒。
+struct StopSignal {
+    stopped: Mutex<bool>,
+    cond: Condvar,
+}
+
+impl StopSignal {
+    fn new() -> Self {
+        Self {
+            stopped: Mutex::new(false),
+            cond: Condvar::new(),
+        }
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.stopped.lock().map(|g| *g).unwrap_or(true)
+    }
+
+    fn notify_stop(&self) {
+        if let Ok(mut g) = self.stopped.lock() {
+            *g = true;
+            self.cond.notify_all();
+        }
+    }
+
+    fn wait_timeout(&self, total: Duration) -> bool {
+        let Ok(guard) = self.stopped.lock() else {
+            return false;
+        };
+        if *guard {
+            return false;
+        }
+        let (guard, _) = match self.cond.wait_timeout_while(guard, total, |s| !*s) {
+            Ok(pair) => pair,
+            Err(_) => return false,
+        };
+        !*guard
+    }
+}
+
 /// 进程内单例：同一时刻最多一个兜底调度线程。
 #[derive(Default)]
 pub(crate) struct VerifySchedule {
-    running: Mutex<Option<Arc<AtomicBool>>>,
+    running: Mutex<Option<Arc<StopSignal>>>,
 }
 
 /// 全局实例（与 `source_watch::service()` 同款：生命周期跟仓库开关走，不进 `AppState`）。
@@ -67,7 +106,7 @@ impl VerifySchedule {
         if guard.is_some() {
             return;
         }
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(StopSignal::new());
         *guard = Some(Arc::clone(&stop));
         let app = app.clone();
         let repo_path = repo_path.to_path_buf();
@@ -87,8 +126,8 @@ impl VerifySchedule {
             Ok(g) => g,
             Err(_) => return,
         };
-        if let Some(flag) = guard.take() {
-            flag.store(true, Ordering::Relaxed);
+        if let Some(signal) = guard.take() {
+            signal.notify_stop();
         }
     }
 }
@@ -97,17 +136,16 @@ fn schedule_loop(
     app: tauri::AppHandle,
     repo_path: PathBuf,
     repo_id: String,
-    stop: Arc<AtomicBool>,
+    stop: Arc<StopSignal>,
 ) {
-    // 分片睡：一次睡满 `TICK` 会让关库要等 5 分钟才收手，看着像进程卡住。
-    if !sleep_unless_stopped(STARTUP_DELAY, &stop) {
+    if !stop.wait_timeout(STARTUP_DELAY) {
         return;
     }
-    while !stop.load(Ordering::Relaxed) {
+    while !stop.is_stopped() {
         if let Err(e) = tick(&app, &repo_path, &repo_id) {
             diag_log(&format!("[verify] 兜底检查失败: {e}"));
         }
-        if !sleep_unless_stopped(TICK, &stop) {
+        if !stop.wait_timeout(TICK) {
             return;
         }
     }
@@ -115,7 +153,7 @@ fn schedule_loop(
 
 /// 一次检查：找出最久没校验的已挂载源，到期就请它跑一次增量扫描。
 fn tick(app: &tauri::AppHandle, repo_path: &Path, repo_id: &str) -> Result<(), String> {
-    let db = RepoDb::open(repo_path).map_err(|e| format!("打开仓库库失败: {e}"))?;
+    let db = RepoDb::open_readonly(repo_path).map_err(|e| format!("打开仓库库失败: {e}"))?;
     let sources = db
         .list_mounted_sources(repo_id)
         .map_err(|e| format!("读取已挂载源失败: {e}"))?;
@@ -170,18 +208,6 @@ fn request_verify_scan(app: &tauri::AppHandle, source_id: &str) -> Result<String
     };
     crate::commands::source::start_source_scan(&state, app, source_id, false)
         .map_err(|e| e.to_string())
-}
-
-/// 从现在起睡 `total`，但每 200 ms 检查一次停止开关；返回 `false` 表示该收手了。
-fn sleep_unless_stopped(total: Duration, stop: &AtomicBool) -> bool {
-    let deadline = Instant::now() + total;
-    while Instant::now() < deadline {
-        if stop.load(Ordering::Relaxed) {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    !stop.load(Ordering::Relaxed)
 }
 
 /// 当前时间（epoch 毫秒）。

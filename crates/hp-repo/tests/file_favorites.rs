@@ -32,7 +32,7 @@ fn make_audio(id: &str, source_id: &SourceId, name: &str) -> FileIndexRow {
 fn favorites_crud_batch_and_cascade() {
     let dir = tempfile::tempdir().expect("创建临时目录失败");
     let mut db = RepoDb::create(dir.path().join("repo.sqlite3"), "音乐测试库").expect("建库失败");
-    assert_eq!(db.schema_version().expect("读版本失败"), 24);
+    assert_eq!(db.schema_version().expect("读版本失败"), 25);
 
     let src = db
         .mount_source("r1", "D:/music", Some("音乐"), None)

@@ -47,6 +47,14 @@ impl SourceWatcher {
     pub fn recv(&self) -> Option<notify::Result<Event>> {
         self.rx.recv().ok()
     }
+
+    /// 带超时阻塞获取下一个文件事件（消除上层 `try_recv` + `sleep` 轮询）。
+    pub fn recv_timeout(
+        &self,
+        timeout: std::time::Duration,
+    ) -> Result<notify::Result<Event>, std::sync::mpsc::RecvTimeoutError> {
+        self.rx.recv_timeout(timeout)
+    }
 }
 
 /// 该事件值不值得处理：**访问类**（打开/读/关闭）一律丢弃。

@@ -50,6 +50,7 @@ const metas = createUrlResolver<[string, string], BookDisplayMeta>(
         }),
       )
       .catch((): BookDisplayMeta => EMPTY_META),
+  { maxEntries: 256 },
 );
 
 /** 读取一本书的元数据（带缓存与去重）；任何失败都降级为"没有元数据"。 */

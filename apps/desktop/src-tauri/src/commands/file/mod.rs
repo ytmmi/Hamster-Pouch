@@ -56,19 +56,21 @@ pub(crate) fn file_metadata(
     file_id: String,
     state: State<AppState>,
 ) -> ApiResponse<FileMetadataResult> {
-    let outcome = with_repo(&state, &repo_id, |db| {
-        let file = db
-            .get_file(&file_id)?
-            .ok_or_else(|| HpError::NotFound(format!("文件不存在: {file_id}")))?;
+    // 仅在持锁内取索引行与绝对路径，EXIF 磁盘 IO 放在锁外执行。
+    let outcome = (|| -> HpResult<FileMetadataResult> {
+        let (file, abs_path) = with_repo(&state, &repo_id, |db| {
+            let file = db
+                .get_file(&file_id)?
+                .ok_or_else(|| HpError::NotFound(format!("文件不存在: {file_id}")))?;
+            let abs_path = if file.media_type == MediaType::Image {
+                resolve_file_path(db, &file).ok()
+            } else {
+                None
+            };
+            Ok((file, abs_path))
+        })?;
 
-        let exif_json = if file.media_type == MediaType::Image {
-            resolve_file_path(db, &file)
-                .ok()
-                .and_then(|path| extract_exif(&path).ok())
-                .map(|e| e.raw_json)
-        } else {
-            None
-        };
+        let exif_json = abs_path.and_then(|path| extract_exif(&path).ok().map(|e| e.raw_json));
 
         Ok(FileMetadataResult {
             id: file.id.as_str().to_string(),
@@ -85,7 +87,7 @@ pub(crate) fn file_metadata(
             width: file.width,
             height: file.height,
         })
-    });
+    })();
     api_from_hp(outcome)
 }
 

@@ -7,7 +7,7 @@
  * （`docs/spec/control-standard.md`），插件不得创建自由 React 组件（D44/RFC 0010 决策 2）。
  */
 
-import { useMemo, useSyncExternalStore, type FC, type JSX } from "react";
+import { lazy, Suspense, useMemo, useSyncExternalStore, type FC, type JSX } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 
 import {
@@ -21,32 +21,78 @@ import {
 
 import type { Translate, TranslationKey } from "../i18n";
 import { AlbumPanel } from "../panels/AlbumPanel";
-import { AiAssistantPanel } from "../panels/AiAssistantPanel";
-import { BlueprintPanel } from "../panels/BlueprintPanel";
-import { BookPreviewPanel } from "../panels/bookpreview/BookPreviewPanel";
-import { BookProfilePanel } from "../panels/bookprofile/BookProfilePanel";
-import { BookReaderPanel } from "../panels/bookreader/BookReaderPanel";
-import { ColorPanel } from "../panels/ColorPanel";
-import { ImageViewerPanel } from "../panels/imageviewer/ImageViewerPanel";
-import { MangaPreviewPanel } from "../panels/mangapreview/MangaPreviewPanel";
-import { MangaProfilePanel } from "../panels/mangaprofile/MangaProfilePanel";
-import { MangaReaderPanel } from "../panels/mangareader/MangaReaderPanel";
-import { MediaPlayerPanel } from "../panels/MediaPlayerPanel";
-import { MusicPlayerPanel } from "../panels/MusicPlayerPanel";
-import { MusicPreviewPanel } from "../panels/musicpreview/MusicPreviewPanel";
 import { MediaPreviewPanel } from "../panels/MediaPreviewPanel";
 import { MetadataPanel } from "../panels/MetadataPanel";
-import { PluginPanel } from "../panels/PluginPanel";
-import { PluginPanelHost } from "../panels/PluginPanelHost";
-import { ProgramPreviewPanel } from "../panels/programpreview/ProgramPreviewPanel";
-import { ProgramProfilePanel } from "../panels/programprofile/ProgramProfilePanel";
 import { RepoPanel } from "../panels/RepoPanel";
 import { SourcePanel } from "../panels/SourcePanel";
-import { StatsPanel } from "../panels/stats/StatsPanel";
 import { TagRatingPanel } from "../panels/TagRatingPanel";
-import { TagTablePanel } from "../panels/TagTablePanel";
-import { TaskPanel } from "../panels/TaskPanel";
 import { ViewerPanel } from "../panels/ViewerPanel";
+
+// 非首屏面板按需代码分割（降低启动包体与初始解析内存，完全兼容 dockview-react 与 check:panels）。
+const AiAssistantPanel = lazy(() =>
+  import("../panels/AiAssistantPanel").then((m) => ({ default: m.AiAssistantPanel })),
+);
+const BlueprintPanel = lazy(() =>
+  import("../panels/BlueprintPanel").then((m) => ({ default: m.BlueprintPanel })),
+);
+const BookPreviewPanel = lazy(() =>
+  import("../panels/bookpreview/BookPreviewPanel").then((m) => ({ default: m.BookPreviewPanel })),
+);
+const BookProfilePanel = lazy(() =>
+  import("../panels/bookprofile/BookProfilePanel").then((m) => ({ default: m.BookProfilePanel })),
+);
+const BookReaderPanel = lazy(() =>
+  import("../panels/bookreader/BookReaderPanel").then((m) => ({ default: m.BookReaderPanel })),
+);
+const ColorPanel = lazy(() =>
+  import("../panels/ColorPanel").then((m) => ({ default: m.ColorPanel })),
+);
+const ImageViewerPanel = lazy(() =>
+  import("../panels/imageviewer/ImageViewerPanel").then((m) => ({ default: m.ImageViewerPanel })),
+);
+const MangaPreviewPanel = lazy(() =>
+  import("../panels/mangapreview/MangaPreviewPanel").then((m) => ({ default: m.MangaPreviewPanel })),
+);
+const MangaProfilePanel = lazy(() =>
+  import("../panels/mangaprofile/MangaProfilePanel").then((m) => ({ default: m.MangaProfilePanel })),
+);
+const MangaReaderPanel = lazy(() =>
+  import("../panels/mangareader/MangaReaderPanel").then((m) => ({ default: m.MangaReaderPanel })),
+);
+const MediaPlayerPanel = lazy(() =>
+  import("../panels/MediaPlayerPanel").then((m) => ({ default: m.MediaPlayerPanel })),
+);
+const MusicPlayerPanel = lazy(() =>
+  import("../panels/MusicPlayerPanel").then((m) => ({ default: m.MusicPlayerPanel })),
+);
+const MusicPreviewPanel = lazy(() =>
+  import("../panels/musicpreview/MusicPreviewPanel").then((m) => ({ default: m.MusicPreviewPanel })),
+);
+const PluginPanel = lazy(() =>
+  import("../panels/PluginPanel").then((m) => ({ default: m.PluginPanel })),
+);
+const PluginPanelHost = lazy(() =>
+  import("../panels/PluginPanelHost").then((m) => ({ default: m.PluginPanelHost })),
+);
+const ProgramPreviewPanel = lazy(() =>
+  import("../panels/programpreview/ProgramPreviewPanel").then((m) => ({
+    default: m.ProgramPreviewPanel,
+  })),
+);
+const ProgramProfilePanel = lazy(() =>
+  import("../panels/programprofile/ProgramProfilePanel").then((m) => ({
+    default: m.ProgramProfilePanel,
+  })),
+);
+const StatsPanel = lazy(() =>
+  import("../panels/stats/StatsPanel").then((m) => ({ default: m.StatsPanel })),
+);
+const TagTablePanel = lazy(() =>
+  import("../panels/TagTablePanel").then((m) => ({ default: m.TagTablePanel })),
+);
+const TaskPanel = lazy(() =>
+  import("../panels/TaskPanel").then((m) => ({ default: m.TaskPanel })),
+);
 
 /**
  * 面板渲染所需的 dockview 运行时信息。
@@ -179,7 +225,7 @@ export function panelTitle(id: string, t: Translate): string {
 /** 面板渲染（无 dockview 上下文；供独立窗口 `SinglePanelHost` 等宿主使用）。 */
 export function panelRender(id: string, ctx: PanelRenderCtx): JSX.Element | null {
   const def = allPanelDefs().find((p) => p.id === id);
-  return def ? def.render(ctx) : null;
+  return def ? <Suspense fallback={null}>{def.render(ctx)}</Suspense> : null;
 }
 
 /** dockview 组件表（内置 17 个；与 `PANEL_DEFS` 一一对应）。 */
@@ -200,7 +246,7 @@ function buildComponents(defs: PanelDef[]): Record<string, FC<IDockviewPanelProp
       // 「自己是不是当前激活标签」的面板（媒体播放器）能正确显隐原生子窗口。
       const Component: FC<IDockviewPanelProps> = (props) => (
         <div className="hp-panel-shell" data-panel-id={def.id}>
-          {def.render({ api: props.api })}
+          <Suspense fallback={null}>{def.render({ api: props.api })}</Suspense>
         </div>
       );
       Component.displayName = `DockPanel_${def.id}`;

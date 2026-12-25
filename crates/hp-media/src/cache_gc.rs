@@ -84,7 +84,7 @@ fn is_priority_entry(root: &Path, path: &Path, policy: &CachePartitionPolicy) ->
     false
 }
 
-fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
+fn walk_files(dir: &Path, out: &mut Vec<(PathBuf, Option<fs::Metadata>)>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -96,7 +96,8 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
         if ft.is_dir() {
             walk_files(&path, out);
         } else if ft.is_file() && !is_temp_file(&path) {
-            out.push(path);
+            let meta = entry.metadata().ok();
+            out.push((path, meta));
         }
     }
 }
@@ -130,9 +131,10 @@ pub fn stat_partition(root: &Path) -> PartitionStats {
     let mut paths = Vec::new();
     walk_files(root, &mut paths);
     let mut stats = PartitionStats::default();
-    for path in paths {
-        let Ok(meta) = fs::metadata(&path) else {
-            continue;
+    for (path, cached_meta) in paths {
+        let meta = match cached_meta.or_else(|| fs::metadata(&path).ok()) {
+            Some(m) => m,
+            None => continue,
         };
         stats.file_count += 1;
         stats.total_bytes = stats.total_bytes.saturating_add(meta.len());
@@ -158,9 +160,10 @@ pub fn sweep_partition(policy: &CachePartitionPolicy, now: SystemTime) -> GcRepo
 
     let mut entries = Vec::with_capacity(paths.len());
     let mut total_bytes: u64 = 0;
-    for path in paths {
-        let Ok(meta) = fs::metadata(&path) else {
-            continue;
+    for (path, cached_meta) in paths {
+        let meta = match cached_meta.or_else(|| fs::metadata(&path).ok()) {
+            Some(m) => m,
+            None => continue,
         };
         let size = meta.len();
         let mtime = meta.modified().unwrap_or(now);
@@ -252,8 +255,11 @@ pub fn clear_partition(root: &Path) -> GcReport {
     let mut freed_bytes: u64 = 0;
     let mut remaining_bytes: u64 = 0;
 
-    for path in paths {
-        let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    for (path, cached_meta) in paths {
+        let size = cached_meta
+            .or_else(|| fs::metadata(&path).ok())
+            .map(|m| m.len())
+            .unwrap_or(0);
         if fs::remove_file(&path).is_ok() {
             deleted_files += 1;
             freed_bytes = freed_bytes.saturating_add(size);

@@ -48,6 +48,31 @@ export interface UrlResolver<Args extends readonly unknown[], T> {
   clear(): void;
 }
 
+/** 可选的缓存配置（支持有界 LRU 与切库自动清理）。 */
+export interface UrlResolverOptions {
+  /** 结果表最大条目数；超过后按 LRU 驱逐最久未访问项。默认无上限。 */
+  maxEntries?: number;
+  /** 是否在仓库切换（`clearAllRepoScopedCaches()`）时自动清空。默认 `true`。 */
+  clearOnRepoSwitch?: boolean;
+}
+
+const repoCleaners = new Set<() => void>();
+
+/** 注册一个仓库级缓存清理器（仓库切换或最小化回收时统一调用）。 */
+export function registerRepoCacheCleaner(cleaner: () => void): () => void {
+  repoCleaners.add(cleaner);
+  return () => {
+    repoCleaners.delete(cleaner);
+  };
+}
+
+/** 一键清空所有已登记的仓库级内存缓存。 */
+export function clearAllRepoScopedCaches(): void {
+  for (const cleaner of [...repoCleaners]) {
+    cleaner();
+  }
+}
+
 /**
  * 造一个解析器。
  *
@@ -56,14 +81,32 @@ export interface UrlResolver<Args extends readonly unknown[], T> {
 export function createUrlResolver<Args extends readonly unknown[], T>(
   keyOf: (...args: Args) => string,
   load: (...args: Args) => Promise<T>,
+  options: UrlResolverOptions = {},
 ): UrlResolver<Args, T> {
   const settled = new Map<string, T>();
   const inflight = new Map<string, Promise<T>>();
-  return {
+  const maxEntries = options.maxEntries;
+
+  const trim = (): void => {
+    if (maxEntries === undefined || maxEntries <= 0) return;
+    while (settled.size > maxEntries) {
+      const oldest = settled.keys().next().value;
+      if (oldest === undefined) break;
+      settled.delete(oldest);
+    }
+  };
+
+  const resolver: UrlResolver<Args, T> = {
     resolve(...args: Args): Promise<T> {
       const key = keyOf(...args);
       if (settled.has(key)) {
-        return Promise.resolve(settled.get(key) as T);
+        const hit = settled.get(key) as T;
+        // LRU 刷新热度
+        if (maxEntries !== undefined) {
+          settled.delete(key);
+          settled.set(key, hit);
+        }
+        return Promise.resolve(hit);
       }
       const running = inflight.get(key);
       if (running) {
@@ -71,7 +114,9 @@ export function createUrlResolver<Args extends readonly unknown[], T>(
       }
       const pending = load(...args)
         .then((value): T => {
+          settled.delete(key);
           settled.set(key, value);
+          trim();
           return value;
         })
         .finally(() => {
@@ -81,8 +126,6 @@ export function createUrlResolver<Args extends readonly unknown[], T>(
       return pending;
     },
     peek(...args: Args): T | undefined {
-      // `Map.get` 对"已存 `null`"与"没存"都返回不了区分，因此先用 `has` 判存在性：
-      // `T` 自己可以是 `null`（"取过、确实没有"），那是一个**有效结果**。
       const key = keyOf(...args);
       return settled.has(key) ? settled.get(key) : undefined;
     },
@@ -91,4 +134,9 @@ export function createUrlResolver<Args extends readonly unknown[], T>(
       inflight.clear();
     },
   };
+
+  if (options.clearOnRepoSwitch !== false) {
+    registerRepoCacheCleaner(() => resolver.clear());
+  }
+  return resolver;
 }

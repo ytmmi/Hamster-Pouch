@@ -277,11 +277,7 @@ pub(crate) fn repo_create(
 
         set_open_repo(
             &state,
-            OpenRepo {
-                id: row.id.clone(),
-                path: PathBuf::from(&row.repo_db_path),
-                db: opened,
-            },
+            OpenRepo::new(row.id.clone(), PathBuf::from(&row.repo_db_path), opened),
         )?;
 
         Ok(RepoSummary {
@@ -319,27 +315,27 @@ pub(crate) fn repo_open(
 
         set_open_repo(
             &state,
-            OpenRepo {
-                id: repo_id.clone(),
-                path: PathBuf::from(&row.repo_db_path),
-                db: repo,
-            },
+            OpenRepo::new(repo_id.clone(), PathBuf::from(&row.repo_db_path), repo),
         )?;
 
-        // **启动期数据检查（D256）**：数据格式归一 + 数据完整性清理。
-        //
-        // 放在这里（而不是扫描里）是因为它要覆盖"用户根本没扫描过"的那段时间：
-        // 应用关着的时候文件被删掉、或从旧备份/旧版本恢复了一个库，开仓就是唯一
-        // 会跑到的地方。顺序也刻意——监听与兜底调度都**在它之后**起来，
-        // 否则删行与后台扫描可能在同一批行上打架。
-        //
-        // **失败不阻断开仓**：这是卫生工作，不是开仓的前置条件。
-        let check = hp_scanner::run_startup_check(
-            &repo_id,
-            Path::new(&row.repo_db_path),
-            Some(state.thumb_cache.as_ref()),
-        );
-        report_startup_check(&app, &repo_id, &check);
+        // 启动期数据检查（D256）：移至后台线程避免全库逐文件磁盘 stat 阻塞开仓返回。
+        {
+            let app_bg = app.clone();
+            let repo_id_bg = repo_id.clone();
+            let db_path_bg = PathBuf::from(&row.repo_db_path);
+            let thumb_cache_bg = state.thumb_cache.clone();
+            std::thread::Builder::new()
+                .name("repo-startup-check".into())
+                .spawn(move || {
+                    let check = hp_scanner::run_startup_check(
+                        &repo_id_bg,
+                        &db_path_bg,
+                        Some(thumb_cache_bg.as_ref()),
+                    );
+                    report_startup_check(&app_bg, &repo_id_bg, &check);
+                })
+                .ok();
+        }
 
         // **上次被强杀留下的程序会话**（D262 / 裁决 6）：按该程序"已记录到的最长
         // 实测会话"估一个值并置 `estimated = 1`。
