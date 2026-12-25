@@ -186,7 +186,11 @@ pub(crate) fn file_path(
             .get_file(&file_id)?
             .ok_or_else(|| HpError::NotFound(format!("文件不存在: {file_id}")))?;
         let path = resolve_file_path(db, &file)?;
-        Ok(path.to_string_lossy().to_string())
+        #[cfg(target_os = "windows")]
+        let out = path.to_string_lossy().replace('/', "\\");
+        #[cfg(not(target_os = "windows"))]
+        let out = path.to_string_lossy().to_string();
+        Ok(out)
     });
     api_from_hp(outcome)
 }
@@ -472,6 +476,12 @@ pub(crate) async fn file_reveal(
             )));
         }
         let mut cmd = hp_media::hidden_command("explorer");
+        #[cfg(target_os = "windows")]
+        cmd.arg(format!(
+            "/select,{}",
+            path.to_string_lossy().replace('/', "\\")
+        ));
+        #[cfg(not(target_os = "windows"))]
         cmd.arg(format!("/select,{}", path.display()));
         cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

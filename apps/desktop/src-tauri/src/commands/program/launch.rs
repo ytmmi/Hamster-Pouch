@@ -263,6 +263,9 @@ pub(crate) async fn program_reveal(
         // `explorer` 是**系统外壳**而不是 shell 拼串：参数经 `Command::arg` 传入，
         // 且走 `hidden_command`（GUI 父进程下不新建控制台窗口）。
         let mut cmd = hp_media::hidden_command("explorer");
+        #[cfg(target_os = "windows")]
+        cmd.arg(dir.to_string_lossy().replace('/', "\\"));
+        #[cfg(not(target_os = "windows"))]
         cmd.arg(&dir);
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())

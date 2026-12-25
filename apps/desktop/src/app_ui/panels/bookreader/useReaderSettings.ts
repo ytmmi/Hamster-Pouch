@@ -31,6 +31,7 @@ import { usePanelSettingValue } from "../../shared/settingValue";
 import { publishSettingChanged } from "../../core/settingChangeStore";
 import { panelSettingStorageKey } from "@hamster-pouch/config";
 import type { PanelRenderCtx } from "../../core/panelRegistry";
+import { reconcileReaderOverrides } from "./readerSettingOverrides";
 
 import {
   isReaderBgPreset,
@@ -188,29 +189,24 @@ export function useReaderSettings(panelApi?: PanelRenderCtx["api"]): ReaderSetti
     };
   }, []);
 
-  const settings = useMemo<ReaderSettings>(
+  const persisted = useMemo<ReaderSettings>(
     () => ({
-      viewMode: overrides.viewMode ?? enumParser(isReaderViewMode, READER_VIEW_MODES[0])(viewMode),
-      fontSize: overrides.fontSize ?? numberParser(READER_FONT_SIZE)(fontSize),
-      lineHeight: overrides.lineHeight ?? numberParser(READER_LINE_HEIGHT)(lineHeight),
-      pageMargin: overrides.pageMargin ?? numberParser(READER_PAGE_MARGIN)(pageMargin),
-      pageWidth: overrides.pageWidth ?? numberParser(READER_PAGE_WIDTH)(pageWidth),
-      letterSpacing: overrides.letterSpacing ?? numberParser(READER_LETTER_SPACING)(letterSpacing),
-      paragraphSpacing:
-        overrides.paragraphSpacing ?? numberParser(READER_PARAGRAPH_SPACING)(paragraphSpacing),
-      fontFamily:
-        overrides.fontFamily ?? enumParser(isReaderFontFamily, READER_FONT_FAMILIES[0])(fontFamily),
-      textAlign:
-        overrides.textAlign ?? enumParser(isReaderTextAlign, READER_TEXT_ALIGNS[0])(textAlign),
-      bg: overrides.bg ?? enumParser(isReaderBgPreset, READER_BG_PRESETS[0])(bg),
-      text: overrides.text ?? enumParser(isReaderTextPreset, READER_TEXT_PRESETS[0])(text),
-      brightness: overrides.brightness ?? numberParser(READER_BRIGHTNESS)(brightness),
+      viewMode: enumParser(isReaderViewMode, READER_VIEW_MODES[0])(viewMode),
+      fontSize: numberParser(READER_FONT_SIZE)(fontSize),
+      lineHeight: numberParser(READER_LINE_HEIGHT)(lineHeight),
+      pageMargin: numberParser(READER_PAGE_MARGIN)(pageMargin),
+      pageWidth: numberParser(READER_PAGE_WIDTH)(pageWidth),
+      letterSpacing: numberParser(READER_LETTER_SPACING)(letterSpacing),
+      paragraphSpacing: numberParser(READER_PARAGRAPH_SPACING)(paragraphSpacing),
+      fontFamily: enumParser(isReaderFontFamily, READER_FONT_FAMILIES[0])(fontFamily),
+      textAlign: enumParser(isReaderTextAlign, READER_TEXT_ALIGNS[0])(textAlign),
+      bg: enumParser(isReaderBgPreset, READER_BG_PRESETS[0])(bg),
+      text: enumParser(isReaderTextPreset, READER_TEXT_PRESETS[0])(text),
+      brightness: numberParser(READER_BRIGHTNESS)(brightness),
       // 缺省 `true`（= 与 D113 的观感一致的方向：仿真背景是本轮新增的**增强**，
       // 不是把旧观感改成"没有纸"）。
-      simulatedPageBackground:
-        overrides.simulatedPageBackground ?? switchParser(true)(simulatedPageBackground),
-      zhConvert:
-        overrides.zhConvert ?? enumParser(isReaderZhConvert, READER_ZH_CONVERTS[0])(zhConvert),
+      simulatedPageBackground: switchParser(true)(simulatedPageBackground),
+      zhConvert: enumParser(isReaderZhConvert, READER_ZH_CONVERTS[0])(zhConvert),
     }),
     [
       bg,
@@ -219,7 +215,6 @@ export function useReaderSettings(panelApi?: PanelRenderCtx["api"]): ReaderSetti
       fontSize,
       letterSpacing,
       lineHeight,
-      overrides,
       pageMargin,
       pageWidth,
       paragraphSpacing,
@@ -229,6 +224,24 @@ export function useReaderSettings(panelApi?: PanelRenderCtx["api"]): ReaderSetti
       viewMode,
       zhConvert,
     ],
+  );
+
+  // 仅当异步落库已完成、且 persisted 已追平到目标值时才移除乐观覆盖，避免一帧回闪。
+  useEffect(() => {
+    setOverrides((prev) => {
+      const next = reconcileReaderOverrides(
+        persisted,
+        prev,
+        pendingValuesRef.current,
+        timersRef.current,
+      );
+      return next ?? prev;
+    });
+  }, [persisted, overrides]);
+
+  const settings = useMemo<ReaderSettings>(
+    () => ({ ...persisted, ...overrides }),
+    [persisted, overrides],
   );
 
   const update = useCallback(
@@ -248,6 +261,11 @@ export function useReaderSettings(panelApi?: PanelRenderCtx["api"]): ReaderSetti
             publishSettingChanged(storageKey);
             if (pendingValuesRef.current[key] === value) {
               delete pendingValuesRef.current[key];
+            }
+          })
+          .catch(() => {
+            if (pendingValuesRef.current[key] === value) {
+              delete pendingValuesRef.current[key];
               setOverrides((prev) => {
                 if (!(key in prev)) return prev;
                 const next = { ...prev };
@@ -255,9 +273,6 @@ export function useReaderSettings(panelApi?: PanelRenderCtx["api"]): ReaderSetti
                 return next;
               });
             }
-          })
-          .catch(() => {
-            /* 写入失败不该让阅读中断：内存里的值仍然生效，下次读取会纠正。 */
           });
       }, SETTING_PERSIST_DEBOUNCE_MS);
       timersRef.current.set(key, timer);

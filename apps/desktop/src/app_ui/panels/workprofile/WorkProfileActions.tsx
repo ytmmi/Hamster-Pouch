@@ -10,6 +10,7 @@ import { useDismissableLayer } from "../../menu/useDismissableLayer";
 import {
   albumAddMember,
   albumList,
+  filePath,
   fileSetMarks,
   ratingSet,
   workReveal,
@@ -36,6 +37,33 @@ export interface WorkProfileActionsProps {
   t: Translate;
 }
 
+async function copyTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // WebView2 在异步 await 后可能拒绝 Clipboard API，回退到 textarea + execCommand。
+    }
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "true");
+  textarea.style.position = "fixed";
+  textarea.style.left = "-9999px";
+  textarea.style.top = "-9999px";
+  document.body.appendChild(textarea);
+  try {
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    if (!document.execCommand("copy")) {
+      throw new Error("execCommand copy failed");
+    }
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
 export function WorkProfileActions({
   repoId,
   fileId,
@@ -54,6 +82,7 @@ export function WorkProfileActions({
   const [markAnchor, setMarkAnchor] = useState<{ x: number; y: number } | null>(null);
   const [albumAnchor, setAlbumAnchor] = useState<{ x: number; y: number } | null>(null);
   const [albums, setAlbums] = useState<AlbumItem[]>([]);
+  const [copied, setCopied] = useState(false);
   const markBtnRef = useRef<HTMLButtonElement>(null);
   const albumBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -126,8 +155,13 @@ export function WorkProfileActions({
 
   const handleCopyPath = async () => {
     try {
-      await navigator.clipboard.writeText(relativePath);
+      const fullPath = repoId
+        ? await filePath({ repoId, fileId }).catch(() => relativePath)
+        : relativePath;
+      await copyTextToClipboard(fullPath);
       onStatus(t("work.profile.pathCopied"), "ok");
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
     } catch (err) {
       onStatus(errorTextOf(t, err), "error");
     }
@@ -193,7 +227,7 @@ export function WorkProfileActions({
         onClick={() => void handleCopyPath()}
         title={relativePath}
       >
-        <span>{t("work.profile.copyPath")}</span>
+        <span>{copied ? t("work.profile.pathCopied") : t("work.profile.copyPath")}</span>
       </button>
 
       {markAnchor && (

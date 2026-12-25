@@ -238,6 +238,12 @@ pub(crate) fn work_related(
     }))
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn format_windows_select_arg(abs: &std::path::Path) -> String {
+    let win_path = abs.to_string_lossy().replace('/', "\\");
+    format!("/select,{win_path}")
+}
+
 /// work.reveal：在系统资源管理器中定位作品文件或目录。
 #[tauri::command]
 pub(crate) fn work_reveal(
@@ -256,7 +262,10 @@ pub(crate) fn work_reveal(
         #[cfg(target_os = "windows")]
         {
             hp_media::hidden_command("explorer")
-                .args(["/select,", &abs.to_string_lossy()])
+                .arg(format_windows_select_arg(&abs))
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
                 .spawn()
                 .map_err(|e| HpError::Io(format!("打开资源管理器失败: {e}")))?;
         }
@@ -270,4 +279,16 @@ pub(crate) fn work_reveal(
         }
         Ok(())
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_windows_select_arg;
+    use std::path::Path;
+
+    #[test]
+    fn windows_select_arg_uses_single_token_and_backslashes() {
+        let arg = format_windows_select_arg(Path::new(r"E:\books/sub/novel.epub"));
+        assert_eq!(arg, r"/select,E:\books\sub\novel.epub");
+    }
 }
