@@ -221,6 +221,11 @@ export const playerZhCN = {
   "player.stats.pacing": "节拍对齐",
   "player.stats.jitter": "抖动",
   "player.stats.clockSync": "时钟",
+  "player.settings.section.general": "常规与播放",
+  "player.settings.section.pipeline": "解码与渲染管线",
+  "player.settings.section.color": "画面调色",
+  "player.settings.section.audio": "音频与均衡器",
+  "player.settings.section.subtitle": "字幕默认外观",
 } as const;
 
 export const playerZhTW: Record<keyof typeof playerZhCN, string> = {
@@ -444,6 +449,11 @@ export const playerZhTW: Record<keyof typeof playerZhCN, string> = {
   "player.stats.pacing": "節拍對齊",
   "player.stats.jitter": "抖動",
   "player.stats.clockSync": "時鐘",
+  "player.settings.section.general": "常規與播放",
+  "player.settings.section.pipeline": "解碼與渲染管線",
+  "player.settings.section.color": "畫面調色",
+  "player.settings.section.audio": "音訊與等化器",
+  "player.settings.section.subtitle": "字幕預設外觀",
 };
 
 export const playerEn: Record<keyof typeof playerZhCN, string> = {
@@ -667,4 +677,9 @@ export const playerEn: Record<keyof typeof playerZhCN, string> = {
   "player.stats.pacing": "Pacing",
   "player.stats.jitter": "Jitter",
   "player.stats.clockSync": "Clock",
+  "player.settings.section.general": "General & Playback",
+  "player.settings.section.pipeline": "Decode & Render Pipeline",
+  "player.settings.section.color": "Color & Picture",
+  "player.settings.section.audio": "Audio & Equalizer",
+  "player.settings.section.subtitle": "Subtitle Appearance",
 };

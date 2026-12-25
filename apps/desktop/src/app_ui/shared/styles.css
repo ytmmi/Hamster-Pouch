@@ -6623,6 +6623,66 @@ button.danger {
   gap: 6px;
 }
 
+.settings-subsection {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 55%, var(--bg-2));
+}
+
+.settings-subsection-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+  margin-bottom: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-advanced-block {
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+}
+
+.settings-advanced-toggle {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--fg-dim);
+  font-size: 12px;
+  padding: 4px 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.settings-advanced-toggle:hover {
+  color: var(--fg);
+}
+
+.settings-range-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-range-value {
+  min-width: 28px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.settings-row.is-highlighted {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 4px;
+  padding-inline: 6px;
+  margin-inline: -6px;
+}
+
 /*
  * 「恢复默认」= 控制件**左边**的次级操作（2026-11-24 用户口径：原先在右边）。
  * 它比取值更次要：弱化一档前景色、不抢焦点，且只在真的偏离缺省时出现。

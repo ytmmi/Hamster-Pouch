@@ -35,4 +35,6 @@ export const zhTWIface = {
   "settings.interface.panelTabDoubleClickMode.fullWindow": "進入全視窗模式（覆蓋應用程式視窗）",
   "settings.interface.backPanelShortcut": "回退到上一個面板（當前介面內）",
   "panel.fullWindow.exit": "退出全視窗（Esc）",
+  "settings.subsection.advancedShow": "展開進階 / 詳細參數（{count}）",
+  "settings.subsection.advancedHide": "收起進階 / 詳細參數（{count}）",
 } as const;

@@ -35,4 +35,6 @@ export const enIface = {
   "settings.interface.panelTabDoubleClickMode.fullWindow": "Enter full-window (app window)",
   "settings.interface.backPanelShortcut": "Back to previous panel (current interface)",
   "panel.fullWindow.exit": "Exit full-window (Esc)",
+  "settings.subsection.advancedShow": "Show advanced parameters ({count})",
+  "settings.subsection.advancedHide": "Hide advanced parameters ({count})",
 } as const;

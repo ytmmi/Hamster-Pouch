@@ -35,4 +35,6 @@ export const zhCNIface = {
   "settings.interface.panelTabDoubleClickMode.fullWindow": "进入全窗口模式（覆盖应用窗口）",
   "settings.interface.backPanelShortcut": "回退到上一面板（当前界面内）",
   "panel.fullWindow.exit": "退出全窗口（Esc）",
+  "settings.subsection.advancedShow": "展开高级 / 详细参数（{count}）",
+  "settings.subsection.advancedHide": "收起高级 / 详细参数（{count}）",
 } as const;

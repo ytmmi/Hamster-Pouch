@@ -354,6 +354,14 @@ export interface SettingDecl {
   keywords?: readonly string[];
   /** 右侧分节标题的 i18n 键；缺省用 `owner` 的分节。 */
   section_key?: string;
+  /** 是否默认折叠在子分节「高级 / 详细参数」区域下（纯展示）。 */
+  advanced?: boolean;
+  /** 数值/滑块下界（纯前端控件范围约束）。 */
+  min?: number;
+  /** 数值/滑块上界（纯前端控件范围约束）。 */
+  max?: number;
+  /** 数值/滑块步进（纯前端控件步进）。 */
+  step?: number;
 }
 
 /** 落库键（`app_settings.key`）。规则与 Rust `SettingDecl::storage_key` 一致。 */
@@ -703,6 +711,11 @@ export function panelSettingDecls(): readonly SettingDecl[] {
         divider_before: setting.divider_before,
         scope: setting.scope,
         requires_capability: setting.requires_capability,
+        section_key: setting.section_key,
+        advanced: setting.advanced,
+        min: setting.min,
+        max: setting.max,
+        step: setting.step,
       });
     }
   }

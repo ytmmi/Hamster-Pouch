@@ -70,6 +70,16 @@ export interface PanelSettingDecl {
   scope?: PanelSettingScope;
   /** 未授权即该项置灰并说明（不静默隐藏）。 */
   requires_capability?: string;
+  /** 子分节标题的 i18n 键（纯展示分组，不拆散面板在全部设置中的主从 section）。 */
+  section_key?: string;
+  /** 是否默认折叠在子分节「高级 / 详细参数」区域下（纯展示）。 */
+  advanced?: boolean;
+  /** 数值/滑块下界（纯前端控件范围约束）。 */
+  min?: number;
+  /** 数值/滑块上界（纯前端控件范围约束）。 */
+  max?: number;
+  /** 数值/滑块步进（纯前端控件步进）。 */
+  step?: number;
 }
 
 /** 宿主约束：可挂载位置（第 5.4 节）。只**收窄**宿主既有约束，不新增能力。 */

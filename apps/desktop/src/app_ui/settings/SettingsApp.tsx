@@ -47,6 +47,10 @@ import {
   storageKeyOf,
   subGroupsOf,
 } from "./settingsRegistry";
+import {
+  findAdvancedSectionKeyForDecl,
+  groupSectionDecls,
+} from "./settingsSubsections";
 
 export interface SettingsAppProps {
   onClose: () => void;
@@ -68,6 +72,8 @@ export function SettingsApp({
   const [sub, setSub] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
+  const [expandedSubsections, setExpandedSubsections] = useState<Record<string, boolean>>({});
+  const [focusKey, setFocusKey] = useState<string | null>(null);
 
   // 读取全部应用设置（一次读完，界面据注册表按 `kind` 还原）。
   const reload = useCallback(async () => {
@@ -165,6 +171,31 @@ export function SettingsApp({
     () => searchSettings(query, (key) => t(key as TranslationKey)),
     [query, t],
   );
+
+  // 搜索跳转到高级参数时，自动展开其所属子分节并滚动高亮到该设置行。
+  useEffect(() => {
+    if (!focusKey || query.trim() !== "") return;
+    for (const section of sections) {
+      const subsections = groupSectionDecls(section.decls);
+      const advSecKey = findAdvancedSectionKeyForDecl(subsections, focusKey, storageKeyOf);
+      if (advSecKey) {
+        setExpandedSubsections((prev) =>
+          prev[advSecKey] ? prev : { ...prev, [advSecKey]: true },
+        );
+      }
+    }
+    const timer = window.setTimeout(() => {
+      const rows = document.querySelectorAll(".settings-row[data-setting-key]");
+      for (const node of rows) {
+        const el = node as HTMLElement;
+        if (el.dataset.settingKey === focusKey) {
+          el.scrollIntoView({ block: "center", behavior: "smooth" });
+          break;
+        }
+      }
+    }, 40);
+    return () => window.clearTimeout(timer);
+  }, [focusKey, query, sections]);
   /**
    * 「关于」大类的唯一设置项（`ui.autoCheckUpdate`）。它由 `AboutPanel` 自己渲染成
    * 「更新」卡片里的胶囊开关，而不是走通用 `SettingRow`——所以这里手动解码/写回。
@@ -262,6 +293,7 @@ export function SettingsApp({
                       setCategory(hit.category);
                       // 主从结构：直接选中命中项所属的二级节点，右侧即显示它的详情。
                       setSub(anchorForHit(hit.ownerTitleKey, hit.storageKey));
+                      setFocusKey(hit.storageKey);
                       setQuery("");
                     }}
                   >
@@ -279,11 +311,10 @@ export function SettingsApp({
             {!query.trim() &&
               !detailEmpty &&
               category !== "about" &&
-              sections.map((section) => (
-                <section key={section.anchor} className="settings-section">
-                  <div className="section-title">{t(section.titleKey as TranslationKey)}</div>
-                  <hr className="settings-divider" />
-                  {section.decls.map((decl, index) => (
+              sections.map((section) => {
+                const subsections = groupSectionDecls(section.decls);
+                const renderDeclList = (decls: readonly SettingDecl[]) =>
+                  decls.map((decl, index) => (
                     <Fragment key={storageKeyOf(decl)}>
                       {/*
                         分组分隔线：声明里 `divider_before = true` 的项**之前**画一条横线。
@@ -295,22 +326,68 @@ export function SettingsApp({
                       <SettingRow
                         decl={decl}
                         raw={values[storageKeyOf(decl)]}
+                        highlighted={focusKey === storageKeyOf(decl)}
                         t={t}
                         theme={app.theme}
                         onWrite={writeValue}
                         onReset={resetValue}
                       />
                     </Fragment>
-                  ))}
-                  {/*
-                    「性能」分节末尾补一行只读事实（RFC 0013 §9）：偏好可能是 auto，
-                    真正在画的那一档由运行时探测决定，用户得看得见。
-                  */}
-                  {category === "interface" && section.titleKey === "settings.section.performance" && (
-                    <RenderBackendStatus t={t} />
-                  )}
-                </section>
-              ))}
+                  ));
+
+                return (
+                  <section key={section.anchor} className="settings-section">
+                    <div className="section-title">{t(section.titleKey as TranslationKey)}</div>
+                    <hr className="settings-divider" />
+                    {subsections
+                      ? subsections.map((subSection) => {
+                          const expanded = Boolean(expandedSubsections[subSection.sectionKey]);
+                          return (
+                            <div key={subSection.sectionKey} className="settings-subsection">
+                              {subSection.sectionKey && (
+                                <div className="settings-subsection-title">
+                                  {t(subSection.sectionKey as TranslationKey)}
+                                </div>
+                              )}
+                              {renderDeclList(subSection.primary)}
+                              {subSection.advanced.length > 0 && (
+                                <div className="settings-advanced-block">
+                                  <button
+                                    type="button"
+                                    className="settings-advanced-toggle"
+                                    aria-expanded={expanded}
+                                    onClick={() =>
+                                      setExpandedSubsections((prev) => ({
+                                        ...prev,
+                                        [subSection.sectionKey]: !expanded,
+                                      }))
+                                    }
+                                  >
+                                    {expanded ? "▾ " : "▸ "}
+                                    {t(
+                                      (expanded
+                                        ? "settings.subsection.advancedHide"
+                                        : "settings.subsection.advancedShow") as TranslationKey,
+                                      { count: subSection.advanced.length },
+                                    )}
+                                  </button>
+                                  {expanded && renderDeclList(subSection.advanced)}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      : renderDeclList(section.decls)}
+                    {/*
+                      「性能」分节末尾补一行只读事实（RFC 0013 §9）：偏好可能是 auto，
+                      真正在画的那一档由运行时探测决定，用户得看得见。
+                    */}
+                    {category === "interface" && section.titleKey === "settings.section.performance" && (
+                      <RenderBackendStatus t={t} />
+                    )}
+                  </section>
+                );
+              })}
             {/*
               MCP 大类额外渲染**服务状态**块（D119）：设置项只声明"要不要开 / 端口 / 写权限"，
               客户端接入信息（端点 + token + 工具数）是运行时事实，走 `mcp.status` 命令而非设置注册表。
@@ -355,6 +432,7 @@ function anchorForHit(ownerTitleKey: string | undefined, storageKey: string): st
 function SettingRow({
   decl,
   raw,
+  highlighted = false,
   t,
   theme,
   onWrite,
@@ -362,6 +440,7 @@ function SettingRow({
 }: {
   decl: SettingDecl;
   raw: string | undefined;
+  highlighted?: boolean;
   t: Translate;
   /** 当前主题（胶囊开关按 token 表取色）。 */
   theme: "light" | "dark";
@@ -418,19 +497,30 @@ function SettingRow({
           <input
             type="number"
             disabled={locked}
+            min={decl.min}
+            max={decl.max}
+            step={decl.step}
             value={typeof value === "number" ? value : 0}
             onChange={(e) => onWrite(decl, Number(e.target.value) || 0)}
           />
         );
-      case "slider":
+      case "slider": {
+        const numericVal = typeof value === "number" ? value : 0;
         return (
-          <input
-            type="range"
-            disabled={locked}
-            value={typeof value === "number" ? value : 0}
-            onChange={(e) => onWrite(decl, Number(e.target.value) || 0)}
-          />
+          <div className="settings-range-wrap">
+            <input
+              type="range"
+              disabled={locked}
+              min={decl.min}
+              max={decl.max}
+              step={decl.step}
+              value={numericVal}
+              onChange={(e) => onWrite(decl, Number(e.target.value) || 0)}
+            />
+            <span className="settings-range-value mono">{numericVal}</span>
+          </div>
         );
+      }
       case "select":
         return (
           <select
@@ -479,7 +569,10 @@ function SettingRow({
   };
 
   return (
-    <div className={`settings-row ${locked ? "locked" : ""}`}>
+    <div
+      className={`settings-row ${locked ? "locked" : ""} ${highlighted ? "is-highlighted" : ""}`}
+      data-setting-key={storageKeyOf(decl)}
+    >
       <div className="settings-row-label">
         <label>{title}</label>
         {decl.scope === "repo" && <span className="dim">{t("settings.scope.repo")}</span>}
