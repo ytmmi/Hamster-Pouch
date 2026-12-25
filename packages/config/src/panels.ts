@@ -537,6 +537,17 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
           { value: "center", title_key: "bookreader.option.textAlign.center" },
         ],
       },
+      {
+        key: "zhConvert",
+        kind: "select",
+        title_key: "bookreader.option.zhConvert",
+        default: "none",
+        options: [
+          { value: "none", title_key: "bookreader.option.zhConvert.none" },
+          { value: "s2t", title_key: "bookreader.option.zhConvert.s2t" },
+          { value: "t2s", title_key: "bookreader.option.zhConvert.t2s" },
+        ],
+      },
     ],
   },
   {

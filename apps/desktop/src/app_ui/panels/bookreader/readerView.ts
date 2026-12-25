@@ -207,7 +207,14 @@ export function isReaderTextAlign(value: unknown): value is ReaderTextAlign {
  *
  * 顺序即界面顺序（与用户给的参考图一致：目录 / 书签 / 笔记 / 高亮）。
  */
-export const READER_TABS = ["toc", "bookmarks", "notes", "highlights"] as const;
+export const READER_ZH_CONVERTS = ["none", "s2t", "t2s"] as const;
+export type ReaderZhConvert = (typeof READER_ZH_CONVERTS)[number];
+
+export function isReaderZhConvert(value: unknown): value is ReaderZhConvert {
+  return value === "none" || value === "s2t" || value === "t2s";
+}
+
+export const READER_TABS = ["toc", "bookmarks", "notes", "highlights", "search"] as const;
 export type ReaderTab = (typeof READER_TABS)[number];
 
 export function isReaderTab(value: unknown): value is ReaderTab {

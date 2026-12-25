@@ -38,6 +38,7 @@ import {
   isReaderTextAlign,
   isReaderTextPreset,
   isReaderViewMode,
+  isReaderZhConvert,
   READER_BG_PRESETS,
   READER_BRIGHTNESS,
   READER_FONT_FAMILIES,
@@ -50,12 +51,14 @@ import {
   READER_TEXT_ALIGNS,
   READER_TEXT_PRESETS,
   READER_VIEW_MODES,
+  READER_ZH_CONVERTS,
   clampReaderNumber,
   type ReaderBgPreset,
   type ReaderFontFamily,
   type ReaderTextAlign,
   type ReaderTextPreset,
   type ReaderViewMode,
+  type ReaderZhConvert,
 } from "./readerView";
 
 /** 面板 id（与 `BUILTIN_PANEL_IDS` 一致；设置落库键 `panel.bookreader.<key>`）。 */
@@ -95,6 +98,8 @@ export interface ReaderSettings {
    * （给整段套一张纸，投影会随滚动内容一起滚走），因此它保持现状。
    */
   simulatedPageBackground: boolean;
+  /** 简繁转换：`none` / `s2t` / `t2s`。 */
+  zhConvert: ReaderZhConvert;
 }
 
 /** 阅读选项的读写句柄。 */
@@ -157,6 +162,7 @@ export function useReaderSettings(panelApi?: PanelRenderCtx["api"]): ReaderSetti
     "simulatedPageBackground",
     panelApi,
   );
+  const zhConvert = usePanelSettingValue(READER_PANEL_ID, "zhConvert", panelApi);
 
   // 乐观本地覆盖：滑条拖动时立即更新界面（60fps），防抖后再写 SQLite。
   const [overrides, setOverrides] = useState<Partial<ReaderSettings>>({});
@@ -203,6 +209,8 @@ export function useReaderSettings(panelApi?: PanelRenderCtx["api"]): ReaderSetti
       // 不是把旧观感改成"没有纸"）。
       simulatedPageBackground:
         overrides.simulatedPageBackground ?? switchParser(true)(simulatedPageBackground),
+      zhConvert:
+        overrides.zhConvert ?? enumParser(isReaderZhConvert, READER_ZH_CONVERTS[0])(zhConvert),
     }),
     [
       bg,
@@ -219,6 +227,7 @@ export function useReaderSettings(panelApi?: PanelRenderCtx["api"]): ReaderSetti
       text,
       textAlign,
       viewMode,
+      zhConvert,
     ],
   );
 

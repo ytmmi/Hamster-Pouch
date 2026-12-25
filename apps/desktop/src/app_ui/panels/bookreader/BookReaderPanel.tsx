@@ -32,8 +32,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type Mouse
 
 import { useApp } from "../../core/AppContext";
 import { getBookReadRequest, subscribeBookRead } from "../../core/bookReadStore";
-import { workRecordReading } from "../../shared/api";
+import { workProfile, workRecordReading } from "../../shared/api";
 import type { PanelRenderCtx } from "../../core/panelRegistry";
+import "./bookReaderExtra.css";
+import { clampPdfZoom, nextPdfRotation, type PdfRotation } from "./pdfControls";
+import { convertBookPages } from "./zhConvert";
 import { ReaderFooter } from "./ReaderFooter";
 import { ReaderMoreMenu } from "./ReaderMoreMenu";
 import { ReaderOptionsRail } from "./ReaderOptionsRail";
@@ -144,6 +147,9 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
   const [edgeHovered, setEdgeHovered] = useState(false);
   const [hudPinned, setHudPinned] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [pdfZoom, setPdfZoom] = useState(1);
+  const [pdfRotation, setPdfRotation] = useState<PdfRotation>(0);
+  const resumedFileRef = useRef<string | null>(null);
   /**
    * **当前可见页**（`{ visibleIndex, offsetInPage }`），由阅读区按 DOM 上报。
    *
@@ -167,6 +173,9 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
     setClock(Date.now());
     setLeftTab("toc");
     setVisiblePage({ visibleIndex: 0, offsetInPage: 0 });
+    setPdfZoom(1);
+    setPdfRotation(0);
+    resumedFileRef.current = null;
   }, [fileId]);
 
   // 订阅来自图书档案（bookprofile）的打开请求。
@@ -174,33 +183,47 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
     const apply = () => {
       const req = getBookReadRequest();
       if (!req) return;
-      if (req.pageIndex != null && req.pageIndex >= 0) {
+      if (req.cursor) {
+        book.jumpTo(req.cursor);
+      } else if (req.pageIndex != null && req.pageIndex >= 0) {
         setVisiblePage({ visibleIndex: req.pageIndex, offsetInPage: 0 });
       }
       sessionStartRef.current = Date.now();
     };
     return subscribeBookRead(apply);
-  }, []);
+  }, [book]);
 
-  // 阅读进度防抖持久化（供图书档案页展示阅读次数、时长、进度）。
+  // 自动续读：若无显式打开请求游标，读取档案中保存的 `cursor:` 精确位置。
   useEffect(() => {
-    const total = book.pages.length;
-    if (!app.repoId || !fileId || total === 0) return;
-    const timer = window.setTimeout(() => {
-      const durationSec = Math.max(0, Math.round((Date.now() - sessionStartRef.current) / 1000));
-      const progress = Math.max(0, Math.min(1, (visiblePage.visibleIndex + 1) / Math.max(1, total)));
-      void workRecordReading({
-        repoId: app.repoId!,
-        fileId,
-        kind: "book",
-        pageIndex: visiblePage.visibleIndex,
-        pageCount: total,
-        progress,
-        durationSec,
-      });
-    }, 1500);
-    return () => window.clearTimeout(timer);
-  }, [app.repoId, fileId, visiblePage.visibleIndex, book.pages.length]);
+    if (!app.repoId || !fileId || resumedFileRef.current === fileId) return;
+    resumedFileRef.current = fileId;
+    const req = getBookReadRequest();
+    if (req?.fileId === fileId && req.cursor) {
+      book.jumpTo(req.cursor);
+      return;
+    }
+    let cancelled = false;
+    void workProfile(app.repoId, fileId)
+      .then((prof) => {
+        if (cancelled) return;
+        const saved = prof.reading.lastChapterKey;
+        if (saved && saved.startsWith("cursor:")) {
+          const target = saved.slice("cursor:".length);
+          if (target && target !== "0") {
+            book.jumpTo(target);
+          }
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [app.repoId, fileId, book]);
+
+  const displayedPages = useMemo(
+    () => convertBookPages(book.pages, settings.zhConvert),
+    [book.pages, settings.zhConvert],
+  );
 
   // 阅读时长每一分钟刷新一次（30s 一跳，保证跨分钟时最多晚 30s 更新）。
   useEffect(() => {
@@ -319,6 +342,32 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
     absolutePosition === null || totalUnits === null || totalUnits <= 0
       ? null
       : Math.min(1, Math.max(0, absolutePosition / totalUnits));
+
+  // 阅读进度防抖持久化（保存精确 `cursor:` 供下次自动续读）。
+  useEffect(() => {
+    const total = book.pages.length;
+    if (!app.repoId || !fileId || total === 0) return;
+    const timer = window.setTimeout(() => {
+      const durationSec = Math.max(0, Math.round((Date.now() - sessionStartRef.current) / 1000));
+      const fallbackProg = Math.max(
+        0,
+        Math.min(1, (visiblePage.visibleIndex + 1) / Math.max(1, total)),
+      );
+      const savedCursor =
+        currentPageCursor !== null ? `cursor:${Math.floor(currentPageCursor)}` : null;
+      void workRecordReading({
+        repoId: app.repoId!,
+        fileId,
+        kind: "book",
+        chapterKey: savedCursor,
+        pageIndex: visiblePage.visibleIndex,
+        pageCount: total,
+        progress: progress ?? fallbackProg,
+        durationSec,
+      });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [app.repoId, fileId, visiblePage.visibleIndex, book.pages.length, currentPageCursor, progress]);
 
   /** 本章进度（0–1）：按目录区间算；目录为空（PDF / 无可识别章节）时整项不显示。 */
   const chapterProgress = useMemo(
@@ -489,6 +538,9 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
             // 与底部「章节数」显示的章号互相矛盾。
             cursor={currentPageCursor === null ? null : String(currentPageCursor)}
             onJump={book.jumpTo}
+            repoId={app.repoId}
+            fileId={fileId}
+            format={format}
             annotations={annotations}
             currentPosition={annotationPosition}
             book={railBook}
@@ -504,7 +556,7 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
           // 被重置到开头，（且每次重建都重跑分页测量）。"实时"的是底部读数，
           // 不是阅读区实例。
           key={`${fileId ?? "-"}:${book.cursor ?? "start"}`}
-          pages={book.pages}
+          pages={displayedPages}
           settings={settings}
           loading={book.loading}
           error={book.error}
@@ -518,6 +570,28 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
           onBodyClick={railsOpen ? collapseRails : undefined}
           onStageTap={!railsOpen ? toggleHudPinned : undefined}
           onPositionChange={setVisiblePage}
+          pdfZoom={pdfZoom}
+          pdfRotation={pdfRotation}
+          onSelectionHighlight={(excerpt) => {
+            void annotations.add({
+              kind: "highlight",
+              cursor: annotationPosition.cursor,
+              progress: annotationPosition.progress,
+              title: annotationPosition.title,
+              excerpt,
+              note: "",
+            });
+          }}
+          onSelectionNote={(excerpt, note) => {
+            void annotations.add({
+              kind: "note",
+              cursor: annotationPosition.cursor,
+              progress: annotationPosition.progress,
+              title: annotationPosition.title,
+              excerpt,
+              note,
+            });
+          }}
           // 键盘焦点交给阅读区（D228）：方向键翻页挂在 `.br-stage` 上，不把焦点送过去就收不到。
           api={panelApi}
           t={t}
@@ -544,6 +618,39 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
         visible={hudVisible}
         onMouseEnter={() => setHudHovered(true)}
         onMouseLeave={() => setHudHovered(false)}
+        onPrevChapter={
+          chaptersInfo && chaptersInfo.at > 1
+            ? () => {
+                const target = book.toc[chaptersInfo.at - 2];
+                if (target) book.jumpTo(target.cursor);
+              }
+            : undefined
+        }
+        onNextChapter={
+          chaptersInfo && chaptersInfo.at < chaptersInfo.total
+            ? () => {
+                const target = book.toc[chaptersInfo.at];
+                if (target) book.jumpTo(target.cursor);
+              }
+            : undefined
+        }
+        onScrub={
+          totalUnits !== null && totalUnits > 0
+            ? (fraction) => {
+                const nextCursor = Math.max(
+                  0,
+                  Math.min(Math.max(0, totalUnits - 1), Math.round(fraction * totalUnits)),
+                );
+                book.jumpTo(String(nextCursor));
+              }
+            : undefined
+        }
+        isPdf={format === "pdf"}
+        pdfZoom={pdfZoom}
+        pdfTotal={format === "pdf" ? (first?.section_count ?? null) : null}
+        onPdfZoomChange={(delta) => setPdfZoom((z) => clampPdfZoom(z + delta))}
+        onPdfRotate={() => setPdfRotation((r) => nextPdfRotation(r))}
+        onJumpPdf={(idx) => book.jumpTo(String(idx))}
         t={t}
       />
     </div>

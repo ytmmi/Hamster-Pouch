@@ -249,6 +249,15 @@ pub const PANEL_SETTING_DECLS: &[SettingDeclFact] = &[
         options: &["default", "justify", "start", "center"],
         requires_capability: None,
     },
+    SettingDeclFact {
+        id: "zhConvert",
+        owner_kind: "panel",
+        owner_id: Some("bookreader"),
+        kind: "select",
+        scope: SettingScope::App,
+        options: &["none", "s2t", "t2s"],
+        requires_capability: None,
+    },
     // 面板 imageviewer（panel.imageviewer.*）
     SettingDeclFact {
         id: "navigatorEnabled",

@@ -38,6 +38,7 @@ import {
   READER_TEXT_ALIGNS,
   READER_TEXT_PRESETS,
   READER_VIEW_MODES,
+  READER_ZH_CONVERTS,
 } from "./readerView";
 
 export interface ReaderOptionsRailProps {
@@ -378,6 +379,16 @@ export function ReaderOptionsRail({
           }))}
         />
 
+        <ChoiceRow
+          label={t("bookreader.option.zhConvert")}
+          value={settings.zhConvert}
+          onPick={(v) => update("zhConvert", v)}
+          options={READER_ZH_CONVERTS.map((mode) => ({
+            value: mode,
+            label: t(`bookreader.option.zhConvert.${mode}` as TranslationKey),
+          }))}
+        />
+
         {/* 重置本栏全部选项（逐项删除键 = 回到声明缺省）。 */}
         <div className="br-opt">
           <button
@@ -400,6 +411,7 @@ export function ReaderOptionsRail({
                 "brightness",
                 "fontFamily",
                 "textAlign",
+                "zhConvert",
               ];
               all.forEach((item) => reset(item));
             }}

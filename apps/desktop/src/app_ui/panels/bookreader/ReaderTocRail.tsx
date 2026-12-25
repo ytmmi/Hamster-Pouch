@@ -45,6 +45,7 @@ import {
   type ReaderTab,
 } from "./readerView";
 import { ReaderBookHeader } from "./ReaderBookHeader";
+import { ReaderSearchTab } from "./ReaderSearchTab";
 import type { ReaderAnnotationsHandle } from "./useReaderAnnotations";
 
 export interface ReaderTocRailProps {
@@ -60,6 +61,10 @@ export interface ReaderTocRailProps {
   /** 当前页起点游标（用于高亮当前章）。 */
   cursor: string | null;
   onJump: (cursor: string) => void;
+  /** 供全书搜索使用的仓库 / 文件 / 格式。 */
+  repoId?: string | null;
+  fileId?: string | null;
+  format?: string;
   /** 批注的取数与增删（书签 / 笔记 / 高亮三个标签页共用）。 */
   annotations: ReaderAnnotationsHandle;
   /**
@@ -92,10 +97,11 @@ const TAB_LABEL_KEYS = {
   bookmarks: "bookreader.tab.bookmarks",
   notes: "bookreader.tab.notes",
   highlights: "bookreader.tab.highlights",
+  search: "bookreader.tab.search",
 } as const;
 
-/** 标签页 → 批注种类（目录页不是批注）。 */
-const TAB_ANNOTATION_KIND: Record<Exclude<ReaderTab, "toc">, ReaderAnnotationKind> = {
+/** 标签页 → 批注种类（目录与搜索页不是批注）。 */
+const TAB_ANNOTATION_KIND: Record<Exclude<ReaderTab, "toc" | "search">, ReaderAnnotationKind> = {
   bookmarks: "bookmark",
   notes: "note",
   highlights: "highlight",
@@ -110,6 +116,9 @@ export function ReaderTocRail({
   tocLoading,
   cursor,
   onJump,
+  repoId = null,
+  fileId = null,
+  format = "",
   annotations,
   currentPosition,
   book,
@@ -164,7 +173,16 @@ export function ReaderTocRail({
             t={t}
           />
         )}
-        {tab !== "toc" && (
+        {tab === "search" && (
+          <ReaderSearchTab
+            repoId={repoId}
+            fileId={fileId}
+            format={format}
+            onJump={onJump}
+            t={t}
+          />
+        )}
+        {tab !== "toc" && tab !== "search" && (
           <AnnotationList
             kind={TAB_ANNOTATION_KIND[tab]}
             annotations={annotations}

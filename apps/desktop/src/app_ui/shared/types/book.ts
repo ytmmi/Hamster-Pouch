@@ -8,7 +8,7 @@
  * 每次文件查询都背上几十 KB 的负载，而列表只用得到"有没有封面"。
  */
 
-export type { BookSpanItem, BookListItem, BookTableRowItem, BookDefinitionItem, BookBlockItem, BookContentResult, BookCoverResult, BookCoverItem, BookTocItem, BookTocResult } from "@hamster-pouch/shared-types";
+export type { BookSpanItem, BookListItem, BookTableRowItem, BookDefinitionItem, BookBlockItem, BookContentResult, BookCoverResult, BookCoverItem, BookTocItem, BookTocResult, BookSearchHit } from "@hamster-pouch/shared-types";
 
 /** `book.meta` 命令参数。 */
 export interface BookMetaArgs {

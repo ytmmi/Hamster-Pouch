@@ -135,3 +135,12 @@ pub struct ParentChildTagResult {
     pub child_tag_ids: Vec<String>,
     pub child_names: Vec<String>,
 }
+
+/// `book.search` 全书检索单条命中。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct BookSearchHit {
+    pub cursor: String,
+    pub excerpt: String,
+    pub chapter_title: Option<String>,
+}

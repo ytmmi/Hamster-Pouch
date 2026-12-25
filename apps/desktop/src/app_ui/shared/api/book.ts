@@ -20,6 +20,7 @@ import type {
   BookCoverResult,
   BookMetaArgs,
   BookMetaResult,
+  BookSearchHit,
   BookSetCoverArgs,
   BookTocArgs,
   BookTocResult,
@@ -73,6 +74,21 @@ export function bookToc(args: BookTocArgs): Promise<BookTocResult> {
   return invokeApi<BookTocResult>("book_toc", {
     repoId: args.repoId,
     fileId: args.fileId,
+  });
+}
+
+/** 全书关键词检索（支持 txt / md / epub；pdf 优雅返回空数组）。 */
+export function bookSearch(args: {
+  repoId: string;
+  fileId: string;
+  query: string;
+  limit?: number;
+}): Promise<BookSearchHit[]> {
+  return invokeApi<BookSearchHit[]>("book_search", {
+    repoId: args.repoId,
+    fileId: args.fileId,
+    query: args.query,
+    limit: args.limit ?? null,
   });
 }
 

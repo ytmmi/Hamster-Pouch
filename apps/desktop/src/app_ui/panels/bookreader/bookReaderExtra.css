@@ -1,0 +1,173 @@
+/* 图书阅读器增量样式（全书搜索、划词悬浮条、底部滑条与 PDF 缩放旋转控件） */
+
+.br-selection-bar {
+  position: absolute;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(12px);
+}
+
+.br-sel-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.br-sel-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.br-sel-note-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.br-sel-note-input {
+  width: 160px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-1);
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.br-search-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+
+.br-search-row {
+  display: flex;
+  gap: 6px;
+}
+
+.br-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.br-search-go {
+  height: 28px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.br-search-meta {
+  font-size: 11px;
+}
+
+.br-search-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.br-search-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.br-search-hit:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+}
+
+.br-search-chapter {
+  font-size: 11px;
+}
+
+.br-search-excerpt {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.br-footer-scrubber {
+  width: 100%;
+  height: 4px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
+.br-footer-btn {
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.br-footer-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.br-footer-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.br-pdf-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.br-pdf-jump-input {
+  width: 48px;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-1);
+  color: var(--fg);
+  font-size: 11px;
+  text-align: center;
+}
+
+.br-pdf-stage-wrap {
+  display: flex;
+  justify-content: center;
+  transform-origin: top center;
+}

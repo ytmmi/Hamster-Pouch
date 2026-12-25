@@ -41,7 +41,7 @@ mod prelude {
     pub(super) use hp_core::{HpError, HpResult, MediaType};
     pub(super) use hp_dto::{
         BookBlockItem, BookContentResult, BookCoverItem, BookCoverResult, BookDefinitionItem,
-        BookListItem, BookSpanItem, BookTableRowItem, BookTocItem, BookTocResult,
+        BookListItem, BookSearchHit, BookSpanItem, BookTableRowItem, BookTocItem, BookTocResult,
     };
     pub(super) use serde::{Deserialize, Serialize};
     pub(super) use tauri::State;
@@ -56,12 +56,14 @@ use prelude::*;
 mod cache;
 mod cover;
 mod paging;
+mod search;
 mod source;
 mod toc;
 
 pub(crate) use cache::*;
 pub(crate) use cover::*;
 pub(crate) use paging::*;
+pub(crate) use search::*;
 pub(crate) use source::*;
 pub(crate) use toc::*;
 

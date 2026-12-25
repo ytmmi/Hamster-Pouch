@@ -32,6 +32,10 @@ const READER_FAMILY_FILES = [
   "apps/desktop/src/app_ui/panels/bookreader/readerView.ts",
   // 正文块文本遍历（两个消费方共用；2026-10-18 抽出以免循环依赖）。
   "apps/desktop/src/app_ui/panels/bookreader/bookText.ts",
+  "apps/desktop/src/app_ui/panels/bookreader/zhConvert.ts",
+  "apps/desktop/src/app_ui/panels/bookreader/pdfControls.ts",
+  "apps/desktop/src/app_ui/panels/bookreader/ReaderSelectionBar.tsx",
+  "apps/desktop/src/app_ui/panels/bookreader/ReaderSearchTab.tsx",
 ];
 const readerFamilySrc = READER_FAMILY_FILES.map((p) => readFileSync(join(ROOT, p), "utf8")).join(
   "\n",
@@ -70,7 +74,7 @@ check(
     readerSpec.hasClass === false &&
     readerSpec.blueprintNode === "control" &&
     readerSpec.titleKey === "panel.bookreader" &&
-    (readerSpec.settings ?? []).length === 13 &&
+    (readerSpec.settings ?? []).length === 14 &&
     readerSpec.defaultSize?.width === 900 &&
     readerSpec.defaultSize?.height === 700,
   `decls=${(readerSpec?.settings ?? []).map((s) => s.key).join(",") || "（无）"}`,
@@ -86,7 +90,8 @@ check(
     eqList(readerOptions("bg"), [...readerView.READER_BG_PRESETS]) &&
     eqList(readerOptions("text"), [...readerView.READER_TEXT_PRESETS]) &&
     eqList(readerOptions("fontFamily"), [...readerView.READER_FONT_FAMILIES]) &&
-    eqList(readerOptions("textAlign"), [...readerView.READER_TEXT_ALIGNS]),
+    eqList(readerOptions("textAlign"), [...readerView.READER_TEXT_ALIGNS]) &&
+    eqList(readerOptions("zhConvert"), [...readerView.READER_ZH_CONVERTS]),
   `viewMode=${readerOptions("viewMode").join(",")} bg=${readerOptions("bg").join(",")}`,
 );
 

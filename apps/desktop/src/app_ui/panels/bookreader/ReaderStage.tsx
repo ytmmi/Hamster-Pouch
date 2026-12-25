@@ -65,6 +65,8 @@ import { usePanelFocusOnActivate } from "../../shared/panelFocus";
 import type { BookContentResult } from "../../shared/types";
 import { BookBlocks } from "../viewer/BookBlocks";
 import { collectBlockText } from "./bookText";
+import { type PdfRotation } from "./pdfControls";
+import { ReaderSelectionBar } from "./ReaderSelectionBar";
 import {
   accumulateWheelStep,
   bodyClickHidesRails,
@@ -129,6 +131,12 @@ export interface ReaderStageProps {
    * 跨页位置由页序号精确给出，因此章节号与目录逐项对得上。
    */
   onPositionChange?: (position: { visibleIndex: number; offsetInPage: number }) => void;
+  /** PDF 缩放与旋转（仅 PDF 格式生效）。 */
+  pdfZoom?: number;
+  pdfRotation?: PdfRotation;
+  /** 划词悬浮条创建高亮 / 笔记。 */
+  onSelectionHighlight?: (excerpt: string) => void;
+  onSelectionNote?: (excerpt: string, note: string) => void;
   /**
    * 面板句柄：**只为键盘焦点**而来（D228）。
    *
@@ -151,6 +159,10 @@ export function ReaderStage({
   onBodyClick,
   onStageTap,
   onPositionChange,
+  pdfZoom = 1,
+  pdfRotation = 0,
+  onSelectionHighlight,
+  onSelectionNote,
   api,
   t,
 }: ReaderStageProps): JSX.Element {
@@ -723,6 +735,8 @@ export function ReaderStage({
    * 抽取成变量是为了让两种包装（有纸张 / 无纸张）**共用同一份内容**：
    * 复制两份必然漂移（改一处的渲染、另一处还是旧的）。
    */
+  const isPdf = pages[0]?.format === "pdf";
+
   const flowContent = useMemo(
     () => (
       <>
@@ -738,6 +752,18 @@ export function ReaderStage({
             >
               {item.format === "text" ? (
                 <p className="vr-text">{item.text}</p>
+              ) : item.format === "pdf" && (pdfZoom !== 1 || pdfRotation !== 0) ? (
+                <div
+                  className="br-pdf-stage-wrap"
+                  style={{
+                    transform: `scale(${pdfZoom}) rotate(${pdfRotation}deg)`,
+                  }}
+                >
+                  <BookBlocks
+                    blocks={item.blocks ?? []}
+                    imageFallback={t("viewer.imageUnavailable")}
+                  />
+                </div>
               ) : (
                 <BookBlocks
                   blocks={item.blocks ?? []}
@@ -753,7 +779,7 @@ export function ReaderStage({
         )}
       </>
     ),
-    [hasMore, loading, pages, t],
+    [hasMore, loading, pages, pdfRotation, pdfZoom, t],
   );
 
   return (
@@ -817,6 +843,14 @@ export function ReaderStage({
             {flowContent}
           </div>
         )
+      )}
+      {!isPdf && onSelectionHighlight && onSelectionNote && (
+        <ReaderSelectionBar
+          containerRef={hostRef}
+          onHighlight={onSelectionHighlight}
+          onNote={onSelectionNote}
+          t={t}
+        />
       )}
     </div>
   );

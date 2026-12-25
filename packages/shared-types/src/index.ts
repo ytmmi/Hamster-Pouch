@@ -35,6 +35,7 @@ export type { BookCoverResult } from "./BookCoverResult";
 export type { BookCoverItem } from "./BookCoverItem";
 export type { BookTocItem } from "./BookTocItem";
 export type { BookTocResult } from "./BookTocResult";
+export type { BookSearchHit } from "./BookSearchHit";
 export type { ReaderAnnotationItem } from "./ReaderAnnotationItem";
 export type { ScanProgressPayload } from "./ScanProgressPayload";
 export type { ScanCompletedPayload } from "./ScanCompletedPayload";
