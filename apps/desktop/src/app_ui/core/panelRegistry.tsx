@@ -109,7 +109,7 @@ const RENDERERS: Record<BuiltinPanelId, (ctx: PanelRenderCtx) => JSX.Element> = 
   programprofile: (ctx) => <ProgramProfilePanel api={ctx.api} />,
   mangapreview: (ctx) => <MangaPreviewPanel api={ctx.api} />,
   mangaprofile: () => <MangaProfilePanel />,
-  mangareader: () => <MangaReaderPanel />,
+  mangareader: (ctx) => <MangaReaderPanel api={ctx.api} />,
   bookprofile: () => <BookProfilePanel />,
   stats: (ctx) => <StatsPanel api={ctx.api} />,
   tasks: () => <TaskPanel />,

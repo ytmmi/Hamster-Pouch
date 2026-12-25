@@ -1,13 +1,10 @@
 /**
  * 漫画阅读器面板（`mangareader`）：
- * - 100% 全画布阅读舞台 + 3 档一键切换背景（跟随主题 / 沉浸暗灰[默认] / 纯黑）；
+ * - 100% 全画布阅读舞台 + 3 档背景（跟随主题 / 沉浸暗灰 / 纯黑），设置持久化至 `panel.mangareader.*`；
  * - 三区点击交互（单/双页左右 30% 按 RTL/LTR 翻页，中央 40% 显隐悬浮 HUD；条漫中央显隐）；
- * - 自动隐藏毛玻璃悬浮顶栏/底栏（可拖动页码滑条 + 缩放控制 + 章节/模式提示）；
- * - 悬浮覆盖式毛玻璃左右侧栏（绝不挤压舞台），左栏支持章节目录与页码快速跳转网格，
- *   右栏支持布局、方向、适应、背景、缩放分段控制；
- * - 「更多」按钮复用图书阅读器的 `ReaderMoreMenu`；
- * - 按 `Escape` 优先关闭侧栏，其次取消 HUD 固定；
- * - 支持 `Ctrl+wheel` 缩放，阅读进度与时长经 `workRecordReading` 持久化。
+ * - 条漫模式采用 `IntersectionObserver` 无限懒加载（无 24 页上限），滚动双向同步页码；
+ * - 支持自动续读、无缝跨章翻页、双页封面单独成页、全屏切换（`F`）、放大平移拖拽与双击重置；
+ * - 左栏支持章节 / 页码跳转 / 书签（复用 `reader_annotations`）。
  */
 
 import {
@@ -20,20 +17,24 @@ import {
   type JSX,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
   type WheelEvent,
 } from "react";
 
 import { useApp } from "../../core/AppContext";
 import { getMangaReadRequest, subscribeMangaRead } from "../../core/mangaReadStore";
+import type { PanelRenderCtx } from "../../core/panelRegistry";
 import { ReaderMoreMenu } from "../bookreader/ReaderMoreMenu";
 import {
   mangaMeta,
   mangaPageImage,
   mangaPages,
+  workProfile,
   workRecordReading,
 } from "../../shared/api";
-import { assetUrl } from "../../shared/assetUrl";
 import { errorTextOf } from "../../shared/api/response";
+import { assetUrl } from "../../shared/assetUrl";
+import type { MangaMetaView } from "../../shared/types";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -41,7 +42,9 @@ import {
   ZoomOutIcon,
 } from "../shared/icons";
 import "../workPanels.css";
-import type { MangaMetaView } from "../../shared/types";
+import "./mangaReader.css";
+import { MangaBookmarksTab } from "./MangaBookmarksTab";
+import { MangaStripStage } from "./MangaStripStage";
 import {
   MAX_MANGA_ZOOM,
   MIN_MANGA_ZOOM,
@@ -51,58 +54,91 @@ import {
   resolveMangaStageClick,
   stepMangaPage,
   visiblePageIndices,
-  type MangaCanvasBg,
-  type MangaDirection,
-  type MangaFitMode,
-  type MangaLayoutMode,
 } from "./mangaReaderHelpers";
+import { useMangaReaderSettings } from "./useMangaReaderSettings";
 
-type LeftRailTab = "chapters" | "pages";
+type LeftRailTab = "chapters" | "pages" | "bookmarks";
 
-export function MangaReaderPanel(): JSX.Element {
+export interface MangaReaderPanelProps {
+  api?: PanelRenderCtx["api"];
+}
+
+export function MangaReaderPanel({ api: panelApi }: MangaReaderPanelProps = {}): JSX.Element {
   const app = useApp();
   const { t, repoId } = app;
+  const { settings, updateSetting } = useMangaReaderSettings(panelApi);
+  const { layoutMode: mode, direction, fitMode: fit, canvasBg, doubleCoverOffset, preloadAhead } =
+    settings;
 
+  const initialReq = getMangaReadRequest();
   const [fileId, setFileId] = useState<string | null>(
     () =>
-      getMangaReadRequest()?.fileId ??
+      initialReq?.fileId ??
       (app.selectedFile?.marks.includes("manga") ? app.selectedFile.id : null),
   );
   const [chapterKey, setChapterKey] = useState<string | null>(
-    () => getMangaReadRequest()?.chapterKey ?? null,
+    () => initialReq?.chapterKey ?? null,
   );
   const [meta, setMeta] = useState<MangaMetaView | null>(null);
   const [pages, setPages] = useState<string[]>([]);
-  const [pageIndex, setPageIndex] = useState<number>(() => getMangaReadRequest()?.pageIndex ?? 0);
+  const [pageIndex, setPageIndex] = useState<number>(() => initialReq?.pageIndex ?? 0);
   const [pageUrls, setPageUrls] = useState<Record<string, string>>({});
-  const [mode, setMode] = useState<MangaLayoutMode>("single");
-  const [direction, setDirection] = useState<MangaDirection>("rtl");
-  const [fit, setFit] = useState<MangaFitMode>("contain");
-  const [canvasBg, setCanvasBg] = useState<MangaCanvasBg>("dark");
+  const [stripWindow, setStripWindow] = useState<number[]>([]);
   const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [leftTab, setLeftTab] = useState<LeftRailTab>("chapters");
   const [railsOpen, setRailsOpen] = useState(false);
   const [hudHovered, setHudHovered] = useState(false);
   const [edgeHovered, setEdgeHovered] = useState(false);
   const [hudPinned, setHudPinned] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const openedAtRef = useRef<number>(Date.now());
   const loadedKeysRef = useRef<Set<string>>(new Set());
+  const explicitTargetRef = useRef<boolean>(
+    initialReq?.chapterKey !== undefined || initialReq?.pageIndex !== undefined,
+  );
+  const pendingJumpEndRef = useRef<boolean>(false);
+  const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(
+    null,
+  );
 
   // 订阅来自漫画预览 / 漫画档案的打开请求。
   useEffect(() => {
     const apply = () => {
       const req = getMangaReadRequest();
       if (!req) return;
+      explicitTargetRef.current = req.chapterKey !== undefined || req.pageIndex !== undefined;
       setFileId(req.fileId);
       setChapterKey(req.chapterKey ?? null);
       setPageIndex(req.pageIndex ?? 0);
+      setPan({ x: 0, y: 0 });
       openedAtRef.current = Date.now();
     };
     return subscribeMangaRead(apply);
   }, []);
 
-  // 加载元信息。
+  // 同步全屏状态。
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(document.fullscreenElement === rootRef.current);
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) {
+      void document.exitFullscreen?.();
+    } else {
+      void el.requestFullscreen?.();
+    }
+  }, []);
+
+  // 加载元信息并在无显式跳转时自动续读上次位置。
   useEffect(() => {
     if (!repoId || !fileId) {
       setMeta(null);
@@ -116,11 +152,31 @@ export function MangaReaderPanel(): JSX.Element {
         const info = await mangaMeta(repoId, fileId);
         if (cancelled) return;
         setMeta(info);
+
+        let resumeChapter: string | null = null;
+        let resumePage: number | null = null;
+        if (!explicitTargetRef.current) {
+          try {
+            const prof = await workProfile(repoId, fileId);
+            resumeChapter = prof.reading.lastChapterKey ?? null;
+            resumePage = prof.reading.lastPageIndex ?? null;
+          } catch {
+            // 续读失败静默回退到第一章首页
+          }
+        }
+        explicitTargetRef.current = false;
+
         setChapterKey((prev) => {
           if (info.chapters.length === 0) return null;
+          if (resumeChapter && info.chapters.some((ch) => ch.key === resumeChapter)) {
+            return resumeChapter;
+          }
           if (prev && info.chapters.some((ch) => ch.key === prev)) return prev;
           return info.chapters[0].key;
         });
+        if (resumePage !== null && resumePage > 0) {
+          setPageIndex(resumePage);
+        }
       } catch (err) {
         if (!cancelled) setError(errorTextOf(t, err));
       }
@@ -142,9 +198,16 @@ export function MangaReaderPanel(): JSX.Element {
         const res = await mangaPages(repoId, fileId, chapterKey);
         if (cancelled) return;
         setPages(res.pages);
-        setPageIndex((prev) => clampMangaPage(prev, res.pages.length));
+        if (pendingJumpEndRef.current) {
+          pendingJumpEndRef.current = false;
+          setPageIndex(Math.max(0, res.pages.length - 1));
+        } else {
+          setPageIndex((prev) => clampMangaPage(prev, res.pages.length));
+        }
+        setPan({ x: 0, y: 0 });
         loadedKeysRef.current.clear();
         setPageUrls({});
+        setStripWindow([]);
       } catch (err) {
         if (!cancelled) setError(errorTextOf(t, err));
       }
@@ -154,32 +217,34 @@ export function MangaReaderPanel(): JSX.Element {
     };
   }, [repoId, fileId, chapterKey, meta?.encrypted, t]);
 
-  const currentVisible = useMemo(() => {
-    if (mode === "strip") {
-      return pages.map((_, idx) => idx);
-    }
-    return visiblePageIndices(pageIndex, pages.length, mode);
-  }, [mode, pageIndex, pages]);
+  useEffect(() => {
+    if (zoom <= 1) setPan({ x: 0, y: 0 });
+  }, [zoom]);
 
-  // 按需解析当前可见页 + 预加载邻页。
+  const currentVisible = useMemo(
+    () =>
+      mode === "strip"
+        ? stripWindow
+        : visiblePageIndices(pageIndex, pages.length, mode, doubleCoverOffset),
+    [mode, stripWindow, pageIndex, pages.length, doubleCoverOffset],
+  );
+
+  // 按需解析可见页 + 预加载邻页。
   useEffect(() => {
     if (!repoId || !fileId || pages.length === 0) return;
     let cancelled = false;
     const targets = new Set<number>(currentVisible);
     if (mode !== "strip") {
-      for (const delta of [1, 2, -1]) {
-        const next = clampMangaPage(pageIndex + delta, pages.length);
-        targets.add(next);
+      targets.add(clampMangaPage(pageIndex - 1, pages.length));
+      for (let d = 1; d <= preloadAhead; d += 1) {
+        targets.add(clampMangaPage(pageIndex + d, pages.length));
       }
     }
     const keysToLoad = Array.from(targets)
-      .slice(0, mode === "strip" ? 24 : 8)
       .map((idx) => pages[idx])
-      .filter((k) => k && !loadedKeysRef.current.has(k));
+      .filter((k): k is string => Boolean(k) && !loadedKeysRef.current.has(k));
     if (keysToLoad.length === 0) return;
-    for (const key of keysToLoad) {
-      loadedKeysRef.current.add(key);
-    }
+    for (const key of keysToLoad) loadedKeysRef.current.add(key);
 
     void (async () => {
       for (const key of keysToLoad) {
@@ -190,14 +255,13 @@ export function MangaReaderPanel(): JSX.Element {
           setPageUrls((prev) => ({ ...prev, [key]: assetUrl(img.path) }));
         } catch {
           loadedKeysRef.current.delete(key);
-          // 单页失败不阻塞整本阅读
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [repoId, fileId, chapterKey, pages, currentVisible, pageIndex, mode]);
+  }, [repoId, fileId, chapterKey, pages, currentVisible, pageIndex, mode, preloadAhead]);
 
   // 进度防抖持久化。
   useEffect(() => {
@@ -218,58 +282,102 @@ export function MangaReaderPanel(): JSX.Element {
     return () => window.clearTimeout(timer);
   }, [repoId, fileId, chapterKey, pageIndex, pages.length]);
 
-  const turnPage = useCallback(
-    (delta: -1 | 1) => {
-      setPageIndex((prev) => stepMangaPage(prev, pages.length, mode, delta));
+  const chapters = meta?.chapters ?? [];
+  const activeChapterIndex = chapters.findIndex((ch) => ch.key === chapterKey);
+
+  const jumpChapter = useCallback(
+    (delta: -1 | 1, toEnd = false) => {
+      if (activeChapterIndex < 0) return;
+      const target = chapters[activeChapterIndex + delta];
+      if (!target) return;
+      pendingJumpEndRef.current = toEnd;
+      setChapterKey(target.key);
+      if (!toEnd) setPageIndex(0);
     },
-    [pages.length, mode],
+    [activeChapterIndex, chapters],
   );
 
-  const toggleRails = useCallback(() => {
-    setRailsOpen((open) => !open);
-  }, []);
+  const turnPage = useCallback(
+    (delta: -1 | 1) => {
+      const next = stepMangaPage(pageIndex, pages.length, mode, delta, doubleCoverOffset);
+      if (next === pageIndex && pages.length > 0) {
+        if (delta === 1 && activeChapterIndex >= 0 && activeChapterIndex < chapters.length - 1) {
+          jumpChapter(1, false);
+          return;
+        }
+        if (delta === -1 && activeChapterIndex > 0) {
+          jumpChapter(-1, true);
+          return;
+        }
+      }
+      setPageIndex(next);
+      setPan({ x: 0, y: 0 });
+    },
+    [pageIndex, pages.length, mode, doubleCoverOffset, activeChapterIndex, chapters.length, jumpChapter],
+  );
 
   const handleStageClick = useCallback(
     (e: MouseEvent<HTMLElement>) => {
+      if (dragRef.current) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("button, input, select, a, textarea")) return;
-      const selection = window.getSelection()?.toString() ?? "";
-      if (selection.trim().length > 0) return;
-
       const rect = e.currentTarget.getBoundingClientRect();
       const ratioX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
       const action = resolveMangaStageClick(ratioX, mode, direction, railsOpen);
-      if (action === "close-rails") {
-        setRailsOpen(false);
-      } else if (action === "prev") {
-        turnPage(-1);
-      } else if (action === "next") {
-        turnPage(1);
-      } else {
-        setHudPinned((pinned) => !pinned);
-      }
+      if (action === "close-rails") setRailsOpen(false);
+      else if (action === "prev") turnPage(-1);
+      else if (action === "next") turnPage(1);
+      else setHudPinned((pinned) => !pinned);
     },
     [mode, direction, railsOpen, turnPage],
   );
 
+  const handleStageDoubleClick = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, []);
+
+  const handlePointerDown = useCallback(
+    (e: PointerEvent<HTMLElement>) => {
+      if (zoom <= 1 || e.button !== 0) return;
+      dragRef.current = { startX: e.clientX, startY: e.clientY, originX: pan.x, originY: pan.y };
+      setIsPanning(true);
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    },
+    [zoom, pan.x, pan.y],
+  );
+
+  const handlePointerMove = useCallback((e: PointerEvent<HTMLElement>) => {
+    if (!dragRef.current) return;
+    setPan({
+      x: dragRef.current.originX + (e.clientX - dragRef.current.startX),
+      y: dragRef.current.originY + (e.clientY - dragRef.current.startY),
+    });
+  }, []);
+
+  const handlePointerUp = useCallback(() => {
+    if (!dragRef.current) return;
+    window.setTimeout(() => {
+      dragRef.current = null;
+    }, 0);
+    setIsPanning(false);
+  }, []);
+
   const handleStageWheel = useCallback((e: WheelEvent<HTMLElement>) => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.12 : -0.12;
-    setZoom((z) => clampMangaZoom(z + delta));
+    setZoom((z) => clampMangaZoom(z + (e.deltaY < 0 ? 0.12 : -0.12)));
   }, []);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
       if (railsOpen) {
         e.preventDefault();
-        e.stopPropagation();
         setRailsOpen(false);
         return;
       }
       if (hudPinned) {
         e.preventDefault();
-        e.stopPropagation();
         setHudPinned(false);
         return;
       }
@@ -292,6 +400,9 @@ export function MangaReaderPanel(): JSX.Element {
     } else if (e.key === "End") {
       e.preventDefault();
       setPageIndex(Math.max(0, pages.length - 1));
+    } else if (e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      toggleFullscreen();
     } else if (e.key === "+" || e.key === "=") {
       e.preventDefault();
       setZoom((z) => clampMangaZoom(z + 0.15));
@@ -301,18 +412,13 @@ export function MangaReaderPanel(): JSX.Element {
     } else if (e.key === "0") {
       e.preventDefault();
       setZoom(1);
+      setPan({ x: 0, y: 0 });
     }
   };
 
-  if (!fileId) {
-    return <div className="panel-empty">{t("manga.reader.empty")}</div>;
-  }
-
   const handleRootMouseMove = useCallback((e: MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const nearTop = e.clientY - rect.top <= 48;
-    const nearBottom = rect.bottom - e.clientY <= 52;
-    const next = nearTop || nearBottom;
+    const next = e.clientY - rect.top <= 48 || rect.bottom - e.clientY <= 52;
     setEdgeHovered((prev) => (prev === next ? prev : next));
   }, []);
 
@@ -321,13 +427,14 @@ export function MangaReaderPanel(): JSX.Element {
     setHudHovered(false);
   }, []);
 
+  if (!fileId) {
+    return <div className="panel-empty">{t("manga.reader.empty")}</div>;
+  }
+
   const hudVisible = railsOpen || hudHovered || edgeHovered || hudPinned;
   const orderedVisible =
-    mode === "double" && direction === "rtl"
-      ? [...currentVisible].reverse()
-      : currentVisible;
-
-  const activeChapter = meta?.chapters.find((ch) => ch.key === chapterKey);
+    mode === "double" && direction === "rtl" ? [...currentVisible].reverse() : currentVisible;
+  const activeChapter = chapters.find((ch) => ch.key === chapterKey);
   const fallbackTitle = app.selectedFile?.id === fileId ? app.selectedFile.relative_path : "";
   const modeLabel = t(
     mode === "single"
@@ -336,19 +443,22 @@ export function MangaReaderPanel(): JSX.Element {
         ? "manga.reader.modeDouble"
         : "manga.reader.modeStrip",
   );
-  const scrubberPct =
-    pages.length > 1 ? `${(pageIndex / (pages.length - 1)) * 100}%` : "0%";
+  const scrubberPct = pages.length > 1 ? `${(pageIndex / (pages.length - 1)) * 100}%` : "0%";
   const zoomPct = `${((zoom - MIN_MANGA_ZOOM) / (MAX_MANGA_ZOOM - MIN_MANGA_ZOOM)) * 100}%`;
+  const stageTransform =
+    zoom !== 1 || pan.x !== 0 || pan.y !== 0
+      ? `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`
+      : undefined;
 
   return (
     <div
+      ref={rootRef}
       className={`panel-shell mr-root bg-${canvasBg}`}
       tabIndex={0}
       onKeyDown={handleKeyDown}
       onMouseMove={handleRootMouseMove}
       onMouseLeave={handleRootMouseLeave}
     >
-      {/* 悬浮毛玻璃顶栏 */}
       <header
         className={`mr-hud-top${hudVisible ? "" : " mr-hud-hidden"}`}
         onMouseEnter={() => setHudHovered(true)}
@@ -359,6 +469,14 @@ export function MangaReaderPanel(): JSX.Element {
           <span className="mr-mode-pill">{modeLabel}</span>
         </div>
         <div className="mr-hud-top-right">
+          <button
+            type="button"
+            className="mr-chapter-nav-btn"
+            onClick={toggleFullscreen}
+            title={isFullscreen ? t("manga.reader.exitFullscreen") : t("manga.reader.fullscreen")}
+          >
+            {isFullscreen ? t("manga.reader.exitFullscreen") : t("manga.reader.fullscreen")}
+          </button>
           <span className="mr-page-pill">
             {t("manga.reader.pageLabel", {
               current: pages.length > 0 ? pageIndex + 1 : 0,
@@ -368,7 +486,7 @@ export function MangaReaderPanel(): JSX.Element {
           <ReaderMoreMenu
             expanded={railsOpen}
             anyActive={railsOpen}
-            onToggle={toggleRails}
+            onToggle={() => setRailsOpen((o) => !o)}
             t={t}
           />
         </div>
@@ -376,19 +494,34 @@ export function MangaReaderPanel(): JSX.Element {
 
       {error && <div className="pf-error mr-error-toast">{error}</div>}
 
-      {/* 100% 全画布阅读舞台 */}
       <main
-        className={`mr-stage mode-${mode} fit-${fit}`}
+        className={`mr-stage mode-${mode} fit-${fit}${zoom > 1 ? " is-pannable" : ""}${isPanning ? " is-panning" : ""}`}
         onClick={handleStageClick}
+        onDoubleClick={handleStageDoubleClick}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         onWheel={handleStageWheel}
-        title={t("manga.reader.hudHint")}
+        title={zoom > 1 ? t("manga.reader.panHint") : t("manga.reader.hudHint")}
       >
         {meta?.encrypted ? (
           <div className="panel-empty">{t("manga.reader.encrypted")}</div>
+        ) : mode === "strip" ? (
+          <div className="mr-stage-inner" style={{ transform: stageTransform }}>
+            <MangaStripStage
+              pages={pages}
+              pageUrls={pageUrls}
+              pageIndex={pageIndex}
+              preloadAhead={preloadAhead}
+              onVisibleRangeChange={setStripWindow}
+              onActivePageChange={setPageIndex}
+            />
+          </div>
         ) : (
           <div
             className={`mr-stage-inner${mode === "double" && orderedVisible.length === 2 ? " is-spread" : ""}`}
-            style={{ transform: zoom !== 1 ? `scale(${zoom})` : undefined }}
+            style={{ transform: stageTransform }}
           >
             {orderedVisible.map((idx, pos) => {
               const key = pages[idx];
@@ -412,16 +545,25 @@ export function MangaReaderPanel(): JSX.Element {
         )}
       </main>
 
-      {/* 悬浮毛玻璃底栏：翻页 + 进度滑条 + 缩放 */}
       <footer
         className={`mr-hud-bottom${hudVisible ? "" : " mr-hud-hidden"}`}
         onMouseEnter={() => setHudHovered(true)}
         onMouseLeave={() => setHudHovered(false)}
       >
+        {chapters.length > 1 && (
+          <button
+            type="button"
+            className="mr-chapter-nav-btn"
+            disabled={activeChapterIndex <= 0}
+            onClick={() => jumpChapter(-1, false)}
+          >
+            {t("manga.reader.prevChapter")}
+          </button>
+        )}
         <button
           type="button"
           className="mr-icon-btn"
-          disabled={pageIndex <= 0}
+          disabled={pageIndex <= 0 && activeChapterIndex <= 0}
           onClick={() => turnPage(-1)}
           title={t("manga.reader.prevPage")}
           aria-label={t("manga.reader.prevPage")}
@@ -453,13 +595,26 @@ export function MangaReaderPanel(): JSX.Element {
         <button
           type="button"
           className="mr-icon-btn"
-          disabled={pageIndex >= Math.max(0, pages.length - 1)}
+          disabled={
+            pageIndex >= Math.max(0, pages.length - 1) &&
+            (activeChapterIndex < 0 || activeChapterIndex >= chapters.length - 1)
+          }
           onClick={() => turnPage(1)}
           title={t("manga.reader.nextPage")}
           aria-label={t("manga.reader.nextPage")}
         >
           <ChevronRightIcon size={16} />
         </button>
+        {chapters.length > 1 && (
+          <button
+            type="button"
+            className="mr-chapter-nav-btn"
+            disabled={activeChapterIndex < 0 || activeChapterIndex >= chapters.length - 1}
+            onClick={() => jumpChapter(1, false)}
+          >
+            {t("manga.reader.nextChapter")}
+          </button>
+        )}
 
         <span className="mr-hud-sep" aria-hidden="true" />
 
@@ -476,7 +631,10 @@ export function MangaReaderPanel(): JSX.Element {
           <button
             type="button"
             className="mr-zoom-btn"
-            onClick={() => setZoom(1)}
+            onClick={() => {
+              setZoom(1);
+              setPan({ x: 0, y: 0 });
+            }}
             title={t("manga.reader.zoomReset")}
           >
             {Math.round(zoom * 100)}%
@@ -493,7 +651,6 @@ export function MangaReaderPanel(): JSX.Element {
         </div>
       </footer>
 
-      {/* 悬浮毛玻璃左侧栏：章节 / 页码快速跳转 */}
       {railsOpen && (
         <aside className="mr-rail mr-rail-left">
           <div className="mr-rail-tabs">
@@ -511,11 +668,18 @@ export function MangaReaderPanel(): JSX.Element {
             >
               {t("manga.reader.jumpPage")}
             </button>
+            <button
+              type="button"
+              className={`mr-rail-tab${leftTab === "bookmarks" ? " active" : ""}`}
+              onClick={() => setLeftTab("bookmarks")}
+            >
+              {t("manga.reader.bookmark")}
+            </button>
           </div>
           <div className="mr-rail-scroll">
             {leftTab === "chapters" ? (
-              meta?.chapters && meta.chapters.length > 0 ? (
-                meta.chapters.map((ch) => (
+              chapters.length > 0 ? (
+                chapters.map((ch) => (
                   <button
                     key={ch.key}
                     type="button"
@@ -532,7 +696,7 @@ export function MangaReaderPanel(): JSX.Element {
               ) : (
                 <div className="mr-rail-empty">{t("manga.reader.chapterListEmpty")}</div>
               )
-            ) : (
+            ) : leftTab === "pages" ? (
               <div className="mr-page-jump-grid">
                 {pages.map((key, idx) => (
                   <button
@@ -545,12 +709,25 @@ export function MangaReaderPanel(): JSX.Element {
                   </button>
                 ))}
               </div>
+            ) : (
+              <MangaBookmarksTab
+                repoId={repoId}
+                fileId={fileId}
+                chapterKey={chapterKey}
+                chapterTitle={activeChapter?.title ?? ""}
+                pageIndex={pageIndex}
+                pageCount={pages.length}
+                onJump={(ck, pi) => {
+                  if (ck !== chapterKey) setChapterKey(ck);
+                  setPageIndex(pi);
+                }}
+                t={t}
+              />
             )}
           </div>
         </aside>
       )}
 
-      {/* 悬浮毛玻璃右侧栏：布局 / 方向 / 适应 / 画布背景 / 缩放 */}
       {railsOpen && (
         <aside className="mr-rail mr-rail-right">
           <div className="mr-rail-head">{t("manga.reader.more")}</div>
@@ -563,7 +740,7 @@ export function MangaReaderPanel(): JSX.Element {
                     key={m}
                     type="button"
                     className={`mr-seg-btn${mode === m ? " active" : ""}`}
-                    onClick={() => setMode(m)}
+                    onClick={() => updateSetting("layoutMode", m)}
                   >
                     {t(
                       m === "single"
@@ -578,6 +755,17 @@ export function MangaReaderPanel(): JSX.Element {
             </div>
 
             <div className="mr-opt-group">
+              <label className="mr-opt-switch-row">
+                <span>{t("manga.reader.doubleCoverOffset")}</span>
+                <input
+                  type="checkbox"
+                  checked={doubleCoverOffset}
+                  onChange={(e) => updateSetting("doubleCoverOffset", e.target.checked)}
+                />
+              </label>
+            </div>
+
+            <div className="mr-opt-group">
               <div className="mr-opt-label">{t("manga.reader.directionLabel")}</div>
               <div className="mr-seg">
                 {(["rtl", "ltr"] as const).map((d) => (
@@ -585,7 +773,7 @@ export function MangaReaderPanel(): JSX.Element {
                     key={d}
                     type="button"
                     className={`mr-seg-btn${direction === d ? " active" : ""}`}
-                    onClick={() => setDirection(d)}
+                    onClick={() => updateSetting("direction", d)}
                   >
                     {t(d === "rtl" ? "manga.reader.dirRtl" : "manga.reader.dirLtr")}
                   </button>
@@ -601,7 +789,7 @@ export function MangaReaderPanel(): JSX.Element {
                     key={f}
                     type="button"
                     className={`mr-seg-btn${fit === f ? " active" : ""}`}
-                    onClick={() => setFit(f)}
+                    onClick={() => updateSetting("fitMode", f)}
                   >
                     {t(
                       f === "contain"
@@ -631,7 +819,7 @@ export function MangaReaderPanel(): JSX.Element {
                     key={bg}
                     type="button"
                     className={`mr-seg-btn${canvasBg === bg ? " active" : ""}`}
-                    onClick={() => setCanvasBg(bg)}
+                    onClick={() => updateSetting("canvasBg", bg)}
                   >
                     {t(labelKey)}
                   </button>

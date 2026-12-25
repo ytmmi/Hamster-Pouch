@@ -1,0 +1,118 @@
+/* 漫画阅读器增量样式（条漫懒加载、平移缩放、书签栏、章节跳转按钮） */
+
+.mr-strip-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  gap: 0;
+}
+
+.mr-strip-slot {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.mr-strip-placeholder {
+  width: min(100%, 720px);
+  min-height: 480px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mr-stage.is-pannable {
+  cursor: grab;
+}
+
+.mr-stage.is-panning {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.mr-chapter-nav-btn {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mr-chapter-nav-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.mr-chapter-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mr-bookmarks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px;
+}
+
+.mr-bookmark-toggle {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mr-bookmark-toggle:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.mr-bookmark-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mr-bookmark-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mr-bookmark-jump {
+  flex: 1;
+  min-width: 0;
+}
+
+.mr-bookmark-del {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+}
+
+.mr-bookmark-del:hover {
+  background: var(--bg-hover);
+  color: var(--danger);
+}
+
+.mr-opt-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg);
+  cursor: pointer;
+}

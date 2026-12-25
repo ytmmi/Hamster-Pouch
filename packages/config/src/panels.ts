@@ -891,6 +891,64 @@ export const BUILTIN_PANEL_SPECS: readonly PanelSpec[] = [
     hasClass: false,
     blueprintNode: "control",
     origin: SYSTEM_ORIGIN,
+    settings: [
+      {
+        key: "layoutMode",
+        kind: "select",
+        title_key: "manga.reader.layoutLabel",
+        default: "single",
+        options: [
+          { value: "single", title_key: "manga.reader.modeSingle" },
+          { value: "double", title_key: "manga.reader.modeDouble" },
+          { value: "strip", title_key: "manga.reader.modeStrip" },
+        ],
+      },
+      {
+        key: "direction",
+        kind: "select",
+        title_key: "manga.reader.directionLabel",
+        default: "rtl",
+        options: [
+          { value: "rtl", title_key: "manga.reader.dirRtl" },
+          { value: "ltr", title_key: "manga.reader.dirLtr" },
+        ],
+      },
+      {
+        key: "fitMode",
+        kind: "select",
+        title_key: "manga.reader.fitLabel",
+        default: "contain",
+        options: [
+          { value: "contain", title_key: "manga.reader.fitContain" },
+          { value: "width", title_key: "manga.reader.fitWidth" },
+          { value: "height", title_key: "manga.reader.fitHeight" },
+          { value: "original", title_key: "manga.reader.fitOriginal" },
+        ],
+      },
+      {
+        key: "canvasBg",
+        kind: "select",
+        title_key: "manga.reader.bgLabel",
+        default: "dark",
+        options: [
+          { value: "theme", title_key: "manga.reader.bgTheme" },
+          { value: "dark", title_key: "manga.reader.bgDark" },
+          { value: "black", title_key: "manga.reader.bgBlack" },
+        ],
+      },
+      {
+        key: "doubleCoverOffset",
+        kind: "switch",
+        title_key: "manga.reader.doubleCoverOffset",
+        default: true,
+      },
+      {
+        key: "preloadAhead",
+        kind: "numberInput",
+        title_key: "manga.reader.preloadAhead",
+        default: 3,
+      },
+    ],
   },
   {
     id: "bookprofile",

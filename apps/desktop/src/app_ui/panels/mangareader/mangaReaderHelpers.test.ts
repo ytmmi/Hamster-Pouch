@@ -4,6 +4,8 @@ import { describe, it } from "node:test";
 import {
   clampMangaPage,
   clampMangaZoom,
+  decodeMangaBookmarkCursor,
+  encodeMangaBookmarkCursor,
   mangaProgress,
   resolveMangaStageClick,
   stepMangaPage,
@@ -22,6 +24,31 @@ describe("mangaReaderHelpers", () => {
     assert.equal(clampMangaZoom(0.01), 0.25);
     assert.equal(mangaProgress(0, 10), 0.1);
     assert.equal(mangaProgress(9, 10), 1);
+  });
+
+  it("supports double-page cover offset pairing and stepping", () => {
+    assert.deepEqual(visiblePageIndices(0, 6, "double", true), [0]);
+    assert.deepEqual(visiblePageIndices(1, 6, "double", true), [1, 2]);
+    assert.deepEqual(visiblePageIndices(2, 6, "double", true), [1, 2]);
+    assert.deepEqual(visiblePageIndices(5, 6, "double", true), [5]);
+    assert.equal(stepMangaPage(0, 6, "double", 1, true), 1);
+    assert.equal(stepMangaPage(1, 6, "double", 1, true), 3);
+    assert.equal(stepMangaPage(3, 6, "double", -1, true), 1);
+    assert.equal(stepMangaPage(1, 6, "double", -1, true), 0);
+  });
+
+  it("encodes and decodes manga bookmark cursors", () => {
+    const encoded = encodeMangaBookmarkCursor("ch:01", 12);
+    assert.equal(encoded, "manga:ch:01:12");
+    assert.deepEqual(decodeMangaBookmarkCursor(encoded), {
+      chapterKey: "ch:01",
+      pageIndex: 12,
+    });
+    assert.deepEqual(decodeMangaBookmarkCursor("manga::0"), {
+      chapterKey: null,
+      pageIndex: 0,
+    });
+    assert.equal(decodeMangaBookmarkCursor("cursor:120"), null);
   });
 
   it("resolves 3-zone stage clicks respecting mode, direction, and railsOpen", () => {
