@@ -6,11 +6,12 @@
  * 用户必须能在不改任何东西的前提下看到这件事，否则排障只能靠控制台。
  */
 
-import type { JSX } from "react";
+import { useEffect, useState, type JSX } from "react";
 
 import type { Translate, TranslationKey } from "../i18n";
 import { useSurfaceStats } from "../render/surfaceStatsStore";
 import type { Backend } from "../render/surface";
+import { detectActiveGpuName } from "../render/webgpu";
 
 /** 档位 → 文案键。`webgpu-compat` 与 `webgpu` 共用一段实现，但用户看到的应是两个名字。 */
 function backendLabelKey(backend: Backend): TranslationKey {
@@ -24,18 +25,42 @@ export interface RenderBackendStatusProps {
 
 export function RenderBackendStatus({ t }: RenderBackendStatusProps): JSX.Element {
   const stats = useSurfaceStats();
+  const [gpuName, setGpuName] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void detectActiveGpuName().then((name) => {
+      if (!cancelled) setGpuName(name);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
-    <div className="settings-row">
-      <div className="settings-row-label">
-        <label>{t("settings.interface.imageBackend.currentLabel" as TranslationKey)}</label>
+    <>
+      <div className="settings-row">
+        <div className="settings-row-label">
+          <label>{t("settings.interface.gpuPreference.activeGpuLabel" as TranslationKey)}</label>
+        </div>
+        <div className="settings-row-control">
+          <span className="dim">
+            {gpuName ?? t("settings.interface.gpuPreference.activeGpuUnknown" as TranslationKey)}
+          </span>
+        </div>
       </div>
-      <div className="settings-row-control">
-        <span className="dim">
-          {stats
-            ? t(backendLabelKey(stats.backend))
-            : t("settings.interface.imageBackend.currentUnknown" as TranslationKey)}
-        </span>
+      <div className="settings-row">
+        <div className="settings-row-label">
+          <label>{t("settings.interface.imageBackend.currentLabel" as TranslationKey)}</label>
+        </div>
+        <div className="settings-row-control">
+          <span className="dim">
+            {stats
+              ? t(backendLabelKey(stats.backend))
+              : t("settings.interface.imageBackend.currentUnknown" as TranslationKey)}
+          </span>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

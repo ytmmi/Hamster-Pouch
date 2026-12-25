@@ -17,6 +17,7 @@
 
 import { HAZE_CLUSTERS, fadeOpacity, hexToRgb01, keyframe3 } from "./hazeParams";
 import { HAZE_BAKE_SHADER_WGSL, HAZE_NOISE_TEX_SIZE, HAZE_SHADER_WGSL } from "./hazeShader";
+import { gpuOf, requestPreferredAdapter } from "./webgpu";
 
 /** `GPUBufferUsage.UNIFORM | COPY_DST`。 */
 const BUFFER_USAGE_UNIFORM_COPY_DST = 0x0040 | 0x0008;
@@ -92,12 +93,12 @@ export async function createHazeGpuRenderer(
   options: HazeGpuOptions,
   onLost?: (reason: string) => void,
 ): Promise<HazeGpuRenderer | null> {
-  if (!hasWebGpu()) return null;
-  const gpu = (globalThis.navigator as unknown as { gpu: GpuLike }).gpu;
+  const gpu = gpuOf(globalThis.navigator);
+  if (!gpu) return null;
 
   let device: GpuDeviceLike;
   try {
-    const adapter = (await gpu.requestAdapter({ powerPreference: "high-performance" })) as GpuAdapterLike | null;
+    const adapter = (await requestPreferredAdapter(gpu, "high_performance")) as GpuAdapterLike | null;
     if (!adapter) return null;
     device = (await adapter.requestDevice()) as GpuDeviceLike;
   } catch {

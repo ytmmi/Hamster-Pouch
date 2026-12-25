@@ -374,7 +374,11 @@ export async function probeCapability(): Promise<CapabilityReport> {
     };
   }
   const run = (async (): Promise<CapabilityReport> => {
-    const core = await probeAdapter(gpu, { powerPreference: "high-performance" }, abort);
+    let core = await probeAdapter(gpu, { powerPreference: "high-performance" }, abort);
+    if (!core.report.ok && !abort.aborted) {
+      core.device?.destroy();
+      core = await probeAdapter(gpu, { powerPreference: "low-power" }, abort);
+    }
     const compat = await probeAdapter(gpu, { featureLevel: "compatibility" }, abort);
     let slow = false;
     if (core.device) {

@@ -392,6 +392,7 @@ apps/desktop/src/app_ui/
                       #   `tiles.ts` / `capabilities.ts`（分块与能力）/ `frameScheduler.ts`（合帧调度）；
                       #   色晕部分收在 `HazeSurface.tsx`（画布宿主，按 `mode` 隔离 `<canvas>` 上下文）、
                       #   `useHazeGpu.ts`（生命周期与 `prefers-reduced-motion` 停表）、`hazeGpu.ts` / `hazeShader.ts`
+                      #   `webgpu.ts` / `webgpu.test.ts`（统一适配器请求：独显优先 → 核显回退 → 软件兜底，及当前 GPU 型号清洗/检测）
                       #   （WebGPU 一次烘焙周期噪声 + 低分辨率 30fps）、`hazeCanvas2d.ts`（默认档低分辨率 30fps Canvas2D）
                       #   `playerCanvas.ts`（媒体播放器冻结帧/截图/PGS 位图的唯一 `<canvas>` 与 2D 绘图入口，`check:render` 规则 ⑧）
                       #   `video/`（WebGPU 16-bit 浮点视频渲染引擎：types.ts / math.ts / math.test.ts / framePacer.ts / framePacer.test.ts / pipelineUniforms.ts / enhancePlan.ts / enhanceStage.test.ts / anime4kStage.ts / generalEnhanceStage.ts / videoPipeline.ts / shaders/{debandColor,temporal,scale,post,fsr,adaptiveSharpen}.wgsl.ts）
@@ -1347,6 +1348,7 @@ hp-dto -> hp-core（跨层 DTO；由 ts-rs 生成 packages/shared-types）
 - `apps/desktop/src-tauri/src/commands/work.rs`：`work.*` 命令族。
 - `apps/desktop/src-tauri/src/mcp/work_tools.rs`：新增面板对应的 MCP 工具集。
 - `apps/desktop/src-tauri/src/assistant/blueprint_guide.rs`：注入 AI 助手 system prompt 的面板对象联动说明。
+- `apps/desktop/src-tauri/src/gpu_pref.rs`：启动期 WebView2 GPU 偏好注入（只读预读 `ui.gpuPreference`，拼接 `--force_high_performance_gpu` / `--force_low_power_gpu`，默认独显优先、核显自动回退）。
 - `apps/desktop/src/app_ui/panels/mangapreview/`：漫画预览面板（含 `mangaPreviewHelpers.ts` 封面尺寸/筛选/排序纯逻辑）。
 - `apps/desktop/src/app_ui/panels/mangaprofile/`：漫画档案面板。
 - `apps/desktop/src/app_ui/panels/mangareader/`：漫画阅读器面板。

@@ -66,6 +66,15 @@ pub const SYSTEM_SETTING_DECLS: &[SettingDeclFact] = &[
         requires_capability: None,
     },
     SettingDeclFact {
+        id: "ui.gpuPreference",
+        owner_kind: "system",
+        owner_id: None,
+        kind: "select",
+        scope: SettingScope::App,
+        options: &["high_performance", "system", "low_power"],
+        requires_capability: None,
+    },
+    SettingDeclFact {
         id: "ui.imageBackend",
         owner_kind: "system",
         owner_id: None,

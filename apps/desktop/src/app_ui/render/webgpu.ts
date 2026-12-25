@@ -133,3 +133,124 @@ export function adapterLabel(adapter: GpuAdapterLike | null | undefined): string
     .filter((part) => part.length > 0);
   return parts.join(" ");
 }
+
+export type GpuAdapterPreference = "high_performance" | "system" | "low_power";
+
+export type GpuRequestAdapterOption =
+  | { powerPreference: "high-performance" | "low-power" }
+  | undefined;
+
+/**
+ * 返回按偏好排序的 `requestAdapter` 尝试顺序：
+ * - `high_performance`：独显优先 → 核显回退 → 默认兜底；
+ * - `low_power`：核显优先 → 独显回退 → 默认兜底；
+ * - `system`：默认 → 独显 → 核显。
+ */
+export function adapterPreferenceOrder(
+  pref: GpuAdapterPreference = "high_performance",
+): GpuRequestAdapterOption[] {
+  switch (pref) {
+    case "low_power":
+      return [{ powerPreference: "low-power" }, { powerPreference: "high-performance" }, undefined];
+    case "system":
+      return [undefined, { powerPreference: "high-performance" }, { powerPreference: "low-power" }];
+    case "high_performance":
+    default:
+      return [{ powerPreference: "high-performance" }, { powerPreference: "low-power" }, undefined];
+  }
+}
+
+/**
+ * 按优先级请求 WebGPU 适配器：
+ * 优先返回首个非软件回退（硬件）适配器；若某档仅返回软件回退适配器则暂存，
+ * 继续尝试后续候选（例如核显硬件适配器），仅在无任何硬件适配器时退回软件实现。
+ */
+export async function requestPreferredAdapter(
+  gpu: GpuLike,
+  pref: GpuAdapterPreference = "high_performance",
+): Promise<GpuAdapterLike | null> {
+  let fallbackCandidate: GpuAdapterLike | null = null;
+  for (const option of adapterPreferenceOrder(pref)) {
+    try {
+      const adapter = option === undefined ? await gpu.requestAdapter() : await gpu.requestAdapter(option);
+      if (!adapter) continue;
+      if (!isFallbackAdapter(adapter)) return adapter;
+      if (!fallbackCandidate) fallbackCandidate = adapter;
+    } catch {
+      /* 尝试下一档适配器 */
+    }
+  }
+  return fallbackCandidate;
+}
+
+/**
+ * 清洗 WebGL `UNMASKED_RENDERER_WEBGL` 字符串：
+ * 将 `ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028A0) Direct3D11 vs_5_0 ps_5_0, D3D11)`
+ * 精简为可读型号 `NVIDIA GeForce RTX 4060 Laptop GPU`。
+ */
+export function formatGpuRendererLabel(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const angleMatch = /^ANGLE\s*\([^,]+,\s*(.+?)(?:\s*\(0x[0-9a-fA-F]+\)|\s+Direct3D|\s+OpenGL|\s+Vulkan|,|\s*\)$)/i.exec(trimmed);
+  if (angleMatch && angleMatch[1]) {
+    const clean = angleMatch[1].trim();
+    if (clean) return clean;
+  }
+  return trimmed;
+}
+
+let cachedActiveGpuName: string | null | undefined;
+let activeGpuProbeInflight: Promise<string | null> | null = null;
+
+/**
+ * 检测当前 WebView2 进程实际绑定的 GPU 型号（模块内缓存，结果在进程生命周期内不变）。
+ * 先读取 WebGL `WEBGL_debug_renderer_info`（型号更可读），不可用时回退 WebGPU `adapter.info`。
+ */
+export function detectActiveGpuName(): Promise<string | null> {
+  if (cachedActiveGpuName !== undefined) {
+    return Promise.resolve(cachedActiveGpuName);
+  }
+  if (!activeGpuProbeInflight) {
+    activeGpuProbeInflight = (async (): Promise<string | null> => {
+      try {
+        if (typeof document !== "undefined") {
+          const canvas = document.createElement("canvas");
+          const gl = canvas.getContext("webgl") ?? canvas.getContext("experimental-webgl");
+          if (gl && "getExtension" in gl && typeof gl.getExtension === "function") {
+            const dbg = gl.getExtension("WEBGL_debug_renderer_info") as {
+              UNMASKED_RENDERER_WEBGL: number;
+            } | null;
+            if (dbg && "getParameter" in gl && typeof gl.getParameter === "function") {
+              const raw = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) as unknown;
+              const formatted = formatGpuRendererLabel(typeof raw === "string" ? raw : null);
+              if (formatted) {
+                cachedActiveGpuName = formatted;
+                return formatted;
+              }
+            }
+          }
+        }
+      } catch {
+        /* 继续尝试 WebGPU 信息 */
+      }
+
+      const gpu = gpuOf(globalThis.navigator);
+      if (gpu) {
+        const adapter = await requestPreferredAdapter(gpu, "high_performance");
+        const desc = adapter?.info?.description?.trim();
+        const label = desc || adapterLabel(adapter);
+        if (label) {
+          cachedActiveGpuName = label;
+          return label;
+        }
+      }
+
+      cachedActiveGpuName = null;
+      return null;
+    })().finally(() => {
+      activeGpuProbeInflight = null;
+    });
+  }
+  return activeGpuProbeInflight;
+}

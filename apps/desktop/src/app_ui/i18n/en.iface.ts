@@ -37,4 +37,10 @@ export const enIface = {
   "panel.fullWindow.exit": "Exit full-window (Esc)",
   "settings.subsection.advancedShow": "Show advanced parameters ({count})",
   "settings.subsection.advancedHide": "Hide advanced parameters ({count})",
+  "settings.interface.gpuPreference": "GPU preference",
+  "settings.interface.gpuPreference.highPerformance": "Discrete GPU preferred, integrated fallback (restart required)",
+  "settings.interface.gpuPreference.system": "Follow system default (restart required)",
+  "settings.interface.gpuPreference.lowPower": "Integrated GPU preferred, power saving (restart required)",
+  "settings.interface.gpuPreference.activeGpuLabel": "Active GPU",
+  "settings.interface.gpuPreference.activeGpuUnknown": "Detecting or unavailable",
 } as const;

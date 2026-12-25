@@ -35,6 +35,8 @@ export const SETTING_KEYS = {
   interfacePagesEnabled: "ui.interfacePagesEnabled",
   /** 「界面页」标签条停靠位置（D124，默认左侧）。 */
   interfacePagesPosition: "ui.interfacePagesPosition",
+  /** 图形处理器偏好（`high_performance` 独显优先 / `system` 跟随系统 / `low_power` 核显优先，重启生效）。 */
+  gpuPreference: "ui.gpuPreference",
   /** 图像渲染后端偏好（`auto` / `webgpu` / `canvas2d` / `dom`，RFC 0013，默认 auto）。 */
   imageBackend: "ui.imageBackend",
   /** 每帧分块上传预算（MiB，默认 32；只约束 LOD1 分块流）。 */
@@ -181,6 +183,27 @@ export function resolvePanelTabDoubleClickMode(value: unknown): PanelTabDoubleCl
 }
 
 // ==================== 图像渲染后端设置（D160；「全部设置 → 界面 → 性能」） ====================
+
+/**
+ * 图形处理器偏好（启动期绑定 WebView2 GPU 进程，重启生效）：
+ * - `high_performance`：默认独显优先，无独显或不可用时自动回退核显；
+ * - `system`：跟随系统与 WebView2 默认选择；
+ * - `low_power`：核显优先（省电模式）。
+ */
+export const GPU_PREFERENCES = ["high_performance", "system", "low_power"] as const;
+export type GpuPreference = (typeof GPU_PREFERENCES)[number];
+
+/** 出厂默认：独显优先，核显自动回退。 */
+export const DEFAULT_GPU_PREFERENCE: GpuPreference = "high_performance";
+
+export function isGpuPreference(value: unknown): value is GpuPreference {
+  return value === "high_performance" || value === "system" || value === "low_power";
+}
+
+/** 把（可能缺失/非法的）设置值收敛为合法 GPU 偏好。 */
+export function resolveGpuPreference(value: unknown): GpuPreference {
+  return isGpuPreference(value) ? value : DEFAULT_GPU_PREFERENCE;
+}
 
 /**
  * 图像查看器的渲染后端（RFC 0013）。`auto` 是出厂档：按运行时探测的阶梯自动选；
@@ -464,8 +487,37 @@ export const SYSTEM_SETTING_DECLS: readonly SettingDecl[] = [
     keywords: ["position", "side", "left", "right", "位置", "左侧", "右侧", "左右"],
     section_key: "settings.section.interfacePages",
   },
-  // 图像渲染后端两项（RFC 0013 / D160）：**独立「性能」分节**——它们不影响任何界面布局，
-  // 只影响图像查看器的帧耗时，混进「其他设置」会让排障时找不到。
+  // 图像渲染后端与 GPU 偏好（RFC 0013 / D160）：**独立「性能」分节**——它们不影响任何界面布局，
+  // 只影响渲染性能与功耗，混进「其他设置」会让排障时找不到。
+  {
+    id: SETTING_KEYS.gpuPreference,
+    category: "interface",
+    owner: { kind: "system" },
+    title_key: "settings.interface.gpuPreference",
+    kind: "select",
+    default: DEFAULT_GPU_PREFERENCE,
+    options: [
+      { value: "high_performance", title_key: "settings.interface.gpuPreference.highPerformance" },
+      { value: "system", title_key: "settings.interface.gpuPreference.system" },
+      { value: "low_power", title_key: "settings.interface.gpuPreference.lowPower" },
+    ],
+    keywords: [
+      "gpu",
+      "discrete",
+      "integrated",
+      "graphics",
+      "nvidia",
+      "amd",
+      "intel",
+      "显卡",
+      "独显",
+      "核显",
+      "集显",
+      "性能",
+      "省电",
+    ],
+    section_key: "settings.section.performance",
+  },
   {
     id: SETTING_KEYS.imageBackend,
     category: "interface",

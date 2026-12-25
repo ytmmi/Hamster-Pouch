@@ -191,6 +191,26 @@ impl GlobalDb {
         Ok(value)
     }
 
+    /// 启动早期只读探针：在不创建库文件、不执行迁移、不拿写锁的前提下读取单个设置值。
+    ///
+    /// 文件不存在、表缺失或读取失败时均返回 `None`，绝不阻断应用启动。
+    pub fn peek_setting_readonly(path: impl AsRef<Path>, key: &str) -> Option<String> {
+        let p = path.as_ref();
+        if !p.is_file() {
+            return None;
+        }
+        let db = hp_db::Db::open_readonly(p, "只读读取启动设置").ok()?;
+        db.as_conn()
+            .query_row(
+                "SELECT value FROM app_settings WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
     /// 列出全部应用设置（「全部设置」界面一次读完，避免逐项往返）。
     ///
     /// 按 key 升序返回，保证界面呈现与诊断输出可复现。

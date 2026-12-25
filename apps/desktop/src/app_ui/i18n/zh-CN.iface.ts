@@ -37,4 +37,10 @@ export const zhCNIface = {
   "panel.fullWindow.exit": "退出全窗口（Esc）",
   "settings.subsection.advancedShow": "展开高级 / 详细参数（{count}）",
   "settings.subsection.advancedHide": "收起高级 / 详细参数（{count}）",
+  "settings.interface.gpuPreference": "图形处理器偏好",
+  "settings.interface.gpuPreference.highPerformance": "独显优先，核显自动回退（重启生效）",
+  "settings.interface.gpuPreference.system": "跟随系统默认，节能平衡（重启生效）",
+  "settings.interface.gpuPreference.lowPower": "核显优先，省电模式（重启生效）",
+  "settings.interface.gpuPreference.activeGpuLabel": "当前图形处理器",
+  "settings.interface.gpuPreference.activeGpuUnknown": "检测中或不可用",
 } as const;

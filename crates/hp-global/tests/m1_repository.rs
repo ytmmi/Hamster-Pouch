@@ -323,6 +323,27 @@ fn settings_upsert() {
 }
 
 #[test]
+fn peek_setting_readonly_behaviour() {
+    let missing_path = temp_global_path("peek-missing");
+    assert_eq!(
+        GlobalDb::peek_setting_readonly(&missing_path, "ui.gpuPreference"),
+        None
+    );
+
+    let path = temp_global_path("peek-existing");
+    let g = GlobalDb::open(&path).expect("打开全局库失败");
+    g.set_setting("ui.gpuPreference", "low_power")
+        .expect("写入失败");
+    drop(g);
+
+    assert_eq!(
+        GlobalDb::peek_setting_readonly(&path, "ui.gpuPreference").as_deref(),
+        Some("low_power")
+    );
+    assert_eq!(GlobalDb::peek_setting_readonly(&path, "ui.missing"), None);
+}
+
+#[test]
 fn get_repo_by_id() {
     let global_path = temp_global_path("get");
     let repo_path = temp_repo_path("g");

@@ -24,6 +24,8 @@ use tasks::TaskRegistry;
 mod assistant;
 mod commands;
 mod file_drop_bridge;
+// 启动期 WebView2 GPU 偏好注入（默认独显优先，核显自动回退）。
+mod gpu_pref;
 // 内置 MCP（模型上下文协议）服务（D119）：随应用启动的本机 HTTP 服务。
 mod mcp;
 // 本地 HTTP 媒体流服务（仅监听 127.0.0.1:0）：CORS 直通 Range + FFmpeg 零拷贝转封装。
@@ -137,6 +139,8 @@ fn main() {
     if let Some(args) = updater::apply::parse_args(&argv) {
         std::process::exit(updater::apply::run_helper(&args));
     }
+    // 必须在 Tauri / WebView2 初始化之前执行：GPU 子进程在环境创建时绑定显卡。
+    gpu_pref::apply_startup_gpu_preference();
     tauri::Builder::default()
         // **单实例锁必须是第一个注册的 plugin**（RFC 0012 决策 9）：第二实例聚焦第一实例后退出。
         // 没有它，「更新时用户又双击了图标」就是两个进程抢同一个 `data\\`，D139 的

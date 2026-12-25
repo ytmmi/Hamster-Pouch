@@ -10,7 +10,7 @@
  * - 支持 `captureFrameToCanvas()` 读回当前帧（强制单帧权重 1.0，避免截到混合中间态）。
  */
 
-import { gpuOf, type GpuBufferLike, type GpuCanvasContextLike, type GpuDeviceLike, type GpuRenderPipelineLike, type GpuTextureLike } from "../webgpu";
+import { gpuOf, requestPreferredAdapter, type GpuBufferLike, type GpuCanvasContextLike, type GpuDeviceLike, type GpuRenderPipelineLike, type GpuTextureLike } from "../webgpu";
 import { anime4kLabelOf, createAnime4kStage, type Anime4kStage } from "./anime4kStage";
 import { createFramePacer } from "./framePacer";
 import {
@@ -768,7 +768,7 @@ export function createVideoPipeline(
     }
     initInFlight = true;
     try {
-      const adapter = await gpu.requestAdapter({ powerPreference: "high-performance" });
+      const adapter = await requestPreferredAdapter(gpu, "high_performance");
       if (!adapter || destroyed) {
         if (!destroyed) fallbackToDom("no-adapter");
         return;

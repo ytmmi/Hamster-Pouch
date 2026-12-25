@@ -37,4 +37,10 @@ export const zhTWIface = {
   "panel.fullWindow.exit": "退出全視窗（Esc）",
   "settings.subsection.advancedShow": "展開進階 / 詳細參數（{count}）",
   "settings.subsection.advancedHide": "收起進階 / 詳細參數（{count}）",
+  "settings.interface.gpuPreference": "圖形處理器偏好",
+  "settings.interface.gpuPreference.highPerformance": "獨顯優先，內顯自動回退（重啟生效）",
+  "settings.interface.gpuPreference.system": "跟隨系統預設，節能平衡（重啟生效）",
+  "settings.interface.gpuPreference.lowPower": "內顯優先，省電模式（重啟生效）",
+  "settings.interface.gpuPreference.activeGpuLabel": "目前圖形處理器",
+  "settings.interface.gpuPreference.activeGpuUnknown": "偵測中或不可用",
 } as const;
