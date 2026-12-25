@@ -2116,3 +2116,13 @@ D262 只解决了"**已登记**的程序根不递归索引"（`program_shallow`�
 | D-W5 | 蓝图类目扩域与全蓝图控制（A3/A5） | 已实现 | `CLASS_MEDIA_TYPES` 扩为 14 项（新增 `folder`/`archive`/`button`/`tag`）；默认蓝图升至 v11（82 节点 / 76 边），双击 `mangapreview` → `mangaprofile`、双击 `bookpreview` → `bookprofile`，档案页 `read`/`preview` → 对应阅读器，无硬编码 `focusPanel`。 |
 | D-W6 | 父子标签预设与去重（A4） | 已实现 | 支持 `父：子1 子2`（全角 `：` 与半角 `:`，空格分隔多子项）；顶部预设区显示父子分组，底部 `tag` 区仅显示无父标签；接入 `mangaprofile`/`bookprofile`/`programprofile`。 |
 | D-W7 | AI 助手蓝图联动说明（A6） | 已实现 | 仅通过 `assistant/blueprint_guide.rs` 注入 backend `system_prompt`，不在 `AiAssistantPanel` 增加 UI 入口。 |
+
+## 2026-12 预览工具条统一 / 原生标签组 / dev 默认同步 / 漫画与图书全链路补完
+
+| 编号 | 决策 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| D-R1 | 二级菜单视口自适应滚动 | 已实现 | `useViewportMaxHeight.ts` + `.menu-pop` / `.menu-sub` 纵向平滑滚动与 `overscroll-behavior: contain`，解决如「窗口 > 组件」溢出。 |
+| D-R2 | dev（Alpha）流水线允许手动更新默认布局与蓝图 | 已实现 | `pipeline === "dev"` 时解锁 `origin = 'seeded'` 默认布局/蓝图的直接保存/覆盖（保留 `origin`），并提供 `layout.syncBuiltin` / `blueprint.syncBuiltin` / `blueprint.export`；release 仍保持只读保护。 |
+| D-R3 | 原生 Dockview 8.6.1 面板标签组 | 已实现 | 基于 `dockview-react`/`dockview-core` 原生 `ITabGroup` + `SerializedTabGroup`（`panelTabGroups.ts` + `PanelTabGroupChip.tsx`），随 `layout_presets` 按层持久化并在 `DEFAULT_LAYOUT_LAYERS` 预置示例分组；不改变蓝图 `group` 语义。 |
+| D-R4 | 四个预览面板统一「图标 + 二级菜单」工具条 | 已实现 | 媒体/图书/漫画/程序预览统一采用左侧紧凑搜索+计数+清空、右侧 28×28 图标按钮弹出带溢出滚动的二级菜单（`PreviewIconMenu.tsx`）。 |
+| D-R5 | 作品档案与阅读器闭环增强 | 已实现 | 档案补齐评分/元数据/定位文件/复制路径/阅读历史/相关作品/多格分页设封面；漫画阅读器补齐 6 项持久化设置、`IntersectionObserver` 无限懒加载条漫、自动续读、无缝跨章、双页封面偏移、全屏、平移缩放与书签；图书阅读器补齐 `zhConvert` 简繁转换、`cursor:` 精确续读、划词悬浮条、流式 `book.search` 全书检索、底栏滑条与章节跳转、PDF 缩放/旋转/跳页。 |

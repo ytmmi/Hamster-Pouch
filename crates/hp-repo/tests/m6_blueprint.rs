@@ -906,7 +906,7 @@ fn builtin_template_row_crud() {
 #[test]
 fn dev_mode_can_update_protected_blueprint_preserving_seeded_origin() {
     let mut db =
-        RepoDb::create(&temp_repo_path("bp-dev-protected"), "开发版仓库").expect("创建仓库失败");
+        RepoDb::create(temp_repo_path("bp-dev-protected"), "开发版仓库").expect("创建仓库失败");
     let doc = valid_blueprint_json();
     let seeded = db
         .ensure_seeded_blueprint("r1", "默认", &doc)
