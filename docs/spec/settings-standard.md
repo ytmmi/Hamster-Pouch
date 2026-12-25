@@ -317,3 +317,13 @@
 - 大类的排序是否可由宿主配置（当前固定顺序：界面 / 蓝图 / 面板 / 插件 / 语言 / MCP / 关于）。
 - **`requires_capability` 的授权通道未接线（已知缺口，2026-09 记录）**：当前实现是"**无法确认授权时按未授权处理**"（该项置灰并说明），符合第 8 节软告警 1 的失败关闭原则；但真正的授权查询（Rust 侧已有 `PluginHost::check_capability`）尚未接进设置界面。现有三项宿主设置均未声明 `requires_capability`，故**当前零影响**；一旦有插件声明该字段，就会表现为"设置项一直置灰"——届时需要把授权状态接进来。
 - `SettingDecl.options` 的候选是否需要支持**分组**（`optgroup`）或禁用项。
+
+## 13. 2026-12 增补：快捷键、双击标签模式与面板子分节折叠
+
+- **快捷操作宿主设置**（`packages/config/src/settings.ts`，分节 `settings.section.shortcuts`）：
+  - `ui.panelTabDoubleClickMode`（`select`，缺省 `fullscreen` 系统全屏，可选 `fullWindow` 应用内全窗口）。
+  - `ui.shortcut.backPanel`（`textInput`，缺省 `Escape`）：回退到上一面板（作用域严格限定当前 `(repoId, layerKey)`，上限 32 步）。
+  - `ui.shortcut.backInterface`（`textInput`，缺省由 `Escape` 调整为 `Alt+Escape`）：返回上一界面（跨层导航）。
+- **单 section 内子分节与高级折叠**（纯前端展示元数据，不影响 `panel_settings_generated.rs` 与 `detailSectionsOf("panel", "panel.player")` 单 section 不变量）：
+  - `PanelSettingDecl` 与 `SettingDecl` 新增可选字段 `section_key`、`advanced`、`min`、`max`、`step`；`SettingsApp.tsx` 通过 `settingsSubsections.ts` 在渲染层按 `section_key` 分组并将 `advanced: true` 的细粒度参数默认折叠（顶部搜索命中时自动展开并滚动高亮）。
+  - **媒体播放器（`panel.player`）6 子分节规划**（共 55 项）：常规与播放（`general`）、视频增强 · 超分与复原（`enhance`）、解码与渲染管线（`pipeline`）、画面调色（`color`）、音频与均衡器（`audio`）、字幕默认外观（`subtitle`）。

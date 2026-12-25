@@ -2126,3 +2126,11 @@ D262 只解决了"**已登记**的程序根不递归索引"（`program_shallow`�
 | D-R3 | 原生 Dockview 8.6.1 面板标签组 | 已实现 | 基于 `dockview-react`/`dockview-core` 原生 `ITabGroup` + `SerializedTabGroup`（`panelTabGroups.ts` + `PanelTabGroupChip.tsx`），随 `layout_presets` 按层持久化并在 `DEFAULT_LAYOUT_LAYERS` 预置示例分组；不改变蓝图 `group` 语义。 |
 | D-R4 | 四个预览面板统一「图标 + 二级菜单」工具条 | 已实现 | 媒体/图书/漫画/程序预览统一采用左侧紧凑搜索+计数+清空、右侧 28×28 图标按钮弹出带溢出滚动的二级菜单（`PreviewIconMenu.tsx`）。 |
 | D-R5 | 作品档案与阅读器闭环增强 | 已实现 | 档案补齐评分/元数据/定位文件/复制路径/阅读历史/相关作品/多格分页设封面；漫画阅读器补齐 6 项持久化设置、`IntersectionObserver` 无限懒加载条漫、自动续读、无缝跨章、双页封面偏移、全屏、平移缩放与书签；图书阅读器补齐 `zhConvert` 简繁转换、`cursor:` 精确续读、划词悬浮条、流式 `book.search` 全书检索、底栏滑条与章节跳转、PDF 缩放/旋转/跳页。 |
+
+## 2026-12 快捷操作 / 播放器设置分层 / WebGPU 视频增强引擎
+
+| 编号 | 决策 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| D-E1 | 双击面板标签全屏/全窗口与 `Esc` 面板级回退优先级 | 已实现 | `PanelTab.tsx` 封装 `DockviewDefaultTab` 支持双击切换全屏（默认 `requestFullscreen()`）或全窗口（设置 `ui.panelTabDoubleClickMode`，`.hp-fullwindow-exit-bar` `z-index: 1120`）；`ui.shortcut.backInterface` 默认改为 `Alt+Escape`，新增 `ui.shortcut.backPanel`（默认 `Escape`，`panelHistory.ts` 按 `(repoId, layerKey)` 隔离 32 步），严格让步顺序：输入/IME → 弹窗/设置/`[role="dialog"]` → 内层 `defaultPrevented` → DOM 全屏 → 全窗口退出 → `Alt+Esc` → `Esc`。 |
+| D-E2 | 媒体播放器「全部设置」单 section 内子分节与高级折叠 | 已实现 | `PanelSettingDecl` / `SettingDecl` 增加纯展示可选字段 `section_key`、`advanced`、`min`、`max`、`step`；保持 `detailSectionsOf("panel", "panel.player")` 单 section 不变，由 `settingsSubsections.ts` 在渲染层呈现 6 个子分节与默认折叠的高级参数区（顶部搜索命中自动展开并滚动高亮）。 |
+| D-E3 | 媒体播放器 WebGPU 视频增强引擎（Anime4K + 通用增强） | 已实现 | 本地引入 `anime4k-webgpu`（MIT，`rgba16float` compute 管线，支持全部 6 模式与 `ClampHighlights`），并自研纯 WGSL 通用增强（AMD FSR 1.0 12-tap EASU + 5-tap RCAS 与 bacondither 风格 Adaptive Sharpen + 局部微对比度 Clarity）；通过 `needsGpuPipeline` 在 `passthrough` 档开启增强时自动激活 WebGPU 管线，关闭后零开销回归 DOM 直通。 |

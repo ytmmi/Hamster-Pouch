@@ -214,6 +214,9 @@
   ],
   "default": 128,
   "divider_before": true,           // 可选：该项**之前**画一条横线（分组分隔线）
+  "section_key": "player.settings.section.general", // 可选：渲染层子分节标题 i18n 键
+  "advanced": false,                // 可选：默认折叠在「高级 / 详细参数」下
+  "min": 0, "max": 100, "step": 1,  // 可选：numberInput / slider 展示范围与步进
   "scope": "app",                   // app | repo（缺省 app）
   "requires_capability": "repo.read" // 可选；不满即该项置灰
 }
@@ -221,7 +224,7 @@
 
 - `kind` **只能取控件白名单里的输入类**：`switch` / `textInput` / `numberInput` / `select` / `slider` / `checkbox`（`button` 不作为设置项控件——设置项是值，不是动作）。其余 `kind`（布局/展示/集合/反馈）用作设置项即**硬错误**。
 - `options` **只属于 `select`**，且 `select` **必须**给 `options`（否则无从渲染，硬错误）；候选文案走 i18n 键（D27），`value` 是标量。口径与 `docs/spec/settings-standard.md` 第 5 节完全一致（面板设置与宿主/插件设置**同形**）。
-- `divider_before` 是**纯展示**字段：只在「全部设置」里于该项之前画一条横线，把设置按关注点分组。它**不参与取值、不落库、不影响校验**，也**不需要 i18n 键**（没有文案可译，D27）。**分节内的第一项**上写它无意义，渲染层忽略。本版**只做这一级**：没有分组标题、没有嵌套、没有折叠。
+- `divider_before` 是**纯展示**字段：只在「全部设置」里于该项之前画一条横线，把设置按关注点分组。它**不参与取值、不落库、不影响校验**，也**不需要 i18n 键**（没有文案可译，D27）。**分节内的第一项**上写它无意义，渲染层忽略。本版另外支持纯展示可选字段 `section_key` / `advanced` / `min` / `max` / `step`：用于在单 section 内按关注点呈现子分节与默认折叠的高级参数（如媒体播放器 6 分节），不影响 `detailSectionsOf` 主从结构。
 - **取值由注册表侧归一化**：`packages/config/src/panels.ts` 的 `normalizePanelSettingValue(panelId, key, raw)` 按声明的 `kind` / `default` 把 `app_settings` 里的原始值转成标量——非法取值（类型不符、`select` 不在候选内、`switch` 收到 `"yes"` 这类非布尔字符串）一律**回落声明缺省**（失败关闭），声明缺项返回 `undefined`。面板**不得**自写第二套解析规则：两处默认值就是漂移源。规则本体与宿主项共用（`packages/config/src/settingValue.ts`），读取与热加载统一走 `apps/desktop/src/app_ui/shared/settingValue.ts`（四条独立触发源，见第 8 节）。
 - **面板设置与宿主设置的分工**：某项设置只作用于**一个面板**时声明在面板 `settings[]`；**跨面板共用的通用口径**（体积单位、日期格式这类）声明为**宿主项**，面板只消费（例：元数据面板消费 `ui.sizeUnit` / `ui.dateFormat` / `ui.dateShowTime`，自身**不**声明同名面板设置——两套口径必然漂移）。
 - 取值存应用设置，**按面板隔离**；`scope = "repo"` 时按仓库隔离。

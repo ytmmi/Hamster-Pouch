@@ -394,7 +394,7 @@ apps/desktop/src/app_ui/
                       #   `useHazeGpu.ts`（生命周期与 `prefers-reduced-motion` 停表）、`hazeGpu.ts` / `hazeShader.ts`
                       #   （WebGPU 一次烘焙周期噪声 + 低分辨率 30fps）、`hazeCanvas2d.ts`（默认档低分辨率 30fps Canvas2D）
                       #   `playerCanvas.ts`（媒体播放器冻结帧/截图/PGS 位图的唯一 `<canvas>` 与 2D 绘图入口，`check:render` 规则 ⑧）
-                      #   `video/`（WebGPU 16-bit 浮点视频渲染引擎：types.ts / math.ts / math.test.ts / framePacer.ts / framePacer.test.ts / pipelineUniforms.ts / videoPipeline.ts / shaders/{debandColor,temporal,scale,post}.wgsl.ts）
+                      #   `video/`（WebGPU 16-bit 浮点视频渲染引擎：types.ts / math.ts / math.test.ts / framePacer.ts / framePacer.test.ts / pipelineUniforms.ts / enhancePlan.ts / enhanceStage.test.ts / anime4kStage.ts / generalEnhanceStage.ts / videoPipeline.ts / shaders/{debandColor,temporal,scale,post,fsr,adaptiveSharpen}.wgsl.ts）
                       #   与 `hazeParams.ts`（纯几何与曲线参数）。
                       #   **每份内容自带几何**（D247）：`natural`（原图尺寸）与 `view`（视图变换）挂在**内容**上，
                       #   换图期间旧内容冻结在自己的几何上——不会被新图的尺寸/变换"拉"变形（"切图瞬间拉伸"）
@@ -666,8 +666,10 @@ apps/desktop/src/app_ui/
       useSubtitleLoader.ts  # 字幕加载、`partial: true` 后台升级轮询与 PGS 拖动窗口刷新
       PlayerSubtitleOverlay.tsx # SRT/WebVTT DOM 层 + ASS `jassub`（WASM + MKV 内封字体）+ PGS Canvas 位图
       TrackPopover.tsx      # 控制栏音量左侧「语言和字幕」按钮与向上浮层（接 `useDismissableLayer`）
-      PlayerOptionsRail.tsx # 复用图书阅读器 `.br-rail.br-rail-right` 的六分组可折叠参数侧栏
+      PlayerOptionsRail.tsx # 复用图书阅读器 `.br-rail.br-rail-right` 的七分组可折叠参数侧栏
+      PlayerEnhanceSection.tsx # 侧栏「视频增强（Anime4K / 通用增强）」分组
       PlayerPipelineSection.tsx # 侧栏「渲染与画质链路」分组（从 PlayerOptionsRail.tsx 拆出）
+      playerPipelineConfig.ts # 从 `PlayerSettings` 组装 `VideoPipelineConfig`（保持 MediaPlayerPanel < 1200 行）
       PlayerPerformanceOsd.tsx # 角落轻量实时性能 OSD
       PlayerContextMenu.tsx # 分组自定义右键菜单（含快捷键提示、音轨/字幕/画面/截图/文件操作）
       PlayerSvgFilter.tsx   # 内联 GPU SVG 滤镜定义（伽马 / 锐化）
