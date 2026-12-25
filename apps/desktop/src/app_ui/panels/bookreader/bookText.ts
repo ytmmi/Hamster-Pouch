@@ -1,26 +1,23 @@
 /**
- * 正文**块模型的文本遍历**（读 EPUB / Markdown 的块、拼出纯文本）。
+ * 正文**块模型的文本遍历与阅读权重计算**（读 EPUB / Markdown 的块、拼出纯文本与等效字符权重）。
  *
  * ## 为什么单独立一个文件
  *
- * 这个遍历有**两个消费方**，而它们分属不同的组件：
+ * 这个遍历有**多个消费方**，而它们分属不同的组件：
  * - `BookReaderPanel`：新建高亮时取"当前页开头一小段"作为兜底原文；
- * - `ReaderStage`：判**正文语言档**（`cjk` / `latin` ⇒ 首行缩进 2em / 1em）。
+ * - `ReaderStage`：判**正文语言档**（`cjk` / `latin` ⇒ 首行缩进 2em / 1em）；
+ * - `BookBlocks`：在顶层块上挂载 `data-block-weight`，供阅读区按等效字数加权计算页内进度。
  *
  * 放在任何一个组件里都会引出**循环依赖**（`BookReaderPanel` 已经 import
- * `ReaderStage`），复制一份又必然漂移——而两处口径不一致时，同一本书的
- * 首行缩进会时而 2em、时而 1em。因此抽到这个两边都能引的叶子里。
- *
- * ## 为什么要递归
- *
- * 块模型的容器种类多（列表项 / 引用 / 脚注 / 定义列表 / 表格），只取顶层
- * `spans` 会漏掉列表与引用里的正文——那正是小说里最常出现的部分。
- * 遍历口径与 `countBlockChars`（面板侧的字符计数）保持一致。
+ * `ReaderStage`），复制一份又必然漂移。因此抽到这个两边都能引的叶子里。
  *
  * **零依赖**（只依赖共享类型）：门禁可以直接 import 驱动它。
  */
 
-import type { BookBlockItem } from "../../shared/types";
+import type { BookBlockItem, BookSpanItem } from "../../shared/types";
+
+/** 单张图片折算的等效阅读字符数（与 Rust `hp_book::IMAGE_EQUIVALENT_CHARS` 严格一致）。 */
+export const READER_IMAGE_EQUIVALENT_CHARS = 200;
 
 /** 把一组块拼成纯文本（块之间用换行分隔）。 */
 export function collectBlockText(blocks: BookBlockItem[]): string {
@@ -47,4 +44,90 @@ export function collectBlockText(blocks: BookBlockItem[]): string {
   };
   walk(blocks);
   return parts.join("\n");
+}
+
+function spansCharLen(spans: readonly BookSpanItem[] | null | undefined): number {
+  if (!spans) return 0;
+  let total = 0;
+  for (const span of spans) total += span.text.length;
+  return total;
+}
+
+function spansImageCount(spans: readonly BookSpanItem[] | null | undefined): number {
+  if (!spans) return 0;
+  let total = 0;
+  for (const span of spans) {
+    if (span.image) total += 1;
+  }
+  return total;
+}
+
+/** 递归统计单个块包含的图片数（`figure` 与内部 `image` 不重复计数）。 */
+export function blockImageCount(block: BookBlockItem): number {
+  if (block.kind === "image") return 1;
+  if (block.kind === "figure") {
+    return block.figure ? Math.max(1, blockImageCount(block.figure)) : 1;
+  }
+  let count = 0;
+  if (block.spans) count += spansImageCount(block.spans);
+  if (block.head) for (const cell of block.head) count += spansImageCount(cell);
+  if (block.rows) {
+    for (const row of block.rows) {
+      for (const cell of row.cells) count += spansImageCount(cell);
+    }
+  }
+  if (block.list_items) {
+    for (const item of block.list_items) {
+      for (const child of item.blocks) count += blockImageCount(child);
+    }
+  }
+  if (block.blocks) {
+    for (const child of block.blocks) count += blockImageCount(child);
+  }
+  if (block.definitions) {
+    for (const def of block.definitions) {
+      count += spansImageCount(def.term);
+      for (const group of def.definitions) {
+        for (const child of group) count += blockImageCount(child);
+      }
+    }
+  }
+  return count;
+}
+
+function blockTextCharCount(block: BookBlockItem): number {
+  let total = 0;
+  if (block.text) total += block.text.length;
+  if (block.spans) total += spansCharLen(block.spans);
+  if (block.caption) total += spansCharLen(block.caption);
+  if (block.head) for (const cell of block.head) total += spansCharLen(cell);
+  if (block.rows) {
+    for (const row of block.rows) {
+      for (const cell of row.cells) total += spansCharLen(cell);
+    }
+  }
+  if (block.list_items) {
+    for (const item of block.list_items) {
+      for (const child of item.blocks) total += blockTextCharCount(child);
+    }
+  }
+  if (block.blocks) {
+    for (const child of block.blocks) total += blockTextCharCount(child);
+  }
+  if (block.definitions) {
+    for (const def of block.definitions) {
+      total += spansCharLen(def.term);
+      for (const group of def.definitions) {
+        for (const child of group) total += blockTextCharCount(child);
+      }
+    }
+  }
+  return total;
+}
+
+/** 单个块的等效阅读字符权重（文本字符数 + 图片数 × 200，最小返回 1）。 */
+export function blockReadingWeight(block: BookBlockItem): number {
+  const chars = blockTextCharCount(block);
+  const images = blockImageCount(block);
+  return Math.max(1, chars + images * READER_IMAGE_EQUIVALENT_CHARS);
 }

@@ -80,6 +80,7 @@ import {
   readerPagination,
   readerScrollVisiblePageIndex,
   readerVisiblePageIndex,
+  readerWeightedOffsetInPage,
   shouldLoadMorePages,
   READER_DESK_PADDING,
   READER_DESK_PADDING_FULLSCREEN_Y,
@@ -401,35 +402,46 @@ export function ReaderStage({
     if (pageEl) {
       const pageRect = pageEl.getBoundingClientRect();
       if (paged) {
-        /*
-         * 分页模式的**页内比例**：语义是"**这一项（`.br-page`）被读了多少**（0–1）"。
-         *
-         * 为什么分母必须是**这一项的宽度**（`pageRect.width`）：
-         * 消费方 `readerPositionFromPage(index, offset, cursors)` 算的是
-         * `item.start + offset × item.span`，而 `span` 是**这一项的字符总量**——
-         * 两边都是"项的百分比"，才能相乘。
-         *
-         * `.br-page` 是内容流里的普通块：一项若长到跨栏，它的 `getBoundingClientRect()`
-         * 并集盒就横跨**该项的全部栏**，因此 `pageRect.width` 正是"这一项的总内容宽"。
-         * 分子 = 视口内容左缘相对该项左缘的位置 = 这一项已被读过的宽度。
-         *
-         * **反面口径（实测会错）**：把同一个差值按"屏内栏数 ÷ 屏宽"换算成
-         * "读到屏内第几栏"。这在数项短于一屏时看着也对，但项一跨栏就**饱和**——
-         * 实测三屏得到 0 / 2.078 / 4.156，`clamp01` 把它压成 1，
-         * 于是**第一屏翻页后进度直接跳到项尾**（`tools/reader-probe-verify.mjs` 量出）。
-         *
-         * 视口内容左缘用 `paperRect.left + margin`（**纸张**的左缘 + 纸内页边距），
-         * 而不是 `hostRect.left`：纸张在阅读区里**居中**，桌面留白在纸张之外，
-         * 拿舞台的框当视口会差一个"居中留白"。
-         */
         const viewportLeft =
           (paperRef.current?.getBoundingClientRect().left ?? 0) + pagedLayout.margin;
-        offsetInPage =
+        const rawOffset =
           pageRect.width > 0 ? (viewportLeft - pageRect.left) / pageRect.width : 0;
+        const weightedEls = Array.from(
+          pageEl.querySelectorAll<HTMLElement>("[data-block-weight]"),
+        );
+        if (weightedEls.length >= 2) {
+          const spans = weightedEls.map((el) => {
+            const rect = el.getBoundingClientRect();
+            return {
+              weight: Number(el.dataset.blockWeight ?? "1"),
+              start: rect.left,
+              end: rect.right,
+            };
+          });
+          offsetInPage = readerWeightedOffsetInPage(spans, viewportLeft, rawOffset);
+        } else {
+          offsetInPage = rawOffset;
+        }
       } else {
-        // 纵向排版：页内比例 = 视口上缘相对该页上缘的位置。
-        offsetInPage =
+        // 纵向排版：页内比例 = 视口上缘相对该页上缘的位置，优先按顶层块等效字数加权。
+        const rawOffset =
           pageRect.height > 0 ? (hostRect.top - pageRect.top) / pageRect.height : 0;
+        const weightedEls = Array.from(
+          pageEl.querySelectorAll<HTMLElement>("[data-block-weight]"),
+        );
+        if (weightedEls.length >= 2) {
+          const spans = weightedEls.map((el) => {
+            const rect = el.getBoundingClientRect();
+            return {
+              weight: Number(el.dataset.blockWeight ?? "1"),
+              start: rect.top,
+              end: rect.bottom,
+            };
+          });
+          offsetInPage = readerWeightedOffsetInPage(spans, hostRect.top, rawOffset);
+        } else {
+          offsetInPage = rawOffset;
+        }
       }
     }
 

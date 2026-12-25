@@ -277,20 +277,13 @@ fn spine_titles(archive: &ZipArchive, spine: &SpineRead) -> Vec<TocEntry> {
         .collect()
 }
 
-/// 读一本 EPUB 的目录（nav → NCX → 各章 `<title>` 兜底）。
-pub fn read_epub_toc(path: &Path) -> HpResult<Vec<TocEntry>> {
-    let archive = ZipArchive::open(path)?;
-    let Some(spine) = read_spine(&archive)? else {
-        return Err(HpError::Io(format!(
-            "EPUB 缺少 OPF 清单：{}",
-            path.display()
-        )));
-    };
+/// 从已打开的 EPUB 与 spine 提取目录条目（nav → NCX → 各章 `<title>` 兜底）。
+fn epub_toc_entries(archive: &ZipArchive, spine: &SpineRead) -> HpResult<Vec<TocEntry>> {
     if spine.paths.is_empty() {
         return Ok(Vec::new());
     }
 
-    if let Some(href) = toc_href(&spine) {
+    if let Some(href) = toc_href(spine) {
         let toc_path = resolve_zip_path(&spine.opf_path, &href);
         if let Some(bytes) = archive.read(&toc_path)? {
             let xml = crate::xml::decode_xml_bytes(&bytes);
@@ -307,7 +300,45 @@ pub fn read_epub_toc(path: &Path) -> HpResult<Vec<TocEntry>> {
         }
     }
 
-    Ok(spine_titles(&archive, &spine))
+    Ok(spine_titles(archive, spine))
+}
+
+/// 读一本 EPUB 的目录（nav → NCX → 各章 `<title>` 兜底）。
+pub fn read_epub_toc(path: &Path) -> HpResult<Vec<TocEntry>> {
+    let archive = ZipArchive::open(path)?;
+    let Some(spine) = read_spine(&archive)? else {
+        return Err(HpError::Io(format!(
+            "EPUB 缺少 OPF 清单：{}",
+            path.display()
+        )));
+    };
+    epub_toc_entries(&archive, &spine)
+}
+
+/// 读一本 EPUB 的目录及各 spine 章节的等效阅读字符权重（仅打开一次压缩包，不解压图片）。
+pub fn read_epub_toc_with_weights(path: &Path) -> HpResult<(Vec<TocEntry>, Vec<u32>)> {
+    let archive = ZipArchive::open(path)?;
+    let Some(spine) = read_spine(&archive)? else {
+        return Err(HpError::Io(format!(
+            "EPUB 缺少 OPF 清单：{}",
+            path.display()
+        )));
+    };
+    let entries = epub_toc_entries(&archive, &spine)?;
+    let mut weights = Vec::with_capacity(spine.paths.len());
+    for chapter_path in &spine.paths {
+        let weight = archive
+            .read(chapter_path)
+            .ok()
+            .flatten()
+            .map(|bytes| {
+                let xhtml = crate::xml::decode_xml_bytes(&bytes);
+                crate::epub_text::xhtml_reading_weight(&xhtml)
+            })
+            .unwrap_or(1);
+        weights.push(weight);
+    }
+    Ok((entries, weights))
 }
 
 /// 中文数字与全角数字（章节序号里出现的全部字符）。
@@ -863,6 +894,38 @@ mod tests {
                 ("第一章 出发".into(), 2, "1".into()),
                 ("小节".into(), 3, "3".into()),
             ]
+        );
+    }
+
+    #[test]
+    fn epub_toc_with_weights_converts_images_to_equivalent_chars() {
+        let opf = r#"<package><metadata/><manifest>
+          <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+          <item id="c1" href="Text/c1.xhtml" media-type="application/xhtml+xml"/>
+          <item id="c2" href="Text/c2.xhtml" media-type="application/xhtml+xml"/>
+        </manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>"#;
+        let nav = r#"<nav><ol>
+          <li><a href="Text/c1.xhtml">插画</a></li>
+          <li><a href="Text/c2.xhtml">正文</a></li>
+        </ol></nav>"#;
+        let illus = r#"<html><head><title>插画页标题不应计入</title></head><body>
+          <svg><image xlink:href="cover.jpg"/></svg>
+        </body></html>"#;
+        let text_ch = format!("<html><body><p>{}</p></body></html>", "字".repeat(1200));
+        let (_dir, path) = write_epub(
+            "weights.epub",
+            opf,
+            &[
+                ("OEBPS/nav.xhtml", nav.as_bytes()),
+                ("OEBPS/Text/c1.xhtml", illus.as_bytes()),
+                ("OEBPS/Text/c2.xhtml", text_ch.as_bytes()),
+            ],
+        );
+        let (entries, weights) = read_epub_toc_with_weights(&path).expect("解析目录与权重失败");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            weights,
+            vec![crate::block::IMAGE_EQUIVALENT_CHARS as u32, 1200]
         );
     }
 }

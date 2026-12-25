@@ -397,10 +397,112 @@ function clamp01(value: number): number {
  *
  * 目录为空（PDF / 没有可识别章节的 txt）返回 `null`：没有章，就没有"本章进度"。
  */
+/** 单张图片折算的等效阅读字符数（与 Rust `hp_book::IMAGE_EQUIVALENT_CHARS` 及 `bookText.ts` 严格一致）。 */
+export const READER_IMAGE_EQUIVALENT_CHARS = 200;
+
+/**
+ * 构建权重前缀和（长度为 `N + 1`，`prefix[0] = 0`，每项权重夹紧至 `>= 1`）。
+ */
+export function buildWeightPrefixSums(
+  weights: readonly number[] | null | undefined,
+): number[] | null {
+  if (!weights || weights.length === 0) return null;
+  const prefix = new Array<number>(weights.length + 1);
+  prefix[0] = 0;
+  for (let i = 0; i < weights.length; i += 1) {
+    const raw = weights[i];
+    const w = Number.isFinite(raw) && raw > 0 ? Math.max(1, Math.round(raw)) : 1;
+    prefix[i + 1] = prefix[i] + w;
+  }
+  return prefix;
+}
+
+/** 将连续游标位置（章/块序号 + 页内小数）映射为等效字符坐标。 */
+export function cursorToWeightedPosition(cursor: number, prefix: readonly number[]): number {
+  const n = prefix.length - 1;
+  if (n <= 0 || !Number.isFinite(cursor)) return 0;
+  if (cursor <= 0) return 0;
+  if (cursor >= n) return prefix[n];
+  const idx = Math.floor(cursor);
+  const frac = cursor - idx;
+  return prefix[idx] + frac * (prefix[idx + 1] - prefix[idx]);
+}
+
+/** 将 0–1 的等效字符进度逆映射回连续游标位置（供底栏拖动进度条精确跳转）。 */
+export function weightedFractionToCursor(fraction: number, prefix: readonly number[]): number {
+  const n = prefix.length - 1;
+  if (n <= 0) return 0;
+  const target = clamp01(fraction) * prefix[n];
+  if (target <= 0) return 0;
+  if (target >= prefix[n]) return n;
+  let lo = 0;
+  let hi = n;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (prefix[mid] <= target) lo = mid;
+    else hi = mid;
+  }
+  const span = prefix[lo + 1] - prefix[lo];
+  return span > 0 ? lo + (target - prefix[lo]) / span : lo;
+}
+
+/**
+ * 计算全书等效字符加权进度（0–1）；无有效权重前缀和时回落 `position / totalUnits`。
+ */
+export function readerWeightedProgress(
+  position: number | null,
+  totalUnits: number | null,
+  prefix: readonly number[] | null,
+): number | null {
+  if (position === null || !Number.isFinite(position)) return null;
+  if (prefix && prefix.length >= 2) {
+    const totalW = prefix[prefix.length - 1];
+    if (totalW > 0) {
+      return clamp01(cursorToWeightedPosition(position, prefix) / totalW);
+    }
+  }
+  if (totalUnits === null || !Number.isFinite(totalUnits) || totalUnits <= 0) return null;
+  return clamp01(position / totalUnits);
+}
+
+/**
+ * 按页内各顶层渲染块的等效字符权重计算页内进度（0–1）。
+ * 至少需要 2 个有效块且总权重大于 0，否则退回 `fallback`。
+ */
+export function readerWeightedOffsetInPage(
+  blocks: readonly { weight: number; start: number; end: number }[],
+  viewportPos: number,
+  fallback: number,
+): number {
+  if (blocks.length < 2 || !Number.isFinite(viewportPos)) return clamp01(fallback);
+  let totalWeight = 0;
+  for (const b of blocks) {
+    if (Number.isFinite(b.weight) && b.weight > 0) totalWeight += b.weight;
+  }
+  if (totalWeight <= 0) return clamp01(fallback);
+
+  let consumed = 0;
+  for (const b of blocks) {
+    const w = Number.isFinite(b.weight) && b.weight > 0 ? b.weight : 0;
+    if (w <= 0) continue;
+    const span = b.end - b.start;
+    if (viewportPos <= b.start) {
+      return clamp01(consumed / totalWeight);
+    }
+    if (viewportPos < b.end && span > 0) {
+      const frac = clamp01((viewportPos - b.start) / span);
+      return clamp01((consumed + frac * w) / totalWeight);
+    }
+    consumed += w;
+  }
+  return 1;
+}
+
 export function readerChapterProgress(
   toc: { cursor: string }[],
   position: number | null,
   total: number | null,
+  weightPrefix?: readonly number[] | null,
 ): { index: number; progress: number } | null {
   if (position === null || toc.length === 0) return null;
   const index = currentTocIndex(toc, String(position));
@@ -421,6 +523,14 @@ export function readerChapterProgress(
   }
   if (end === null) end = total;
   if (end === null || !Number.isFinite(end) || end <= start) return null;
+  if (weightPrefix && weightPrefix.length >= 2) {
+    const ws = cursorToWeightedPosition(start, weightPrefix);
+    const we = cursorToWeightedPosition(end, weightPrefix);
+    const wp = cursorToWeightedPosition(position, weightPrefix);
+    if (we > ws) {
+      return { index, progress: clamp01((wp - ws) / (we - ws)) };
+    }
+  }
   return { index, progress: clamp01((position - start) / (end - start)) };
 }
 

@@ -81,8 +81,8 @@ mod spine;
 #[cfg(test)]
 mod tests;
 
-pub use blocks::blocks_from_xhtml;
 pub(crate) use blocks::element_inner_text;
+pub use blocks::{blocks_from_xhtml, xhtml_reading_weight};
 pub(crate) use spine::{SpineRead, read_spine};
 
 /// 一次章节读取的结果。

@@ -292,3 +292,63 @@ pub fn blocks_from_xhtml(xhtml: &str, chapter_path: &str, archive: &ZipArchive) 
     trim_page_breaks(&mut blocks);
     blocks
 }
+
+/// 轻量计算 XHTML 章节的等效阅读字符权重（不解压图片文件）：
+/// - 跳过注释、声明与 `script` / `style` / `head` 内容；
+/// - 统计可见非空白字符数；
+/// - 统计含有效引用的 `<img>` / `<image>` 数量，按 [`crate::block::IMAGE_EQUIVALENT_CHARS`] 折算；
+/// - 最小返回 1，保证前缀和严格递增、永不除零。
+pub fn xhtml_reading_weight(xhtml: &str) -> u32 {
+    let mut text_chars = 0usize;
+    let mut image_count = 0usize;
+    let mut skip_depth = 0usize;
+    let mut at = 0usize;
+
+    while let Some(rel) = xhtml[at..].find('<') {
+        let tag_start = at + rel;
+        if skip_depth == 0 && tag_start > at {
+            let decoded = decode_entities(&xhtml[at..tag_start]);
+            text_chars =
+                text_chars.saturating_add(decoded.chars().filter(|ch| !ch.is_whitespace()).count());
+        }
+        let Some(gt_rel) = xhtml[tag_start..].find('>') else {
+            at = xhtml.len();
+            break;
+        };
+        let tag_end = tag_start + gt_rel + 1;
+        let tag = &xhtml[tag_start..tag_end];
+        at = tag_end;
+
+        if tag.starts_with("<!--") || tag.starts_with("<!") || tag.starts_with("<?") {
+            continue;
+        }
+        let name = local_name(tag);
+        let closing = tag.starts_with("</");
+        let self_closing = tag.trim_end().ends_with("/>");
+
+        if SKIPPED_CONTENT.contains(&name.as_str()) {
+            if closing {
+                skip_depth = skip_depth.saturating_sub(1);
+            } else if !self_closing {
+                skip_depth += 1;
+            }
+            continue;
+        }
+        if skip_depth > 0 {
+            continue;
+        }
+        if !closing && (name == "img" || name == "image") && image_ref(tag).is_some() {
+            image_count = image_count.saturating_add(1);
+        }
+    }
+
+    if skip_depth == 0 && at < xhtml.len() {
+        let decoded = decode_entities(&xhtml[at..]);
+        text_chars =
+            text_chars.saturating_add(decoded.chars().filter(|ch| !ch.is_whitespace()).count());
+    }
+
+    let total =
+        text_chars.saturating_add(image_count.saturating_mul(crate::block::IMAGE_EQUIVALENT_CHARS));
+    u32::try_from(total.max(1)).unwrap_or(u32::MAX)
+}

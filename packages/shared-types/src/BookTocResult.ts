@@ -27,4 +27,11 @@ entries: Array<BookTocItem>,
  *
  * `None`（而不是 `0`）表示"后端说不出来"：界面显示 `—`，不假装 0%。
  */
-total: number | null, };
+total: number | null, 
+/**
+ * 各基础阅读单位的等效字符权重（用于统一进度计算，单张图片按 `hp_book::IMAGE_EQUIVALENT_CHARS` 折算）：
+ * - `epub`：各 spine 章节的等效字符数（长度 = `section_count`）；
+ * - `markdown`：各顶层块的等效字符数（长度 = `total`）；
+ * - 纯文本 / `pdf`：`None`（纯文本游标本身即字符偏移，PDF 按均匀页码计数）。
+ */
+unit_weights: Array<number> | null, };

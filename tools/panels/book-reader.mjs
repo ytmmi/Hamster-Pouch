@@ -791,7 +791,7 @@ check(
       /-> ApiAsync<BookTocResult>/.test(readerCode) &&
       // PDF 与 epub / md 一样按媒体类型先判，不按扩展名猜。
       /if media_type == MediaType::Pdf/.test(readerCode) &&
-      /hp_book::read_epub_toc\(/.test(readerCode) &&
+      /hp_book::read_epub_toc(?:_with_weights)?\(/.test(readerCode) &&
       /hp_book::text_toc_stream\(/.test(readerCode) &&
       /hp_book::markdown_toc\(/.test(readerCode) &&
       /*
@@ -1376,7 +1376,9 @@ check(
       /readerPositionFromPage\(visiblePage\.visibleIndex, visiblePage\.offsetInPage, pageCursors\)/.test(
         readerPanelSrc,
       ) &&
-      /readerChapterProgress\(book\.toc, absolutePosition, totalUnits\)/.test(readerPanelSrc) &&
+      /readerChapterProgress\(book\.toc, absolutePosition, totalUnits, weightPrefix\)/.test(
+        readerPanelSrc,
+      ) &&
       // epub / pdf 的总量取 `section_count`（它们的 `book.total` 恒为 null）。
       /first\?\.section_count \?\? null\)/.test(readerPanelSrc) &&
       /formatProgressPercent\(progress, 2\)/.test(footer) &&
@@ -1485,8 +1487,41 @@ check(
       // 章节长短不等时会跳整章——这是"章节数乱跳"的根因）。
       !/readFraction \* loadedUnits/.test(src) &&
       !/baseCursor \+ readFraction/.test(src) &&
-      // 进度由绝对位置直接得出（与章节数同源，不会各说各话）。
-      /absolutePosition \/ totalUnits/.test(src)
+      // 进度由绝对位置按等效字符权重算出（与章节数同源，无权重时回落 position / totalUnits）。
+      /readerWeightedProgress\(absolutePosition, totalUnits, weightPrefix\)/.test(src)
+    );
+  })(),
+);
+
+check(
+  "图片折算等效字符统一阅读进度（前后端常数一致 / 目录缓存升版 / 跨章与页内加权）",
+  (() => {
+    const blockRs = readFileSync(join(ROOT, "crates/hp-book/src/block.rs"), "utf8");
+    const tocRs = readFileSync(
+      join(ROOT, "apps/desktop/src-tauri/src/commands/book/toc.rs"),
+      "utf8",
+    );
+    const dtoRs = readFileSync(join(ROOT, "crates/hp-dto/src/lib.rs"), "utf8");
+    const stageSrc = readFileSync(
+      join(ROOT, "apps/desktop/src/app_ui/panels/bookreader/ReaderStage.tsx"),
+      "utf8",
+    );
+    const rsConst = Number(
+      blockRs.match(/pub const IMAGE_EQUIVALENT_CHARS:\s*usize\s*=\s*(\d+);/)?.[1] ?? "0",
+    );
+    const cacheRule = Number(
+      tocRs.match(/pub\(crate\) const TOC_CACHE_RULE:\s*u32\s*=\s*(\d+);/)?.[1] ?? "0",
+    );
+    const prefix = readerView.buildWeightPrefixSums([200, 200, 10_000]);
+    const illusProg = prefix ? readerView.readerWeightedProgress(2, 3, prefix) : null;
+    return (
+      rsConst > 0 &&
+      rsConst === readerView.READER_IMAGE_EQUIVALENT_CHARS &&
+      cacheRule >= 2 &&
+      /pub unit_weights:\s*Option<Vec<u32>>/.test(dtoRs) &&
+      /readerWeightedOffsetInPage\(/.test(stripComments(stageSrc)) &&
+      illusProg !== null &&
+      illusProg < 0.05
     );
   })(),
 );

@@ -722,3 +722,35 @@ fn char_counts_cover_figure_comment_and_page_break() {
         4
     );
 }
+
+#[test]
+fn reading_weights_convert_images_without_double_counting_figure() {
+    let figure = BookBlock::Figure {
+        image: Box::new(BookBlock::Image {
+            name: "i.png".into(),
+            ext: Some("png"),
+            bytes: PNG.to_vec(),
+        }),
+        caption: vec![text("图注")],
+        full_page: true,
+    };
+    assert_eq!(crate::block::block_image_count(&figure), 1);
+    assert_eq!(
+        crate::block::block_reading_weight(&figure),
+        (2 + crate::block::IMAGE_EQUIVALENT_CHARS) as u32
+    );
+
+    let xhtml = "<html><head><title>不该计入</title></head><body>\n  <svg><image xlink:href=\"p1.jpg\"/></svg>\n</body></html>";
+    assert_eq!(
+        xhtml_reading_weight(xhtml),
+        crate::block::IMAGE_EQUIVALENT_CHARS as u32
+    );
+
+    let mixed = "<html><body><p>你好世界</p><img src=\"a.png\"/></body></html>";
+    assert_eq!(
+        xhtml_reading_weight(mixed),
+        (4 + crate::block::IMAGE_EQUIVALENT_CHARS) as u32
+    );
+
+    assert_eq!(xhtml_reading_weight("<html><body>   </body></html>"), 1);
+}

@@ -231,10 +231,10 @@ check(
     // `createElement('hN')`）。注意不再断言 `<p key={index} …>` 这种字面形态——
     // 渲染器已拆成 `Block` 递归组件（列表项 / 引用 / 脚注内部都要复用），
     // key 落在 `Blocks` 的 map 上。断言"渲染了什么元素"比断言"key 写在哪"更本质。
-    /<p className="vr-paragraph">/.test(viewerBlocksSrc) &&
+    /<p className="vr-paragraph"/.test(viewerBlocksSrc) &&
     /className="vr-image"/.test(viewerBlocksSrc) &&
-    /<pre className="vr-code">/.test(viewerBlocksSrc) &&
-    /<table className="vr-table">/.test(viewerBlocksSrc) &&
+    /<pre className="vr-code"/.test(viewerBlocksSrc) &&
+    /<table className="vr-table"/.test(viewerBlocksSrc) &&
     /createElement\(/.test(viewerBlocksSrc),
 );
 check(

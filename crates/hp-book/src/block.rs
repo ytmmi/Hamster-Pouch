@@ -362,9 +362,68 @@ impl BookBlock {
     }
 }
 
+/// 单张图片折算的等效阅读字符数（按 400 字/分钟约 0.5 分钟阅读量，避免插画页与长文章节按 1:1 权重计进度）。
+pub const IMAGE_EQUIVALENT_CHARS: usize = 200;
+
 /// 一组行内片段的字符数。
 pub fn spans_char_count(spans: &[BookSpan]) -> usize {
     spans.iter().map(|s| s.text.chars().count()).sum()
+}
+
+/// 一组行内片段中包含的图片数量。
+pub fn spans_image_count(spans: &[BookSpan]) -> usize {
+    spans.iter().filter(|s| s.image.is_some()).count()
+}
+
+/// 一组块的**递归**图片数量（含容器块内的子块）。
+pub fn blocks_image_count(blocks: &[BookBlock]) -> usize {
+    blocks.iter().map(block_image_count).sum()
+}
+
+/// 单个块的递归图片数量（`Figure` 与内部 `Image` 不重复计数）。
+pub fn block_image_count(block: &BookBlock) -> usize {
+    match block {
+        BookBlock::Image { .. } => 1,
+        BookBlock::Figure { image, .. } => block_image_count(image).max(1),
+        BookBlock::Heading { spans, .. } | BookBlock::Paragraph { spans } => {
+            spans_image_count(spans)
+        }
+        BookBlock::BlockQuote { blocks, .. }
+        | BookBlock::Footnote { blocks, .. }
+        | BookBlock::Comment { blocks, .. } => blocks_image_count(blocks),
+        BookBlock::List { items, .. } => items
+            .iter()
+            .map(|item| blocks_image_count(&item.blocks))
+            .sum(),
+        BookBlock::Table { head, rows, .. } => {
+            head.iter()
+                .map(|cell| spans_image_count(cell))
+                .sum::<usize>()
+                + rows
+                    .iter()
+                    .map(|row| row.iter().map(|c| spans_image_count(c)).sum::<usize>())
+                    .sum::<usize>()
+        }
+        BookBlock::DefinitionList { items } => items
+            .iter()
+            .map(|item| {
+                spans_image_count(&item.term)
+                    + item
+                        .definitions
+                        .iter()
+                        .map(|def| blocks_image_count(def))
+                        .sum::<usize>()
+            })
+            .sum(),
+        BookBlock::CodeBlock { .. } | BookBlock::Rule | BookBlock::PageBreak => 0,
+    }
+}
+
+/// 单个块的等效阅读字符权重（文本字符数 + 图片数 × [`IMAGE_EQUIVALENT_CHARS`]，最小为 1）。
+pub fn block_reading_weight(block: &BookBlock) -> u32 {
+    let total = block_char_count(block)
+        .saturating_add(block_image_count(block).saturating_mul(IMAGE_EQUIVALENT_CHARS));
+    u32::try_from(total.max(1)).unwrap_or(u32::MAX)
 }
 
 /// 一组块的**递归**字符数（含容器块内的子块）。

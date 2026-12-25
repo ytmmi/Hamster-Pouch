@@ -57,6 +57,7 @@ fn empty_toc() -> BookTocResult {
         format: String::new(),
         entries: Vec::new(),
         total: None,
+        unit_weights: None,
     }
 }
 
@@ -67,8 +68,9 @@ fn empty_toc() -> BookTocResult {
 /// **只要动了标题识别口径（`novel_heading` 的判据、`TOC_MAX_ENTRIES`、
 /// `markdown_toc` / EPUB nav 的取法），就把这个数 +1**，旧缓存随之全部作废。
 ///
-/// 版本 1 = 2026-10-19 引入目录缓存时的规则（D116-R4）。
-pub(crate) const TOC_CACHE_RULE: u32 = 1;
+/// 版本 1 = 2026-10-19 引入目录缓存时的规则（D116-R4）；
+/// 版本 2 = 新增 `unit_weights`（图片折算等效字符权重统一阅读进度）。
+pub(crate) const TOC_CACHE_RULE: u32 = 2;
 
 /// 磁盘上的目录缓存记录。
 ///
@@ -82,6 +84,8 @@ struct BookTocCache {
     format: String,
     entries: Vec<BookTocCacheEntry>,
     total: Option<u32>,
+    #[serde(default)]
+    unit_weights: Option<Vec<u32>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -105,6 +109,7 @@ impl BookTocCache {
                 })
                 .collect(),
             total: self.total,
+            unit_weights: self.unit_weights,
         }
     }
 }
@@ -138,6 +143,7 @@ fn write_toc_cache(
             })
             .collect(),
         total: result.total,
+        unit_weights: result.unit_weights.clone(),
     };
     let json = serde_json::to_vec(&record).ok()?;
     write_atomic(&cache.path_for_book_toc(hash), &json).ok()
@@ -201,26 +207,37 @@ pub(crate) fn read_toc_by_media_type(
     src_path: &Path,
     ext: &str,
 ) -> HpResult<BookTocResult> {
-    let (format, entries, total) = if media_type == MediaType::Pdf {
+    let (format, entries, total, unit_weights) = if media_type == MediaType::Pdf {
         // PDF 是版式描述，没有章节语义：空目录（阅读器此时只显示正文与页码）。
         // 进度也不由这里给（用 `book.content` 的 section / section_count）。
-        ("pdf".to_string(), Vec::new(), None)
+        ("pdf".to_string(), Vec::new(), None, None)
     } else {
         match ext {
-            "epub" => (
-                "epub".to_string(),
+            "epub" => {
                 // 读不出目录不是错误（坏包 / 缺 OPF）：空目录，正文照常能读。
-                hp_book::read_epub_toc(src_path).unwrap_or_default(),
-                None,
-            ),
+                let (entries, weights) =
+                    hp_book::read_epub_toc_with_weights(src_path).unwrap_or_default();
+                (
+                    "epub".to_string(),
+                    entries,
+                    None,
+                    (!weights.is_empty()).then_some(weights),
+                )
+            }
             "md" | "markdown" => {
                 let decoded = hp_book::decode_file_head(src_path, usize::MAX)?;
                 let read = hp_book::blocks_from_markdown(&decoded.text, src_path.parent());
                 let total = u32::try_from(read.blocks.len()).ok();
+                let weights: Vec<u32> = read
+                    .blocks
+                    .iter()
+                    .map(hp_book::block_reading_weight)
+                    .collect();
                 (
                     "markdown".to_string(),
                     hp_book::markdown_toc(&read.blocks),
                     total,
+                    (!weights.is_empty()).then_some(weights),
                 )
             }
             _ => {
@@ -244,7 +261,7 @@ pub(crate) fn read_toc_by_media_type(
                 let scan = hp_book::text_toc_stream(src_path, |entry| entries.push(entry))
                     .unwrap_or_default();
                 let total = Some(scan.chars);
-                ("text".to_string(), entries, total)
+                ("text".to_string(), entries, total, None)
             }
         }
     };
@@ -260,6 +277,7 @@ pub(crate) fn read_toc_by_media_type(
             })
             .collect(),
         total,
+        unit_weights,
     })
 }
 

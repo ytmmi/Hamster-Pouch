@@ -41,6 +41,7 @@ import type { ReactNode } from "react";
 
 import { assetUrl } from "../../shared/assetUrl";
 import type { BookBlockItem, BookSpanItem } from "../../shared/types";
+import { blockReadingWeight } from "../bookreader/bookText";
 
 /**
  * 一张正文插图。
@@ -48,14 +49,27 @@ import type { BookBlockItem, BookSpanItem } from "../../shared/types";
  * 失败态用 **React 状态**而不是 `onError` 里直接改 DOM：后者绕过了 React 的
  * 渲染，一旦父级重渲（例如面板变宽触发分栏重算）就会被还原成破图。
  */
-function BookImage({ path, fallback }: { path: string; fallback: string }): JSX.Element {
+function BookImage({
+  path,
+  fallback,
+  blockWeight,
+}: {
+  path: string;
+  fallback: string;
+  blockWeight?: number;
+}): JSX.Element {
   const [failed, setFailed] = useState(false);
   if (failed) {
-    return <span className="vr-image-fallback">{fallback}</span>;
+    return (
+      <span className="vr-image-fallback" data-block-weight={blockWeight}>
+        {fallback}
+      </span>
+    );
   }
   return (
     <img
       className="vr-image"
+      data-block-weight={blockWeight}
       src={assetUrl(path)}
       alt=""
       loading="lazy"
@@ -275,6 +289,7 @@ function Block({
   const children = block.blocks ? (
     <Blocks blocks={block.blocks} fallback={fallback} depth={depth + 1} />
   ) : null;
+  const blockWeight = depth === 0 ? blockReadingWeight(block) : undefined;
 
   switch (block.kind) {
     case "heading": {
@@ -283,33 +298,37 @@ function Block({
       const level = Math.min(4, Math.max(2, (block.level ?? 1) + 1));
       return createElement(
         `h${level}`,
-        { className: "vr-heading" },
+        { className: "vr-heading", "data-block-weight": blockWeight },
         <Spans spans={block.spans ?? []} fallback={fallback} />,
       );
     }
     case "paragraph":
       return (
-        <p className="vr-paragraph">
+        <p className="vr-paragraph" data-block-weight={blockWeight}>
           <Spans spans={block.spans ?? []} fallback={fallback} />
         </p>
       );
     case "image":
       // 单张图块也可能被解析侧标成"独占一页"（EPUB 的封面页就是这种）。
       return block.path ? (
-        <FullPageWrap fullPage={block.full_page === true}>
-          <BookImage path={block.path} fallback={fallback} />
+        <FullPageWrap fullPage={block.full_page === true} blockWeight={blockWeight}>
+          <BookImage
+            path={block.path}
+            fallback={fallback}
+            blockWeight={block.full_page === true ? undefined : blockWeight}
+          />
         </FullPageWrap>
       ) : null;
     case "code_block":
       return (
-        <pre className="vr-code">
+        <pre className="vr-code" data-block-weight={blockWeight}>
           {block.lang ? <div className="vr-code-lang dim">{block.lang}</div> : null}
           <code>{block.text ?? ""}</code>
         </pre>
       );
     case "blockquote":
       return (
-        <blockquote className="vr-quote">
+        <blockquote className="vr-quote" data-block-weight={blockWeight}>
           {block.quote_kind ? (
             <div className="vr-quote-kind dim">{block.quote_kind}</div>
           ) : null}
@@ -323,6 +342,7 @@ function Block({
         block.ordered ? "ol" : "ul",
         {
           className: `vr-list${hasTasks ? " vr-task-list" : ""}`,
+          "data-block-weight": blockWeight,
           // 有序列表的起始序号（`3.` 开头的列表要从 3 数起）。
           start: block.ordered ? (block.start ?? undefined) : undefined,
         },
@@ -344,7 +364,7 @@ function Block({
     case "table": {
       const align = block.align ?? [];
       return (
-        <table className="vr-table">
+        <table className="vr-table" data-block-weight={blockWeight}>
           {block.head && block.head.length > 0 ? (
             <thead>
               <tr>
@@ -380,14 +400,14 @@ function Block({
     }
     case "footnote":
       return (
-        <div className="vr-footnote">
+        <div className="vr-footnote" data-block-weight={blockWeight}>
           <span className="vr-footnote-label dim">{block.label}</span>
           {children}
         </div>
       );
     case "definition_list":
       return (
-        <dl className="vr-definitions">
+        <dl className="vr-definitions" data-block-weight={blockWeight}>
           {(block.definitions ?? []).map((item, index) => (
             <div className="vr-definition" key={index}>
               <dt>
@@ -423,7 +443,10 @@ function Block({
        * 唯一的例外是 `full_page === true`（见下面 `figureBody` 里的说明）。
        */
       const figureBody = (
-        <figure className="vr-figure">
+        <figure
+          className="vr-figure"
+          data-block-weight={block.full_page === true ? undefined : blockWeight}
+        >
           {/* 图 + 图注是**一个整体**：`break-inside: avoid` 同时写在 `<figure>`
               和 `<img>` 上，浏览器就不会把图与图注拆到两栏/两页。 */}
           {block.figure?.path ? (
@@ -453,7 +476,11 @@ function Block({
        * `case "image"`（单张整页图，如 EPUB 封面页）走的是**同一个**包装层，
        * 因此"注释说的规则"与"代码的落点"是同一条路径——不留第二套写法。
        */
-      return <FullPageWrap fullPage={block.full_page === true}>{figureBody}</FullPageWrap>;
+      return (
+        <FullPageWrap fullPage={block.full_page === true} blockWeight={blockWeight}>
+          {figureBody}
+        </FullPageWrap>
+      );
     }
     case "comment":
       /*
@@ -476,7 +503,7 @@ function Block({
        * `styleHelper.ts:179-181` 给浅蓝底 + `break-inside: avoid`）。
        */
       return (
-        <aside className="vr-comment">
+        <aside className="vr-comment" data-block-weight={blockWeight}>
           {block.label ? <div className="vr-comment-label dim">{block.label}</div> : null}
           {children}
         </aside>
@@ -519,13 +546,19 @@ function Block({
  */
 function FullPageWrap({
   fullPage,
+  blockWeight,
   children,
 }: {
   fullPage: boolean;
+  blockWeight?: number;
   children: ReactNode;
 }): JSX.Element {
   if (!fullPage) return <>{children}</>;
-  return <div className="vr-figure-full-page">{children}</div>;
+  return (
+    <div className="vr-figure-full-page" data-block-weight={blockWeight}>
+      {children}
+    </div>
+  );
 }
 
 /** 渲染一组块（列表项 / 引用 / 脚注内部复用）。 */

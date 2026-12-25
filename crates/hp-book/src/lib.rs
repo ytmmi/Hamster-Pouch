@@ -39,12 +39,13 @@ mod xml;
 mod zip;
 
 pub use block::{
-    BookBlock, BookDefinition, BookListItem, BookSpan, ColumnAlign, SpanStyle, block_char_count,
-    blocks_char_count, normalize_styles, spans_char_count,
+    BookBlock, BookDefinition, BookListItem, BookSpan, ColumnAlign, IMAGE_EQUIVALENT_CHARS,
+    SpanStyle, block_char_count, block_image_count, block_reading_weight, blocks_char_count,
+    blocks_image_count, normalize_styles, spans_char_count, spans_image_count,
 };
 pub use cover::{BookCover, cover_from_bytes, detect_image_ext};
 pub use epub::read_epub;
-pub use epub_text::{EpubSectionRead, blocks_from_xhtml, read_epub_section};
+pub use epub_text::{EpubSectionRead, blocks_from_xhtml, read_epub_section, xhtml_reading_weight};
 pub use inline::spans_from_html;
 pub use markdown::{MarkdownRead, blocks_from_markdown};
 pub use meta::{BookMeta, read_book_meta};
@@ -57,6 +58,8 @@ pub use text_stream::{
     TEXT_SCAN_MAX_BYTES, TextPageOwned, TextScan, last_page_read_bytes, read_text_page_window,
     scan_text, text_toc_stream,
 };
-pub use toc::{TOC_MAX_ENTRIES, TocEntry, markdown_toc, read_epub_toc, text_toc};
+pub use toc::{
+    TOC_MAX_ENTRIES, TocEntry, markdown_toc, read_epub_toc, read_epub_toc_with_weights, text_toc,
+};
 pub use xml::{decode_xml_bytes, percent_decode, resolve_zip_path};
 pub use zip::{ZipArchive, ZipEntry};

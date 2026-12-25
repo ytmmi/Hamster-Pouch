@@ -48,6 +48,7 @@ import { useReaderBookIdentity } from "./useReaderBookIdentity";
 import { useReaderSettings } from "./useReaderSettings";
 import { collectBlockText } from "./bookText";
 import {
+  buildWeightPrefixSums,
   currentTocIndex,
   estimateReadMinutes,
   isBookMediaType,
@@ -55,7 +56,9 @@ import {
   readerChapterProgress,
   readerPageCursors,
   readerPositionFromPage,
+  readerWeightedProgress,
   tocTitleOrNull,
+  weightedFractionToCursor,
   type ReaderTab,
 } from "./readerView";
 import type { BookBlockItem, BookContentResult } from "../../shared/types";
@@ -337,11 +340,16 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
     return Number.isFinite(start) ? Math.floor(start) : null;
   }, [pageCursors, visiblePage.visibleIndex]);
 
-  /** 全书当前进度（0–1）：由绝对位置直接除以总量（与章节数同源，不会各说各话）。 */
-  const progress =
-    absolutePosition === null || totalUnits === null || totalUnits <= 0
-      ? null
-      : Math.min(1, Math.max(0, absolutePosition / totalUnits));
+  const weightPrefix = useMemo(
+    () => buildWeightPrefixSums(book.unitWeights),
+    [book.unitWeights],
+  );
+
+  /** 全书当前进度（0–1）：优先按等效字符权重计算（图片折算为 200 字），否则回落均匀比例。 */
+  const progress = useMemo(
+    () => readerWeightedProgress(absolutePosition, totalUnits, weightPrefix),
+    [absolutePosition, totalUnits, weightPrefix],
+  );
 
   // 阅读进度防抖持久化（保存精确 `cursor:` 供下次自动续读）。
   useEffect(() => {
@@ -369,10 +377,10 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
     return () => window.clearTimeout(timer);
   }, [app.repoId, fileId, visiblePage.visibleIndex, book.pages.length, currentPageCursor, progress]);
 
-  /** 本章进度（0–1）：按目录区间算；目录为空（PDF / 无可识别章节）时整项不显示。 */
+  /** 本章进度（0–1）：按目录区间算（支持等效字符权重）；目录为空时整项不显示。 */
   const chapterProgress = useMemo(
-    () => readerChapterProgress(book.toc, absolutePosition, totalUnits),
-    [book.toc, absolutePosition, totalUnits],
+    () => readerChapterProgress(book.toc, absolutePosition, totalUnits, weightPrefix),
+    [book.toc, absolutePosition, totalUnits, weightPrefix],
   );
 
   /**
@@ -637,10 +645,10 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
         onScrub={
           totalUnits !== null && totalUnits > 0
             ? (fraction) => {
-                const nextCursor = Math.max(
-                  0,
-                  Math.min(Math.max(0, totalUnits - 1), Math.round(fraction * totalUnits)),
-                );
+                const rawCursor = weightPrefix
+                  ? Math.floor(weightedFractionToCursor(fraction, weightPrefix))
+                  : Math.round(fraction * totalUnits);
+                const nextCursor = Math.max(0, Math.min(Math.max(0, totalUnits - 1), rawCursor));
                 book.jumpTo(String(nextCursor));
               }
             : undefined

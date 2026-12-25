@@ -41,6 +41,8 @@ export interface ReaderBook {
    * `null` = 后端没给出（打不开的书）。
    */
   total: number | null;
+  /** 各基础阅读单位的等效字符权重（epub 为每章权重，md 为每顶层块权重）。 */
+  unitWeights: number[] | null;
   /** 已取回的页（按取回顺序）。 */
   pages: BookContentResult[];
   /**
@@ -77,9 +79,10 @@ interface TocState {
   toc: BookTocItem[];
   format: string;
   total: number | null;
+  unitWeights: number[] | null;
 }
 
-const EMPTY_TOC: TocState = { toc: [], format: "", total: null };
+const EMPTY_TOC: TocState = { toc: [], format: "", total: null, unitWeights: null };
 
 /**
  * 按当前选中的文件取目录与正文页。
@@ -107,7 +110,12 @@ export function useReaderBook(): ReaderBook {
       try {
         const toc = await api.bookToc({ repoId, fileId });
         if (generation() !== at) return;
-        setTocState({ toc: toc.entries, format: toc.format, total: toc.total });
+        setTocState({
+          toc: toc.entries,
+          format: toc.format,
+          total: toc.total,
+          unitWeights: toc.unit_weights ?? null,
+        });
       } catch {
         if (generation() !== at) return;
         setTocState(EMPTY_TOC);
@@ -119,6 +127,7 @@ export function useReaderBook(): ReaderBook {
     toc: tocState.toc,
     format: tocState.format,
     total: tocState.total,
+    unitWeights: tocState.unitWeights,
     pages: book.pages,
     segmentStart: book.segmentStart,
     cursor: book.jumpTarget,
