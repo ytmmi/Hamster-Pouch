@@ -220,6 +220,21 @@
 1. **面板内边距与呼吸感**：面板内容区统一四周内边距 `12px`（紧凑数据面板）或 `16px`（设置/表单/档案面板）；工具条与下方内容区之间保持 `8px`–`12px` 间距或 `1px` 底部分割线。
 2. **弹层防裁切与对齐**：下拉弹层统一通过 Portal 挂载至顶层，与触发按钮保持 `4px`（`space-1`）垂直间隙，左边缘与触发按钮左边缘对齐（越界时自动翻转）。
 
+### 6.4 侧栏 / 两栏与抽屉滑动窗口规范（Side Rails & Drawers Scrollable Viewport）
+
+所有浮层侧栏（如 `.br-rail`、`.mr-rail`、`.player-rail`）、侧边/底部抽屉（如 `.pp-drawer`、`.iface-panel`）以及双栏导航/检查器（如 `.settings-nav` / `.settings-detail`、`.bp-inspector`、`.bp-help-popover`）必须遵循**三段式滑动窗口契约**：
+
+1. **外层限高裁切**：容器自身使用 `display: flex; flex-direction: column; min-height: 0; overflow: hidden;`（有固定高度或 `top` / `bottom` / `max-height` 约束），绝不撑破面板或溢出窗口。
+2. **栏头 / 栏尾固定不缩**：标题栏、标签条、脚注操作栏等固定区必须显式声明 `flex-shrink: 0`，确保滚动与内容溢出时始终保持完整点击热区与垂直居中对齐（如 `.br-rail-title` 使用 `display: flex; align-items: center;`）。
+3. **内层独立滑动窗口 + 防链式滚动**：内容滚动区必须使用 `flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;`。
+4. **纵向 Flex 滚动区防压缩禁令**：凡同时声明 `display: flex; flex-direction: column;` 与 `overflow-y: auto`（或 `overflow: auto`）的滚动容器，其直接子项（尤其是含 `overflow: hidden` 的手风琴卡片/分组/列表行——CSS Flexbox 下此类子项的 `min-height: auto` 会退化为 `0`）**必须显式声明 `flex-shrink: 0`**（或在容器上声明 `> * { flex-shrink: 0; }`），严禁出现内容超过可视高度时不触发滚动、反而将子项标题或内部控件堆积压缩裁切的缺陷。
+
+### 6.5 标签组胶囊、档案标签与悬浮栏约束
+
+1. **标签栏与标签组胶囊**：Dockview 标签栏高度统一为 `28px`，标签组胶囊高度为 `20px`（垂直居中、全圆角 `radius-full`），胶囊收起仅折叠标签展示，**不得**将当前前台激活面板切至后台或隐藏。
+2. **档案标签（`.pf-chip-tag`）**：仅保留单层外框，禁止内外双边框嵌套；删除标识 `×` 默认隐藏，仅在 `:hover` 或 `:focus-within` 时显现，避免静态视觉噪点。
+3. **悬浮顶底栏边界与自动隐藏**：媒体播放器、图书阅读器、漫画阅读器等沉浸式面板的悬浮顶栏/底栏，必须锚定在面板自身的 `position: relative` 容器内并支持自动隐藏，禁止脱离面板层级常驻遮挡标签栏或内容区域。
+
 ---
 
 ## 7. 图标、阴影、边框与微动效（Iconography, Elevation & Motion）
@@ -234,7 +249,10 @@
    - 颜色、边框、背景状态切换：`120ms cubic-bezier(0.2, 0, 0, 1)`。
    - 弹层/抽屉/折叠展开：`160ms cubic-bezier(0.2, 0, 0, 1)`。
    - 必须响应系统级 `@media (prefers-reduced-motion: reduce)`，减弱或关闭非必要位移与过渡动画。
-4. **滚动条**：保持轻量细条（常态 `6px` 宽含透明内边距视觉约 `3px`–`4px`，悬停显色加深），圆角 `radius-full`，不抢占面板主体视觉。
+4. **滚动条**：
+   - 保持轻量细条（常态 `6px` 宽含透明内边距视觉约 `3px`–`4px`，悬停显色加深），圆角 `radius-full`，不抢占面板主体视觉。
+   - **单一滚动条原则**：二级菜单与嵌套弹层禁止出现内外双层滚动条（例如展开子菜单时外层通过 `.menu-pop:has(> .menu-sub) { overflow-y: hidden }` 关闭外层滚动，仅由内层 `.menu-sub` 负责滚动）。
+   - **WebView2 细滚动条禁令**：禁止在自定义滚动容器上声明 `scrollbar-width: thin`（Chromium 121+ / WebView2 下该属性会覆盖并禁用 `::-webkit-scrollbar`，回退为带 ▲/▼ 箭头的系统原生灰滚动条）；全应用统一继承全局 `::-webkit-scrollbar` 样式。
 
 ---
 

@@ -181,6 +181,60 @@ check(
     controlTokensSrc.includes("palette.onDanger"),
 );
 
+// ── 4. 侧栏滑动窗口、防 Flex 压缩与滚动条规范校验 ─────────────────────────
+
+const appUiCssFiles = [
+  "apps/desktop/src/app_ui/shared/styles.css",
+  "apps/desktop/src/app_ui/panels/workPanels.css",
+  "apps/desktop/src/app_ui/panels/mangareader/mangaReader.css",
+  "apps/desktop/src/app_ui/panels/bookreader/bookReaderExtra.css",
+  "apps/desktop/src/app_ui/panels/aiAssistant.css",
+  "apps/desktop/src/app_ui/panels/stats/stats.css",
+];
+const thinScrollbarHits = [];
+for (const rel of appUiCssFiles) {
+  const src = readFileSync(join(ROOT, rel), "utf8");
+  if (/scrollbar-width\s*:\s*thin\b/.test(src)) {
+    thinScrollbarHits.push(rel);
+  }
+}
+check(
+  "app_ui CSS 不得使用 scrollbar-width: thin（避免 WebView2 回退为原生箭头滚动条）",
+  thinScrollbarHits.length === 0,
+  thinScrollbarHits.join(", "),
+);
+
+function extractCssRule(src, selectorRegex) {
+  const m = src.match(selectorRegex);
+  return m ? m[1] : "";
+}
+
+const workPanelsCss = readFileSync(join(ROOT, "apps/desktop/src/app_ui/panels/workPanels.css"), "utf8");
+const brRailBody = extractCssRule(css, /\.br-rail-body\s*\{([^}]*)\}/);
+check(
+  ".br-rail-body 具备独立纵向滚动与防链式滚动",
+  /overflow-y\s*:\s*auto/.test(brRailBody) && /overscroll-behavior\s*:\s*contain/.test(brRailBody),
+);
+
+const playerAcc = extractCssRule(css, /\.player-acc\s*\{([^}]*)\}/);
+const playerRailChildren = extractCssRule(css, /\.player-rail-body\s*>\s*\*\s*\{([^}]*)\}/);
+check(
+  "媒体播放器侧栏手风琴分组禁止被 Flex 压缩",
+  /flex-shrink\s*:\s*0/.test(playerAcc) && /flex-shrink\s*:\s*0/.test(playerRailChildren),
+);
+
+const mrRailScroll = extractCssRule(workPanelsCss, /\.mr-rail-scroll\s*\{([^}]*)\}/);
+const mrRailChildren = extractCssRule(workPanelsCss, /\.mr-rail-scroll\s*>\s*\*\s*\{([^}]*)\}/);
+const mrRailItem = extractCssRule(workPanelsCss, /\.mr-rail-item\s*\{([^}]*)\}/);
+const mrOptGroup = extractCssRule(workPanelsCss, /\.mr-opt-group\s*\{([^}]*)\}/);
+check(
+  "漫画阅读器侧栏具备独立纵向滚动且子项禁止被 Flex 压缩",
+  /overflow-y\s*:\s*auto/.test(mrRailScroll) &&
+    /overscroll-behavior\s*:\s*contain/.test(mrRailScroll) &&
+    (/flex-shrink\s*:\s*0/.test(mrRailChildren) ||
+      (/flex-shrink\s*:\s*0/.test(mrRailItem) && /flex-shrink\s*:\s*0/.test(mrOptGroup))),
+);
+
 const failed = results.filter((item) => !item.ok).length;
 if (failed > 0) {
   console.error(`\n[check-ui-foundation] ${failed} 项未通过`);
