@@ -11111,3 +11111,80 @@ button.danger {
   opacity: 0.8;
   border-style: dashed;
 }
+
+/* ==================== 面板外壳 / 全屏与全窗口模式 ==================== */
+
+.hp-panel-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.hp-panel-shell:fullscreen {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.app-root.is-panel-fullwindow .menubar,
+.app-root.is-panel-fullwindow .app-status,
+.app-root.is-panel-fullwindow .iface-bar {
+  display: none;
+}
+
+.app-root.is-panel-fullwindow .dv-tabs-and-actions-container {
+  display: none;
+}
+
+.hp-fullwindow-exit-bar {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  /* 1120：高于 dockview 浮动层（≤1109），严格低于全部设置浮层（1150） */
+  z-index: 1120;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px 5px 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-2) 86%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  font-size: 12px;
+  opacity: 0.35;
+  transition: opacity 0.16s ease;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+}
+
+.hp-fullwindow-exit-bar:hover,
+.hp-fullwindow-exit-bar:focus-within {
+  opacity: 1;
+}
+
+.hp-fullwindow-exit-title {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.hp-fullwindow-exit-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 1;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.hp-fullwindow-exit-btn:hover {
+  background: var(--hover);
+}

@@ -30,4 +30,9 @@ export const enIface = {
   "iface.pageRemoveLast": "At least one interface must remain, so the last one cannot be deleted",
   "iface.pageRemoved": "Deleted interface \"{name}\"",
   "iface.pageDeleteFailed": "Failed to delete interface: {err}",
+  "settings.interface.panelTabDoubleClickMode": "Double-click panel tab",
+  "settings.interface.panelTabDoubleClickMode.fullscreen": "Enter fullscreen (entire display)",
+  "settings.interface.panelTabDoubleClickMode.fullWindow": "Enter full-window (app window)",
+  "settings.interface.backPanelShortcut": "Back to previous panel (current interface)",
+  "panel.fullWindow.exit": "Exit full-window (Esc)",
 } as const;

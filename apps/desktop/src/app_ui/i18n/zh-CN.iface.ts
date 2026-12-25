@@ -30,4 +30,9 @@ export const zhCNIface = {
   "iface.pageRemoveLast": "至少要保留一个界面，无法删除最后一个界面",
   "iface.pageRemoved": "已删除界面「{name}」",
   "iface.pageDeleteFailed": "删除界面失败：{err}",
+  "settings.interface.panelTabDoubleClickMode": "双击面板标签",
+  "settings.interface.panelTabDoubleClickMode.fullscreen": "进入全屏模式（覆盖整个显示器）",
+  "settings.interface.panelTabDoubleClickMode.fullWindow": "进入全窗口模式（覆盖应用窗口）",
+  "settings.interface.backPanelShortcut": "回退到上一面板（当前界面内）",
+  "panel.fullWindow.exit": "退出全窗口（Esc）",
 } as const;

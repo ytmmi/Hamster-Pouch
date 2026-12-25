@@ -196,7 +196,9 @@ function buildComponents(defs: PanelDef[]): Record<string, FC<IDockviewPanelProp
       // dockview 把面板 API 交给组件；这里透传给 `render`，让需要感知
       // 「自己是不是当前激活标签」的面板（媒体播放器）能正确显隐原生子窗口。
       const Component: FC<IDockviewPanelProps> = (props) => (
-        <>{def.render({ api: props.api })}</>
+        <div className="hp-panel-shell" data-panel-id={def.id}>
+          {def.render({ api: props.api })}
+        </div>
       );
       Component.displayName = `DockPanel_${def.id}`;
       return [def.id, Component];

@@ -59,8 +59,12 @@ export const SETTING_KEYS = {
   aiDisplayLevel: "ai.displayLevel",
   /** AI 助手回复完成与沙箱审批提示音（默认开）。 */
   aiNotificationSound: "ai.notificationSound",
-  /** 「返回上一界面」快捷键（默认 `Escape`，可自定义）。 */
+  /** 双击面板标签时的窗口模式（默认 `fullscreen` 系统全屏；可切换为 `fullWindow` 全窗口）。 */
+  panelTabDoubleClickMode: "ui.panelTabDoubleClickMode",
+  /** 「返回上一界面」快捷键（默认 `Alt+Escape`，可自定义）。 */
   backInterfaceShortcut: "ui.shortcut.backInterface",
+  /** 「回退到上一面板」快捷键（默认 `Escape`，可自定义，限定当前界面层）。 */
+  backPanelShortcut: "ui.shortcut.backPanel",
   /** 打开「关于」页时自动检查一次 GitHub 新版本（D140，默认开）。 */
   autoCheckUpdate: "ui.autoCheckUpdate",
 } as const;
@@ -156,6 +160,24 @@ export function resolveInterfacePagesEnabled(value: unknown): boolean {
 
 export function resolveInterfacePagesPosition(value: unknown): InterfacePagesPosition {
   return isInterfacePagesPosition(value) ? value : DEFAULT_INTERFACE_PAGES_POSITION;
+}
+
+// ============ 双击面板标签全屏/全窗口模式（「全部设置 → 界面 → 快捷键」） ============
+
+/** 双击面板标签页的行为模式：`fullscreen` 系统全屏 / `fullWindow` 应用内全窗口。 */
+export const PANEL_TAB_DOUBLE_CLICK_MODES = ["fullscreen", "fullWindow"] as const;
+export type PanelTabDoubleClickMode = (typeof PANEL_TAB_DOUBLE_CLICK_MODES)[number];
+
+/** 缺省行为：系统全屏（`requestFullscreen()`）。 */
+export const DEFAULT_PANEL_TAB_DOUBLE_CLICK_MODE: PanelTabDoubleClickMode = "fullscreen";
+
+export function isPanelTabDoubleClickMode(value: unknown): value is PanelTabDoubleClickMode {
+  return value === "fullscreen" || value === "fullWindow";
+}
+
+/** 把（可能缺失/非法的）设置值收敛为合法模式，默认 `fullscreen`。 */
+export function resolvePanelTabDoubleClickMode(value: unknown): PanelTabDoubleClickMode {
+  return isPanelTabDoubleClickMode(value) ? value : DEFAULT_PANEL_TAB_DOUBLE_CLICK_MODE;
 }
 
 // ==================== 图像渲染后端设置（D160；「全部设置 → 界面 → 性能」） ====================
@@ -463,13 +485,37 @@ export const SYSTEM_SETTING_DECLS: readonly SettingDecl[] = [
     section_key: "settings.section.performance",
   },
   {
+    id: SETTING_KEYS.panelTabDoubleClickMode,
+    category: "interface",
+    owner: { kind: "system" },
+    title_key: "settings.interface.panelTabDoubleClickMode",
+    kind: "select",
+    default: DEFAULT_PANEL_TAB_DOUBLE_CLICK_MODE,
+    options: [
+      { value: "fullscreen", title_key: "settings.interface.panelTabDoubleClickMode.fullscreen" },
+      { value: "fullWindow", title_key: "settings.interface.panelTabDoubleClickMode.fullWindow" },
+    ],
+    keywords: ["double click", "tab", "fullscreen", "full window", "双击", "标签", "全屏", "全窗口"],
+    section_key: "settings.section.shortcuts",
+  },
+  {
+    id: SETTING_KEYS.backPanelShortcut,
+    category: "interface",
+    owner: { kind: "system" },
+    title_key: "settings.interface.backPanelShortcut",
+    kind: "textInput",
+    default: "Escape",
+    keywords: ["shortcut", "hotkey", "back", "panel", "escape", "esc", "快捷键", "回退", "上一面板"],
+    section_key: "settings.section.shortcuts",
+  },
+  {
     id: SETTING_KEYS.backInterfaceShortcut,
     category: "interface",
     owner: { kind: "system" },
     title_key: "settings.interface.backInterfaceShortcut",
     kind: "textInput",
-    default: "Escape",
-    keywords: ["shortcut", "hotkey", "back", "escape", "esc", "快捷键", "返回", "上一界面"],
+    default: "Alt+Escape",
+    keywords: ["shortcut", "hotkey", "back", "escape", "esc", "alt", "快捷键", "返回", "上一界面"],
     section_key: "settings.section.shortcuts",
   },
   {

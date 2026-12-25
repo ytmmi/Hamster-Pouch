@@ -24,9 +24,25 @@ import "dockview-react/dist/styles/dockview.css";
 
 import { listenHp } from "../shared/events";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { PANEL_MIN_SIZE, SETTING_KEYS, resolveInterfacePagesPosition } from "@hamster-pouch/config";
-import { navigateBackLayer, reconcileActiveBlueprint } from "../shared/blueprintRuntime";
+import {
+  PANEL_MIN_SIZE,
+  SETTING_KEYS,
+  resolveInterfacePagesPosition,
+  resolvePanelTabDoubleClickMode,
+} from "@hamster-pouch/config";
+import {
+  currentLayerKey,
+  navigateBackLayer,
+  reconcileActiveBlueprint,
+  subscribeBlueprintRuntime,
+} from "../shared/blueprintRuntime";
 import { matchesShortcut } from "../shared/shortcut";
+import {
+  panelHistoryScopeKey,
+  popPanelHistory,
+  pushPanelHistory,
+  type PanelHistoryState,
+} from "../shared/panelHistory";
 import {
   publishStructure,
   snapshotFromDockview,
@@ -45,6 +61,8 @@ import { makeTranslator } from "../i18n";
 import { MenuBar } from "../menu/MenuBar";
 import { useAllPanelDefs, useDockComponents, panelTitle } from "./panelRegistry";
 import { bindPanelDragOut, detachPanelToWindow } from "./panelDetach";
+import { PanelTab, PanelTabDoubleClickProvider } from "./PanelTab";
+import { resolvePanelDomTarget, togglePanelDomFullscreen } from "./panelTabFullscreen";
 import { PanelTabGroupChip } from "./PanelTabGroupChip";
 import {
   buildTabContextMenuItems,
@@ -149,9 +167,34 @@ export function AppUiApp(): JSX.Element {
   const interfacePagesPosition = resolveInterfacePagesPosition(
     useHostSettingValue(SETTING_KEYS.interfacePagesPosition),
   );
-  // 「返回上一界面」自定义快捷键（默认 `Escape`）。
+  // 双击面板标签行为（默认 `fullscreen` 系统全屏；可切换为 `fullWindow` 全窗口）。
+  const panelTabDoubleClickMode = resolvePanelTabDoubleClickMode(
+    useHostSettingValue(SETTING_KEYS.panelTabDoubleClickMode),
+  );
+  // 「返回上一界面」自定义快捷键（默认 `Alt+Escape`）。
   const rawBackShortcut = useHostSettingValue(SETTING_KEYS.backInterfaceShortcut);
-  const backShortcut = typeof rawBackShortcut === "string" ? rawBackShortcut : "Escape";
+  const backShortcut = typeof rawBackShortcut === "string" ? rawBackShortcut : "Alt+Escape";
+  // 「回退到上一面板」自定义快捷键（默认 `Escape`，限定当前界面层）。
+  const rawBackPanelShortcut = useHostSettingValue(SETTING_KEYS.backPanelShortcut);
+  const backPanelShortcut =
+    typeof rawBackPanelShortcut === "string" ? rawBackPanelShortcut : "Escape";
+
+  // 当前处于全窗口模式的面板 ID（null 表示未进入）。
+  const [fullWindowPanelId, setFullWindowPanelId] = useState<string | null>(null);
+  const fullWindowPanelIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    fullWindowPanelIdRef.current = fullWindowPanelId;
+  }, [fullWindowPanelId]);
+
+  // 当前界面层内面板切换历史（按 repoId + layerKey 隔离）。
+  const panelHistoryRef = useRef<PanelHistoryState>({});
+  const lastActivePanelByScopeRef = useRef<Record<string, string>>({});
+  const suppressPanelHistoryRef = useRef(false);
+  const repoIdRef = useRef<string | null>(repoId);
+  useEffect(() => {
+    repoIdRef.current = repoId;
+  }, [repoId]);
+  const [dvReadySeq, setDvReadySeq] = useState(0);
 
   /** 当前 dockview 实例（只读用途：执行器、蓝图对账、结构快照、上下文）。 */
   const getDockview = useCallback(() => apiRef.current, []);
@@ -285,14 +328,99 @@ export function AppUiApp(): JSX.Element {
   // 危险操作确认弹窗
   const { confirm, askConfirm, resolveConfirm } = useConfirm();
 
-  // 全局「返回上一界面」快捷键监听（默认 Escape，可自定义）。
-  // 严格让步优先级：全屏 → 模态对话框/设置/确认框 → 已被内层消费（浮层/菜单/阅读器两栏）→ 输入框/编辑态。
+  const exitFullWindow = useCallback(() => {
+    const targetId = fullWindowPanelIdRef.current;
+    if (!targetId) return;
+    const dv = apiRef.current;
+    const panel = dv?.getPanel(targetId);
+    if (panel && panel.api.isMaximized()) {
+      panel.api.exitMaximized();
+    }
+    setFullWindowPanelId(null);
+  }, []);
+
+  const handlePanelTabDoubleClick = useCallback(
+    (panelId: string) => {
+      const dv = apiRef.current;
+      if (!dv) return;
+      if (panelTabDoubleClickMode === "fullWindow") {
+        if (fullWindowPanelIdRef.current === panelId) {
+          exitFullWindow();
+          return;
+        }
+        const panel = dv.getPanel(panelId);
+        if (!panel) return;
+        ensurePanelVisibleInTabGroup(dv, panelId);
+        panel.api.setActive();
+        if (!panel.api.isMaximized()) {
+          panel.api.maximize();
+        }
+        setFullWindowPanelId(panelId);
+        return;
+      }
+      const target = resolvePanelDomTarget(workspaceRef.current, panelId);
+      if (target) {
+        void togglePanelDomFullscreen(target);
+      }
+    },
+    [exitFullWindow, panelTabDoubleClickMode],
+  );
+
+  // 追踪当前界面层内的面板切换历史，并在全窗口目标面板被关闭时自动清理状态。
+  useEffect(() => {
+    const dv = apiRef.current;
+    if (!dv) return;
+
+    const recordActive = (panelId: string | undefined) => {
+      if (!panelId) return;
+      const scope = panelHistoryScopeKey(repoIdRef.current, currentLayerKey());
+      if (!scope) return;
+      const prev = lastActivePanelByScopeRef.current[scope];
+      if (!suppressPanelHistoryRef.current && prev && prev !== panelId) {
+        panelHistoryRef.current = pushPanelHistory(panelHistoryRef.current, scope, prev);
+      }
+      lastActivePanelByScopeRef.current[scope] = panelId;
+    };
+
+    recordActive(dv.activePanel?.id);
+
+    const activeSub = dv.onDidActivePanelChange((event) => {
+      recordActive(event.panel?.id);
+    });
+    const removeSub = dv.onDidRemovePanel((panel) => {
+      if (fullWindowPanelIdRef.current === panel.id) {
+        setFullWindowPanelId(null);
+      }
+    });
+    const runtimeUnsub = subscribeBlueprintRuntime(() => {
+      if (fullWindowPanelIdRef.current) {
+        const current = apiRef.current?.getPanel(fullWindowPanelIdRef.current);
+        if (!current) {
+          setFullWindowPanelId(null);
+        }
+      }
+    });
+
+    return () => {
+      activeSub.dispose();
+      removeSub.dispose();
+      runtimeUnsub();
+    };
+  }, [dvReadySeq]);
+
+  // 切换仓库时退出全窗口状态。
+  useEffect(() => {
+    if (fullWindowPanelIdRef.current) {
+      exitFullWindow();
+    }
+  }, [exitFullWindow, repoId]);
+
+  // 全局快捷键监听：
+  // 严格让步优先级：输入框/IME → 模态框/设置/确认框/[role="dialog"] → 已被内层消费 →
+  // DOM 全屏 → 全窗口退出 → Alt+Esc 返回上一界面 → Esc 回退到上一面板（当前界面内）。
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return;
-      if (document.fullscreenElement) return;
-      if (settingsOpen || confirm !== null) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (e.isComposing) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -303,17 +431,54 @@ export function AppUiApp(): JSX.Element {
       ) {
         return;
       }
-      if (!matchesShortcut(e, backShortcut)) return;
-      if (!repoId) return;
-      void navigateBackLayer(repoId, apiRef.current).then((wentBack) => {
-        if (wentBack) {
-          e.preventDefault();
+      if (settingsOpen || confirm !== null) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      if (e.defaultPrevented) return;
+      if (document.fullscreenElement) return;
+
+      if (fullWindowPanelIdRef.current !== null && matchesShortcut(e, "Escape")) {
+        e.preventDefault();
+        exitFullWindow();
+        return;
+      }
+
+      if (matchesShortcut(e, backShortcut)) {
+        if (!repoId) return;
+        e.preventDefault();
+        void navigateBackLayer(repoId, apiRef.current);
+        return;
+      }
+
+      if (matchesShortcut(e, backPanelShortcut)) {
+        const dv = apiRef.current;
+        if (!dv || !repoId) return;
+        const scope = panelHistoryScopeKey(repoId, currentLayerKey());
+        if (!scope) return;
+        const currentId = dv.activePanel?.id;
+        const popped = popPanelHistory(
+          panelHistoryRef.current,
+          scope,
+          currentId,
+          (panelId) => dv.getPanel(panelId) !== undefined,
+        );
+        panelHistoryRef.current = popped.state;
+        if (!popped.targetPanelId) return;
+        const targetPanel = dv.getPanel(popped.targetPanelId);
+        if (!targetPanel) return;
+        e.preventDefault();
+        suppressPanelHistoryRef.current = true;
+        try {
+          ensurePanelVisibleInTabGroup(dv, popped.targetPanelId);
+          targetPanel.api.setActive();
+          lastActivePanelByScopeRef.current[scope] = popped.targetPanelId;
+        } finally {
+          suppressPanelHistoryRef.current = false;
         }
-      });
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [backShortcut, confirm, repoId, settingsOpen]);
+  }, [backPanelShortcut, backShortcut, confirm, exitFullWindow, repoId, settingsOpen]);
 
   const ctxValue: AppContextValue = useMemo(
     () => ({
@@ -371,6 +536,7 @@ export function AppUiApp(): JSX.Element {
   const onReady = useCallback(
     (event: DockviewReadyEvent) => {
       apiRef.current = event.api;
+      setDvReadySeq((s) => s + 1);
       const dv = event.api;
       // 胶囊收起只隐藏标签条里的标签，不将当前前台面板切至后台。
       installKeepForegroundOnTabGroupCollapse(dv);
@@ -408,7 +574,11 @@ export function AppUiApp(): JSX.Element {
 
   return (
     <AppContext.Provider value={ctxValue}>
-      <div className={`app-root ${theme === "dark" ? "theme-dark" : ""}`}>
+      <div
+        className={`app-root ${theme === "dark" ? "theme-dark" : ""} ${
+          fullWindowPanelId ? "is-panel-fullwindow" : ""
+        }`}
+      >
         <MenuBar
           apiRef={apiRef}
           theme={theme}
@@ -417,6 +587,20 @@ export function AppUiApp(): JSX.Element {
           onLanguageChange={changeLanguage}
           onOpenSettings={() => setSettingsOpen(true)}
         />
+        {fullWindowPanelId && (
+          <div className="hp-fullwindow-exit-bar" role="toolbar">
+            <span className="hp-fullwindow-exit-title">
+              {panelTitle(fullWindowPanelId, t)}
+            </span>
+            <button
+              type="button"
+              className="hp-fullwindow-exit-btn"
+              onClick={exitFullWindow}
+            >
+              {t("panel.fullWindow.exit")}
+            </button>
+          </div>
+        )}
         {/* 「全部设置」打开时给工作区加 `inert`（D141）：
             z 序（`.settings-overlay` 1150 > dockview 浮动层 ≤1109）负责"画在上面"，
             `inert` 负责"命中测试与键盘焦点根本到不了下层"——两者互为兜底，
@@ -430,22 +614,25 @@ export function AppUiApp(): JSX.Element {
           {interfacePagesEnabled && interfacePagesPosition === "left" && (
             <InterfacePagesHost position="left" />
           )}
-          <DockviewReact
-            components={dockComponents}
-            onReady={onReady}
-            disableFloatingGroups={false}
-            dndStrategy="pointer"
-            theme={theme === "dark" ? themeDark : themeLight}
-            popoutUrl="/popout.html"
-            tabGroupColors={[...PANEL_TAB_GROUP_COLORS]}
-            tabGroupChipComponent={PanelTabGroupChip}
-            getTabContextMenuItems={(params) =>
-              buildTabContextMenuItems(params, {
-                t,
-                onDetachPanel: detachPanel,
-              })
-            }
-          />
+          <PanelTabDoubleClickProvider value={handlePanelTabDoubleClick}>
+            <DockviewReact
+              components={dockComponents}
+              defaultTabComponent={PanelTab}
+              onReady={onReady}
+              disableFloatingGroups={false}
+              dndStrategy="pointer"
+              theme={theme === "dark" ? themeDark : themeLight}
+              popoutUrl="/popout.html"
+              tabGroupColors={[...PANEL_TAB_GROUP_COLORS]}
+              tabGroupChipComponent={PanelTabGroupChip}
+              getTabContextMenuItems={(params) =>
+                buildTabContextMenuItems(params, {
+                  t,
+                  onDetachPanel: detachPanel,
+                })
+              }
+            />
+          </PanelTabDoubleClickProvider>
           {interfacePagesEnabled && interfacePagesPosition === "right" && (
             <InterfacePagesHost position="right" />
           )}

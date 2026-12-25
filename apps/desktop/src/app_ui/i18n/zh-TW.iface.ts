@@ -30,4 +30,9 @@ export const zhTWIface = {
   "iface.pageRemoveLast": "至少要保留一個介面，無法刪除最後一個介面",
   "iface.pageRemoved": "已刪除介面「{name}」",
   "iface.pageDeleteFailed": "刪除介面失敗：{err}",
+  "settings.interface.panelTabDoubleClickMode": "雙擊面板標籤",
+  "settings.interface.panelTabDoubleClickMode.fullscreen": "進入全螢幕模式（覆蓋整個顯示器）",
+  "settings.interface.panelTabDoubleClickMode.fullWindow": "進入全視窗模式（覆蓋應用程式視窗）",
+  "settings.interface.backPanelShortcut": "回退到上一個面板（當前介面內）",
+  "panel.fullWindow.exit": "退出全視窗（Esc）",
 } as const;
