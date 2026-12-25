@@ -4100,6 +4100,7 @@ button.danger {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
   background: var(--hud-bg);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -4343,6 +4344,8 @@ button.danger {
 
 .br-rail-title {
   flex: 1;
+  display: flex;
+  align-items: center;
   font-size: 11px;
   padding-left: 4px;
 }
@@ -4413,9 +4416,11 @@ button.danger {
 }
 
 .br-rail-body {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-2);
 }
 
@@ -5185,6 +5190,10 @@ button.danger {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.br-annotations > * {
+  flex-shrink: 0;
 }
 
 .br-annotation-new {
@@ -6206,6 +6215,10 @@ button.danger {
   overscroll-behavior: contain;
 }
 
+.bp-help-popover > * {
+  flex-shrink: 0;
+}
+
 .bp-help-head {
   display: flex;
   align-items: center;
@@ -6358,7 +6371,10 @@ button.danger {
 .bp-inspector {
   width: 232px;
   flex-shrink: 0;
-  overflow: auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: #222;
   border: 1px solid #333;
   border-radius: 6px;
@@ -6368,6 +6384,10 @@ button.danger {
   gap: 6px;
   font-size: 12px;
   color: #ddd;
+}
+
+.bp-inspector > * {
+  flex-shrink: 0;
 }
 
 .bp-inspector-title {
@@ -6507,8 +6527,11 @@ button.danger {
   width: 220px;
   min-width: 160px;
   max-width: 320px;
+  min-height: 0;
   border-right: 1px solid var(--border);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px;
 }
 
@@ -6553,7 +6576,10 @@ button.danger {
 
 .settings-detail {
   flex: 1;
-  overflow: auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 12px 16px;
 }
 
@@ -6896,6 +6922,7 @@ button.danger {
   width: 268px;
   max-height: min(360px, calc(100vh - 120px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px;
   background: var(--bg-raised);
   border: 1px solid var(--border);
@@ -6905,6 +6932,10 @@ button.danger {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.player-track-pop > * {
+  flex-shrink: 0;
 }
 
 .player-track-section {
@@ -7058,8 +7089,13 @@ button.danger {
   gap: 6px;
 }
 
+.player-rail-body > * {
+  flex-shrink: 0;
+}
+
 /* 手风琴分组 */
 .player-acc {
+  flex-shrink: 0;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--bg-panel);
@@ -7067,6 +7103,7 @@ button.danger {
 }
 
 .player-acc-head {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -7656,6 +7693,8 @@ button.danger {
   right: 0;
   bottom: 0;
   max-height: 60%;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--bg-overlay);
@@ -7666,6 +7705,7 @@ button.danger {
 
 .pp-drawer-head,
 .pp-drawer-foot {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -7700,7 +7740,9 @@ button.danger {
 .pp-drawer-body {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px 10px;
 }
 
@@ -7763,7 +7805,9 @@ button.danger {
 .pp-drawer-list {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px 12px 12px;
 }
 
@@ -10265,7 +10309,6 @@ button.danger {
   background: var(--bg-2, var(--bg));
   border: 1px solid var(--border);
   border-radius: 4px;
-  scrollbar-width: thin;
 }
 
 /* 内容轨道：主轴长度 = 面板按占位几何算出的总长（估计值，随解码收敛）。 */
@@ -10661,10 +10704,15 @@ button.danger {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   padding: 4px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.iface-list > * {
+  flex-shrink: 0;
 }
 
 .iface-empty {
@@ -10677,6 +10725,7 @@ button.danger {
 /* ---- 页面组 ---- */
 
 .iface-group {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -10745,6 +10794,7 @@ button.danger {
 /* ---- 界面标签 ---- */
 
 .iface-page {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 6px;

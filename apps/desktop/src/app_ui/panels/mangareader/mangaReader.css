@@ -60,6 +60,7 @@
 }
 
 .mr-bookmark-toggle {
+  flex-shrink: 0;
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--border);
@@ -81,6 +82,7 @@
 }
 
 .mr-bookmark-row {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 4px;
