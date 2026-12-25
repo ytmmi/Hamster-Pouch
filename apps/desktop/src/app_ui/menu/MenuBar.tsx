@@ -160,11 +160,12 @@ export function MenuBar({
    * 里也不收（那是在操作另一个浮层）；其余按下——左键或右键、别的面板——一律收起。
    */
   useDismissableLayer({
-    active: open !== null,
+    active: open !== null || layoutMenu !== null,
     ownRef: rootRef,
     onDismiss: () => {
       setOpen(null);
       setSubmenu(null);
+      setLayoutMenu(null);
     },
   });
 
@@ -194,6 +195,7 @@ export function MenuBar({
   const closeMenus = () => {
     setOpen(null);
     setSubmenu(null);
+    setLayoutMenu(null);
     setSavingLayout(false);
     setLayoutName("");
   };
@@ -336,7 +338,12 @@ export function MenuBar({
 
   const deleteLayout = async (name: string) => {
     setLayoutMenu(null);
-    if (!window.confirm(t("menubar.layout.deleteConfirm"))) {
+    const ok = await app.askConfirm({
+      title: t("menubar.layout.delete"),
+      message: t("menubar.layout.deleteConfirm"),
+      danger: true,
+    });
+    if (!ok) {
       return;
     }
     try {
@@ -375,12 +382,16 @@ export function MenuBar({
   };
 
   /** 开发版（Alpha/dev）：强制用当前代码内置的出厂默认布局覆写「默认」预设。 */
-  const syncBuiltinLayout = async (targetName: string) => {
-    setLayoutMenu(null);
+  const syncBuiltinLayout = async (_targetName: string) => {
+    closeMenus();
     if (!app.isDevPipeline) {
       return;
     }
-    if (!window.confirm(t("menubar.layout.syncBuiltinConfirm"))) {
+    const ok = await app.askConfirm({
+      title: t("menubar.layout.syncBuiltin"),
+      message: t("menubar.layout.syncBuiltinConfirm"),
+    });
+    if (!ok) {
       return;
     }
     try {
@@ -388,10 +399,8 @@ export function MenuBar({
       const seededName = t("menubar.layout.seededName");
       await api.layoutSyncBuiltin({ name: seededName, layersJson });
       await loadLayoutNames();
+      await applyLayout(seededName);
       app.status(t("menubar.layout.syncedBuiltin", { name: seededName }), "ok");
-      if (defaultLayout === targetName || repoBinding === targetName) {
-        await applyLayout(seededName);
-      }
       app.refresh();
     } catch (e) {
       app.status(t("menubar.layout.syncBuiltinFailed", { err: errorTextOf(app.t, e) }), "error");
@@ -480,7 +489,19 @@ export function MenuBar({
   };
 
   return (
-    <div className="menubar" ref={rootRef}>
+    <div
+      className="menubar"
+      ref={rootRef}
+      onMouseDown={(e) => {
+        if (
+          layoutMenu !== null &&
+          e.button === 0 &&
+          !(e.target instanceof Element && e.target.closest(".context-menu"))
+        ) {
+          setLayoutMenu(null);
+        }
+      }}
+    >
       <span className="menubar-brand">{t("app.name")}</span>
 
       {/* 设置 */}

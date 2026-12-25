@@ -503,7 +503,11 @@ export function useBlueprintDocuments(state: BlueprintEditorState): BlueprintDoc
   /** 开发版（Alpha/dev）：强制用当前代码内置默认蓝图覆写「默认」蓝图。 */
   const syncBuiltin = useCallback(async () => {
     if (!repoId || !app.isDevPipeline) return;
-    if (!window.confirm(app.t("blueprint.syncBuiltinConfirm"))) return;
+    const ok = await app.askConfirm({
+      title: app.t("blueprint.syncBuiltin"),
+      message: app.t("blueprint.syncBuiltinConfirm"),
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       const next = JSON.parse(JSON.stringify(DEFAULT_BLUEPRINT)) as BlueprintGraph;
