@@ -211,15 +211,24 @@ body {
   left: 0;
   min-width: 220px;
   max-height: calc(100vh - 42px);
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   background: var(--bg-raised);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: var(--space-1);
   z-index: 100;
   box-shadow: var(--shadow-md);
+}
+
+.menu-pop > :not(.menu-sub) {
+  flex-shrink: 0;
+}
+
+.menu-pop:has(> .menu-sub) {
+  overflow-y: hidden;
 }
 
 .menu-item {
@@ -273,20 +282,23 @@ body {
   margin-left: 10px;
   border-left: 1px solid var(--border);
   padding-left: 4px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 
 .menu-pop::-webkit-scrollbar,
 .menu-sub::-webkit-scrollbar,
-.context-menu::-webkit-scrollbar {
+.context-menu::-webkit-scrollbar,
+.pv-menu-scroll::-webkit-scrollbar {
   width: 6px;
 }
 
 .menu-pop::-webkit-scrollbar-thumb,
 .menu-sub::-webkit-scrollbar-thumb,
-.context-menu::-webkit-scrollbar-thumb {
+.context-menu::-webkit-scrollbar-thumb,
+.pv-menu-scroll::-webkit-scrollbar-thumb {
   background: var(--border);
   border-radius: 999px;
 }
@@ -1068,7 +1080,6 @@ button.danger {
   z-index: 2000;
   min-width: 140px;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   background: var(--bg-3);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1080,13 +1091,22 @@ button.danger {
   color: var(--danger);
 }
 
+/* 去除 Dockview 外层胶囊容器自带的 padding 与背景色，避免在 28px 标签栏中撑高/截断 */
+.app-root .dv-tab-group-chip {
+  padding: 0;
+  margin: 0 4px;
+  background-color: transparent;
+  border-radius: 0;
+}
+
 /* 原生 Dockview 标签组彩色折叠胶囊（Edge/Chrome 风格） */
 .hp-tabgroup-chip {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 22px;
-  margin: 0 4px 0 2px;
+  height: 20px;
+  margin: 0;
   padding: 0 8px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--hp-tg-color, var(--accent)) 45%, transparent);
@@ -1412,7 +1432,6 @@ button.danger {
   max-height: 180px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 
 .pv-progress-bar {
@@ -5337,8 +5356,8 @@ button.danger {
 
 .app-root .dockview-theme-light {
   color-scheme: light;
-  --dv-tabs-and-actions-container-height: 16px;
-  --dv-tabs-and-actions-container-font-size: 11px;
+  --dv-tabs-and-actions-container-height: 28px;
+  --dv-tabs-and-actions-container-font-size: 12px;
   --dv-background-color: #f4f5f7;
   --dv-group-view-background-color: #ffffff;
   --dv-tabs-and-actions-container-background-color: #f4f5f7;
@@ -5371,8 +5390,8 @@ button.danger {
 
 .app-root.theme-dark .dockview-theme-dark {
   color-scheme: dark;
-  --dv-tabs-and-actions-container-height: 16px;
-  --dv-tabs-and-actions-container-font-size: 11px;
+  --dv-tabs-and-actions-container-height: 28px;
+  --dv-tabs-and-actions-container-font-size: 12px;
   --dv-background-color: #1b1d21;
   --dv-group-view-background-color: #232629;
   --dv-tabs-and-actions-container-background-color: #1b1d21;
@@ -6680,6 +6699,7 @@ button.danger {
 /* ===== 媒体播放器升级：顶栏、语言字幕浮层、右侧手风琴侧栏、字幕层与 OSD ===== */
 
 .player-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -6687,7 +6707,11 @@ button.danger {
 }
 
 .player-top {
-  padding: 0 0 var(--space-1);
+  top: 8px;
+  left: 10px;
+  right: 10px;
+  height: 34px;
+  padding: 0 10px;
 }
 
 .player-top .viewer-info {
@@ -8640,40 +8664,101 @@ button.danger {
 
 /* 两类 chip 的**配色不同**：它们不是同一样东西（tag 自由命名 / 标记固定清单）。 */
 
-/* tag chip（圆角矩形，与标签/评分面板同款）+ ✕（摘掉这一个 tag）。
+/* tag chip（圆角矩形，与标签/评分面板同款）+ 悬停显示 ×（摘掉这一个 tag）。
    配色刻意用 accent（tag 自己的色系），与标记 chip 的 warning 色**不混**。 */
+.pf-chip-link {
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pf-chip-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .pf-chip-tag {
-  border-radius: 4px;
-  padding: 2px 6px;
-  background: var(--bg-3);
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
   font-size: 12px;
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  line-height: 1;
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-panel));
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
+  color: var(--fg);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  transition: background 120ms ease, border-color 120ms ease;
 }
 
-.pf-chip-tag .tag-pill-x {
-  color: color-mix(in srgb, var(--accent) 70%, var(--fg-dim));
-}
-
-.pf-chip-tag .tag-pill-x:hover:not(:disabled) {
-  color: var(--accent);
+.pf-chip-tag:hover {
+  background: color-mix(in srgb, var(--accent) 13%, var(--bg-panel));
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
 }
 
 .pf-chip-mark {
+  height: 24px;
+  padding: 0 8px;
   border-color: color-mix(in srgb, var(--warning, #d9a343) 45%, var(--border));
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+}
+
+.pf-chip-tag .tag-pill-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0;
+  height: 16px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0;
+  overflow: hidden;
+  margin-left: 0;
+  color: var(--fg-dim);
+  transition: width 120ms ease, opacity 120ms ease, margin-left 120ms ease, background 120ms ease, color 120ms ease;
 }
 
 .pf-chip-mark .tag-pill-x {
-  color: color-mix(in srgb, var(--warning, #d9a343) 75%, var(--fg-dim));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0;
+  height: 16px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0;
+  overflow: hidden;
+  margin-left: 0;
+  color: var(--fg-dim);
+  transition: width 120ms ease, opacity 120ms ease, margin-left 120ms ease, background 120ms ease, color 120ms ease;
 }
 
+.pf-chip-tag:hover .tag-pill-x,
+.pf-chip-tag:focus-within .tag-pill-x,
+.pf-chip-mark:hover .tag-pill-x,
+.pf-chip-mark:focus-within .tag-pill-x {
+  width: 16px;
+  margin-left: 3px;
+  opacity: 0.78;
+}
+
+.pf-chip-tag .tag-pill-x:hover:not(:disabled),
 .pf-chip-mark .tag-pill-x:hover:not(:disabled) {
-  color: var(--warning, #d9a343);
+  opacity: 1;
+  background: color-mix(in srgb, var(--danger) 15%, transparent);
+  color: var(--danger);
 }
 
 .pf-collapsed {

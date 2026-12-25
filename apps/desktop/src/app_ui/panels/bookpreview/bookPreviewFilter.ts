@@ -38,6 +38,24 @@ function mtimeOrderValue(raw: string | number | null | undefined): number {
   return 0;
 }
 
+export function collectPresentMarks(
+  items: readonly Pick<FileItem, "marks">[],
+  selectedMarks: readonly string[] = [],
+): string[] {
+  const set = new Set<string>();
+  for (const item of items) {
+    for (const mark of item.marks ?? []) {
+      const trimmed = mark.trim();
+      if (trimmed) set.add(trimmed);
+    }
+  }
+  for (const mark of selectedMarks) {
+    const trimmed = mark.trim();
+    if (trimmed) set.add(trimmed);
+  }
+  return [...set].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+}
+
 export function filterAndSortBooks<T extends Pick<FileItem, "id" | "relative_path" | "size" | "mtime" | "marks">>(
   items: readonly T[],
   opts: {

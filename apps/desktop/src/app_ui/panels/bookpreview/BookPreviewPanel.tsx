@@ -73,7 +73,7 @@ import {
   type BookSortDir,
   type BookSortKey,
 } from "./BookPreviewToolbar";
-import { filterAndSortBooks } from "./bookPreviewFilter";
+import { collectPresentMarks, filterAndSortBooks } from "./bookPreviewFilter";
 import { coverOverrideOf, invalidateBookCovers, loadBookCovers } from "./bookCoverCache";
 import { useBookPreviewData } from "./bookPreviewData";
 import {
@@ -186,6 +186,10 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
         return { ...file, marks: effectiveMarksForObject(file.marks, inherited) };
       }),
     [rawItems, inheritedMarksForBook],
+  );
+  const filterMarks = useMemo(
+    () => collectPresentMarks(itemsWithMarks, selectedMarks),
+    [itemsWithMarks, selectedMarks],
   );
   const items = useMemo(
     () =>
@@ -483,7 +487,7 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
         }
         readStatus={readStatus}
         onReadStatusChange={setReadStatus}
-        availableMarks={allMarks}
+        availableMarks={filterMarks}
         selectedMarks={selectedMarks}
         onToggleMark={(mark) =>
           setSelectedMarks((prev) =>

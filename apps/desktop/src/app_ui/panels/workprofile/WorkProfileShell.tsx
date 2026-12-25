@@ -447,9 +447,12 @@ export function WorkProfileShell({
                   className="tag-pill-x"
                   title={t("tag.removeTitle")}
                   aria-label={t("tag.removeTitle")}
-                  onClick={() => void removePlainTag(tag.name)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void removePlainTag(tag.name);
+                  }}
                 >
-                  ✕
+                  ×
                 </button>
               </span>
             ))}

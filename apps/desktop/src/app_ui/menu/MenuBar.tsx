@@ -147,7 +147,6 @@ export function MenuBar({
   const [repoBinding, setRepoBinding] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuPopRef = useViewportMaxHeight(open !== null);
-  const menuSubRef = useViewportMaxHeight(submenu !== null);
 
   /**
    * 二级窗口的收起交给 `menu/useDismissableLayer`（**唯一实现**）。
@@ -505,7 +504,7 @@ export function MenuBar({
               {t("menubar.theme")} <span className="sub-arrow">▸</span>
             </button>
             {submenu === "theme" && (
-              <div className="menu-sub" ref={menuSubRef}>
+              <div className="menu-sub">
                 {(
                   [
                     { id: "light" as const, labelKey: "menubar.theme.light" as const },
@@ -532,7 +531,7 @@ export function MenuBar({
               {t("menubar.language")} <span className="sub-arrow">▸</span>
             </button>
             {submenu === "language" && (
-              <div className="menu-sub" ref={menuSubRef}>
+              <div className="menu-sub">
                 {LANGUAGES.map((lang) => (
                   <button
                     key={lang.id}
@@ -585,7 +584,7 @@ export function MenuBar({
               {t("menubar.layout")} <span className="sub-arrow">▸</span>
             </button>
             {submenu === "layout" && (
-              <div className="menu-sub" ref={menuSubRef}>
+              <div className="menu-sub">
                 {savingLayout ? (
                   <div className="menu-item-row">
                     <input
@@ -678,7 +677,7 @@ export function MenuBar({
               {t("menubar.components")} <span className="sub-arrow">▸</span>
             </button>
             {submenu === "components" && (
-              <div className="menu-sub" ref={menuSubRef}>
+              <div className="menu-sub">
                 {panelDefs.map((p) => {
                   const exists = Boolean(apiRef.current?.getPanel(p.id));
                   return (

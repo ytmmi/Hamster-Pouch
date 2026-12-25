@@ -183,7 +183,7 @@ export default async function run() {
     // 去：chips 上的 ✕ 按钮绑定 `applyTag("remove", …)`。
     // 断言**绑定**而不只是「源码里出现过」：一个被 `{false ? … : null}` 关掉的按钮
     // 也算「源码里有」——那正是本门禁要挡的退化（用户点不到 ✕）。
-    /onClick=\{\(\) => void applyTag\("remove"/.test(tagBlockSrc) &&
+    /onClick=\{\([^)]*\)\s*=>\s*(?:\{\s*e\.stopPropagation\(\);\s*)?void applyTag\("remove"/.test(tagBlockSrc) &&
       /className="tag-pill-x"/.test(tagBlockSrc) &&
       // 加：候选菜单里的项绑定 `applyTag("add", …)`。
       /onClick=\{\(\) => void applyTag\("add"/.test(tagBlockSrc) &&

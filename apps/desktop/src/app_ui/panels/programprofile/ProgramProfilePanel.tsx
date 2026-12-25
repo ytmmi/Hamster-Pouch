@@ -609,9 +609,12 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
                         title={t("tag.removeTitle")}
                         aria-label={t("tag.removeTitle")}
                         disabled={busy}
-                        onClick={() => void toggleMark(mark, false)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void toggleMark(mark, false);
+                        }}
                       >
-                        ✕
+                        ×
                       </button>
                     )}
                   </span>

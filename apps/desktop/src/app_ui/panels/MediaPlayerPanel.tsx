@@ -41,6 +41,7 @@ import { usePlayerSettings } from "./player/usePlayerSettings";
 import { usePlayerAudioGraph } from "./player/usePlayerAudioGraph";
 import { usePlayerStats } from "./player/usePlayerStats";
 import { PlayerSubtitleOverlay } from "./player/PlayerSubtitleOverlay";
+import { usePlayerTopHud } from "./player/usePlayerTopHud";
 import { TrackPopover } from "./player/TrackPopover";
 import { PlayerOptionsRail } from "./player/PlayerOptionsRail";
 import { PlayerPerformanceOsd } from "./player/PlayerPerformanceOsd";
@@ -828,12 +829,20 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
   const showRail = railOpen || railMounted;
   const railClosing = !railOpen && railMounted;
 
+  const topHud = usePlayerTopHud({
+    hasVideo: Boolean(videoUrl && !isAudio),
+    railOpen,
+    mediaKey: videoUrl,
+  });
+
   return (
     <div
       ref={rootRef}
       className="panel player-panel"
       tabIndex={0}
       onKeyDown={onKeyDown}
+      onPointerMove={topHud.onPointerMove}
+      onPointerLeave={topHud.onPointerLeave}
       onPointerDown={(event) => {
         if ((event.target as HTMLElement).closest("button, input, select, textarea")) return;
         rootRef.current?.focus({ preventScroll: true });
@@ -848,8 +857,12 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
         sharpenKernel={enhanceFilter.sharpenKernel}
       />
 
-      {/* 顶栏：对齐图书阅读器 .br-top，右侧放同款「更多」按钮 */}
-      <div className="br-top player-top">
+      {/* 顶栏：对齐图书阅读器 .br-top，右侧放同款「更多」按钮，播放时自动隐藏 */}
+      <div
+        className={`br-top player-top${topHud.hudVisible ? "" : " br-hud-hidden"}`}
+        onPointerEnter={topHud.onTopEnter}
+        onPointerLeave={topHud.onTopLeave}
+      >
         <div className="br-top-title viewer-info">
           <span>{app.selectedFile?.relative_path ?? app.t("common.noSelection")}</span>
           <span className="dim">{app.selectedFile?.media_type ?? "—"}</span>
@@ -903,10 +916,19 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
               onDurationChange={syncDuration}
               onTimeUpdate={onTimeUpdate}
               onSeeked={onSeeked}
-              onEnded={onEnded}
+              onEnded={() => {
+                topHud.onEnded();
+                onEnded();
+              }}
               onError={onVideoError}
-              onPlay={playbackTracker.onPlay}
-              onPause={playbackTracker.onPause}
+              onPlay={() => {
+                topHud.onPlay();
+                playbackTracker.onPlay();
+              }}
+              onPause={() => {
+                topHud.onPause();
+                playbackTracker.onPause();
+              }}
               aria-label={app.t("player.progress")}
             />
           ) : (

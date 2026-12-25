@@ -298,9 +298,12 @@ export function ProgramTagBlock({
               title={t("tag.removeTitle")}
               aria-label={t("tag.removeTitle")}
               disabled={busy}
-              onClick={() => void applyTag("remove", tag)}
+              onClick={(e) => {
+                e.stopPropagation();
+                void applyTag("remove", tag);
+              }}
             >
-              ✕
+              ×
             </button>
           </span>
         ))}

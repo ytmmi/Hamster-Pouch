@@ -145,9 +145,12 @@ export function ParentChildTagSection({
                   title={t("tag.removeTitle")}
                   aria-label={t("tag.removeTitle")}
                   disabled={busy}
-                  onClick={() => void removeChild(child)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void removeChild(child);
+                  }}
                 >
-                  ✕
+                  ×
                 </button>
               </span>
             ))}

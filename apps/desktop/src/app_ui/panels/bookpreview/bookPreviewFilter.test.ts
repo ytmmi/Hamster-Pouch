@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   classifyReadStatus,
+  collectPresentMarks,
   fileExtensionOf,
   filterAndSortBooks,
 } from "./bookPreviewFilter.ts";
@@ -92,4 +93,15 @@ test("filterAndSortBooks filters by format, query, marks, readStatus and sorts b
     }).map((b) => b.id),
     ["3"],
   );
+});
+
+test("collectPresentMarks returns only marks present on items plus active selections", () => {
+  const books = [
+    { marks: ["book", "fav"] },
+    { marks: ["book", " ", "manga"] },
+    { marks: [] },
+  ];
+  assert.deepEqual(collectPresentMarks(books), ["book", "fav", "manga"]);
+  assert.deepEqual(collectPresentMarks(books, ["reading"]), ["book", "fav", "manga", "reading"]);
+  assert.deepEqual(collectPresentMarks([]), []);
 });
