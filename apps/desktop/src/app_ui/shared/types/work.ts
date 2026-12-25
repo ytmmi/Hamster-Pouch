@@ -10,6 +10,7 @@ export type {
   ParentChildTagResult,
   ReadingSessionItem,
   TagWithParentsItem,
+  RelatedWorkItem,
   WorkProfileView,
   WorkReadingStats,
 } from "@hamster-pouch/shared-types";

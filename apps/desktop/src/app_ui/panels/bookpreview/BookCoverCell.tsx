@@ -28,6 +28,8 @@ export interface BookCoverCellProps {
   item: FileItem;
   /** 是否选中（选中态样式，同时是右键菜单的删除目标）。 */
   selected: boolean;
+  /** 阅读进度（0..1）；大于 0 时显示底部进度条。 */
+  progress?: number;
   /** 单击选中本项（面板负责选中集口径）。 */
   onSelect: (file: FileItem, mods?: SelectModifiers) => void;
   /** 双击：面板上报蓝图引擎（本面板三个视图同一口径）。 */
@@ -40,6 +42,7 @@ export const BookCoverCell = memo(function BookCoverCell({
   repoId,
   item,
   selected,
+  progress,
   onSelect,
   onDoubleClick,
   onContextMenu,
@@ -67,6 +70,14 @@ export const BookCoverCell = memo(function BookCoverCell({
           description={meta?.description ?? null}
           relativePath={item.relative_path}
         />
+        {progress !== undefined && progress > 0 && (
+          <div className="pv-progress-bar">
+            <div
+              className="pv-progress-bar-fill"
+              style={{ width: `${Math.min(100, Math.round(progress * 100))}%` }}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

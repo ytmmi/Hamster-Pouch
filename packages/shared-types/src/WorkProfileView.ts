@@ -4,4 +4,4 @@ import type { WorkReadingStats } from "./WorkReadingStats";
 /**
  * 作品档案详情（供 `mangaprofile` / `bookprofile` 面板）。
  */
-export type WorkProfileView = { fileId: string, sourceId: string, relativePath: string, mediaType: string, defaultTitle: string, displayTitle: string | null, description: string | null, marks: Array<string>, reading: WorkReadingStats, updatedAt: string | null, };
+export type WorkProfileView = { fileId: string, sourceId: string, relativePath: string, mediaType: string, defaultTitle: string, displayTitle: string | null, description: string | null, marks: Array<string>, size: number, mtime: string, rating: number | null, reading: WorkReadingStats, updatedAt: string | null, };

@@ -866,6 +866,9 @@ manifest.assets_rev !== 本地 assets_rev  ⇒ 必须整包（不下载 exe）
 - `rating.batch`：批量返回一组文件的评分（仅含已评分项，供媒体预览最低评分筛选）。
 - `manga.setCover`：为漫画设置自定义本地图片封面（复用 `file_covers` 表）。
 - `manga.clearCover`：清除漫画自定义封面并删除落盘图片文件。
+- `manga.setCoverFromPage`：将漫画指定页导出并设置为自定义封面（复用 `file_covers` 表）。
+- `work.related`：基于共享标签推荐同作者 / 同系列相关作品（按 `kind` 过滤漫画或图书）。
+- `work.reveal`：在系统资源管理器中定位作品文件或目录（Windows 经 `hidden_command("explorer")`）。
 - `tag.addParentChild`：为对象添加「父：子1 子2」父子标签并建立层级关系。
 - `manga.list` / `manga.meta` / `manga.pages` / `manga.pageImage` / `manga.cover`：漫画列表（含 A2 祖先折叠）、元信息与章节探测、自然排序页列表、单页提取缓存与封面提取。
 - `work.profile` / `work.updateProfile` / `work.recordReading` / `work.readingSessions`：作品档案读取与编辑、阅读会话与进度统计。

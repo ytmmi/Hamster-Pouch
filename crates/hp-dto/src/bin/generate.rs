@@ -147,6 +147,7 @@ fn export_all(out: &Path) {
         // work.* / manga.* / parent-child tags.
         hp_dto::WorkReadingStats,
         hp_dto::WorkProfileView,
+        hp_dto::RelatedWorkItem,
         hp_dto::MangaChapterItem,
         hp_dto::MangaMetaView,
         hp_dto::MangaPageListView,
@@ -273,6 +274,7 @@ fn write_index(out: &Path) {
         "PlayerCaptureFrameResult",
         "WorkReadingStats",
         "WorkProfileView",
+        "RelatedWorkItem",
         "MangaChapterItem",
         "MangaMetaView",
         "MangaPageListView",

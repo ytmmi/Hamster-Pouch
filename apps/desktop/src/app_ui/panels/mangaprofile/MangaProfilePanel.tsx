@@ -1,17 +1,29 @@
 /**
  * 漫画档案面板（`mangaprofile`）：
- * 蓝图对象：`read`（开始/继续阅读）、`cover`（封面）、`tag`（标签）、`preview`（多格预览）；
- * 章节点击继承 `read` 的蓝图行为；无任何硬编码 `focusPanel`。
+ * - 修复断点续读闭环（传递真实 `lastChapterKey` 与 `lastPageIndex`）；
+ * - 多格预览支持切换章节、分页加载（每批 24 页 +「加载更多」）与一键「设为封面」；
+ * - 蓝图对象：`read`、`cover`、`tag`、`preview`；零硬编码 `focusPanel`。
  */
 
 import { useEffect, useState, type JSX } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 import { useApp } from "../../core/AppContext";
 import { requestMangaRead } from "../../core/mangaReadStore";
-import { mangaCover, mangaMeta, mangaPageImage, mangaPages } from "../../shared/api";
+import {
+  mangaCover,
+  mangaMeta,
+  mangaPageImage,
+  mangaPages,
+  mangaSetCover,
+  mangaSetCoverFromPage,
+} from "../../shared/api";
 import { assetUrl } from "../../shared/assetUrl";
+import { errorTextOf } from "../../shared/api/response";
 import type { MangaMetaView, TagWithParentsItem } from "../../shared/types";
 import { WorkProfileShell } from "../workprofile/WorkProfileShell";
+
+const PREVIEW_PAGE_STEP = 24;
 
 export function MangaProfilePanel(): JSX.Element {
   const app = useApp();
@@ -20,12 +32,17 @@ export function MangaProfilePanel(): JSX.Element {
 
   const [meta, setMeta] = useState<MangaMetaView | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [activeChapterKey, setActiveChapterKey] = useState<string | null>(null);
+  const [allPageKeys, setAllPageKeys] = useState<string[]>([]);
+  const [visibleLimit, setVisibleLimit] = useState(PREVIEW_PAGE_STEP);
   const [previews, setPreviews] = useState<Array<{ key: string; url: string; index: number }>>([]);
 
   useEffect(() => {
     if (!repoId || !fileId) {
       setMeta(null);
       setCoverUrl(null);
+      setActiveChapterKey(null);
+      setAllPageKeys([]);
       setPreviews([]);
       return;
     }
@@ -36,41 +53,74 @@ export function MangaProfilePanel(): JSX.Element {
         mangaCover(repoId, fileId),
       ]);
       if (cancelled) return;
-
       const cover = coverRes.status === "fulfilled" ? coverRes.value : null;
       setCoverUrl(cover ? assetUrl(cover.path) : null);
-
       const info = metaRes.status === "fulfilled" ? metaRes.value : null;
       setMeta(info);
-
-      if (info && !info.encrypted) {
-        try {
-          const chKey = info.chapters[0]?.key ?? null;
-          const pageList = await mangaPages(repoId, fileId, chKey);
-          if (cancelled) return;
-          const sample = pageList.pages.slice(0, 12);
-          const loaded: Array<{ key: string; url: string; index: number }> = [];
-          for (let i = 0; i < sample.length; i += 1) {
-            if (cancelled) break;
-            try {
-              const img = await mangaPageImage(repoId, fileId, sample[i], chKey, 480);
-              loaded.push({ key: sample[i], url: assetUrl(img.path), index: i });
-            } catch {
-              // skip broken page
-            }
-          }
-          if (!cancelled) setPreviews(loaded);
-        } catch {
-          if (!cancelled) setPreviews([]);
-        }
-      } else {
-        setPreviews([]);
-      }
+      setActiveChapterKey(info?.chapters[0]?.key ?? null);
+      setVisibleLimit(PREVIEW_PAGE_STEP);
     })();
     return () => {
       cancelled = true;
     };
   }, [repoId, fileId]);
+
+  useEffect(() => {
+    if (!repoId || !fileId || !meta || meta.encrypted) {
+      setAllPageKeys([]);
+      setPreviews([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const pageList = await mangaPages(repoId, fileId, activeChapterKey);
+        if (cancelled) return;
+        setAllPageKeys(pageList.pages);
+        setPreviews([]);
+      } catch {
+        if (!cancelled) {
+          setAllPageKeys([]);
+          setPreviews([]);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [repoId, fileId, meta, activeChapterKey]);
+
+  useEffect(() => {
+    if (!repoId || !fileId || allPageKeys.length === 0) return;
+    let cancelled = false;
+    const loadedKeys = new Set(previews.map((p) => p.key));
+    const slice = allPageKeys.slice(0, visibleLimit);
+    void (async () => {
+      const additions: Array<{ key: string; url: string; index: number }> = [];
+      for (let i = 0; i < slice.length; i += 1) {
+        if (cancelled) break;
+        const key = slice[i];
+        if (loadedKeys.has(key)) continue;
+        try {
+          const img = await mangaPageImage(repoId, fileId, key, activeChapterKey, 480);
+          additions.push({ key, url: assetUrl(img.path), index: i });
+        } catch {
+          // skip broken page
+        }
+      }
+      if (!cancelled && additions.length > 0) {
+        setPreviews((prev) => {
+          const next = [...prev, ...additions];
+          next.sort((a, b) => a.index - b.index);
+          return next;
+        });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repoId, fileId, activeChapterKey, allPageKeys, visibleLimit]);
 
   const dispatchRead = (chapterKey?: string | null, pageIndex = 0) => {
     if (!fileId) return;
@@ -99,6 +149,40 @@ export function MangaProfilePanel(): JSX.Element {
     });
   };
 
+  const handlePickCustomCover = async () => {
+    if (!repoId || !fileId) return;
+    const picked = await openDialog({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"] }],
+    });
+    const path = Array.isArray(picked) ? picked[0] : picked;
+    if (!path) return;
+    try {
+      const updated = await mangaSetCover(repoId, fileId, path);
+      if (updated) {
+        setCoverUrl(`${assetUrl(updated.path)}?t=${Date.now()}`);
+      }
+      app.refresh();
+    } catch (err) {
+      app.status(errorTextOf(t, err), "error");
+    }
+  };
+
+  const handleSetCoverFromPage = async (pageKey: string) => {
+    if (!repoId || !fileId) return;
+    try {
+      const updated = await mangaSetCoverFromPage(repoId, fileId, activeChapterKey, pageKey);
+      if (updated) {
+        setCoverUrl(`${assetUrl(updated.path)}?t=${Date.now()}`);
+      }
+      app.status(t("work.profile.setAsCover"), "ok");
+      app.refresh();
+    } catch (err) {
+      app.status(errorTextOf(t, err), "error");
+    }
+  };
+
   const dispatchTag = (tag: TagWithParentsItem) => {
     if (!fileId) return;
     app.dispatch({
@@ -115,8 +199,7 @@ export function MangaProfilePanel(): JSX.Element {
 
   const dispatchPreview = (pageIndex: number) => {
     if (!fileId) return;
-    const chKey = meta?.chapters[0]?.key ?? null;
-    requestMangaRead(fileId, chKey, pageIndex);
+    requestMangaRead(fileId, activeChapterKey, pageIndex);
     app.dispatch({
       trigger: "click",
       target: {
@@ -134,37 +217,94 @@ export function MangaProfilePanel(): JSX.Element {
       fileId={fileId}
       coverUrl={coverUrl}
       coverAspect="3/4"
+      extraMeta={
+        meta ? (
+          <span className="wp-meta-item">
+            {t("manga.preview.pages", { count: meta.pageCount })}
+          </span>
+        ) : undefined
+      }
+      extraActionButton={
+        <button
+          type="button"
+          className="wp-action-btn"
+          onClick={() => void handlePickCustomCover()}
+        >
+          <span>{t("book.cover.pickImage")}</span>
+        </button>
+      }
       chapters={(meta?.chapters ?? []).map((ch) => ({
         key: ch.key,
         title: ch.title,
         subtitle: t("manga.preview.pages", { count: ch.pageCount }),
       }))}
-      onStartRead={(chKey) => dispatchRead(chKey, 0)}
+      onStartRead={dispatchRead}
       onCoverClick={dispatchCover}
       onTagClick={dispatchTag}
       footer={
         fileId ? (
           <section className="wp-card" data-block="preview-grid">
-            <h2 className="wp-section-title">{t("work.profile.preview")}</h2>
+            <div className="wp-section-head">
+              <h2 className="wp-section-title">{t("work.profile.preview")}</h2>
+              {meta && meta.chapters.length > 1 && (
+                <select
+                  className="pf-input wp-ch-select"
+                  value={activeChapterKey ?? ""}
+                  onChange={(e) => {
+                    setActiveChapterKey(e.target.value || null);
+                    setVisibleLimit(PREVIEW_PAGE_STEP);
+                  }}
+                >
+                  {meta.chapters.map((ch) => (
+                    <option key={ch.key} value={ch.key}>
+                      {ch.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
             {previews.length === 0 ? (
               <span className="wp-muted">{t("work.profile.previewEmpty")}</span>
             ) : (
-              <div className="wp-preview-grid">
-                {previews.map((item) => (
+              <>
+                <div className="wp-preview-grid">
+                  {previews.map((item) => (
+                    <div key={item.key} className="wp-preview-item-wrap">
+                      <button
+                        type="button"
+                        className="wp-preview-item"
+                        onClick={() => dispatchPreview(item.index)}
+                        title={t("work.profile.previewPageBadge", { page: item.index + 1 })}
+                      >
+                        <img src={item.url} alt={`${item.index + 1}`} loading="lazy" />
+                        <span className="wp-preview-badge">
+                          {t("work.profile.previewPageBadge", { page: item.index + 1 })}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="wp-preview-cover-btn"
+                        title={t("work.profile.setAsCover")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleSetCoverFromPage(item.key);
+                        }}
+                      >
+                        {t("work.profile.setAsCover")}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                {allPageKeys.length > visibleLimit && (
                   <button
-                    key={item.key}
                     type="button"
-                    className="wp-preview-item"
-                    onClick={() => dispatchPreview(item.index)}
-                    title={t("work.profile.previewPageBadge", { page: item.index + 1 })}
+                    className="wp-action-btn wp-load-more-btn"
+                    onClick={() => setVisibleLimit((v) => v + PREVIEW_PAGE_STEP)}
                   >
-                    <img src={item.url} alt={`${item.index + 1}`} loading="lazy" />
-                    <span className="wp-preview-badge">
-                      {t("work.profile.previewPageBadge", { page: item.index + 1 })}
-                    </span>
+                    {t("work.profile.loadMore")}
                   </button>
-                ))}
-              </div>
+                )}
+              </>
             )}
           </section>
         ) : null

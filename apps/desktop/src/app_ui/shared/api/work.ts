@@ -3,7 +3,7 @@
  */
 
 import { invokeApi } from "./call";
-import type { ReadingSessionItem, WorkProfileView, WorkReadingStats } from "../types";
+import type { ReadingSessionItem, RelatedWorkItem, WorkProfileView, WorkReadingStats } from "../types";
 
 export function workProfile(repoId: string, fileId: string): Promise<WorkProfileView> {
   return invokeApi<WorkProfileView>("work_profile", { repoId, fileId });
@@ -64,4 +64,22 @@ export function workReadingStatsBatch(
     repoId,
     fileIds,
   });
+}
+
+export function workRelated(
+  repoId: string,
+  fileId: string,
+  kind: "manga" | "book",
+  limit = 10,
+): Promise<RelatedWorkItem[]> {
+  return invokeApi<RelatedWorkItem[]>("work_related", {
+    repoId,
+    fileId,
+    kind,
+    limit,
+  });
+}
+
+export function workReveal(repoId: string, fileId: string): Promise<void> {
+  return invokeApi<void>("work_reveal", { repoId, fileId });
 }

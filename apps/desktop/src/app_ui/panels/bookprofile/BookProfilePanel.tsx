@@ -1,15 +1,17 @@
 /**
  * 图书档案面板（`bookprofile`）：
- * 与漫画档案一致，但**无多格预览**。
- * 蓝图对象：`read`（开始/继续阅读）、`cover`（封面）、`tag`（标签）。
- * 零硬编码 `focusPanel`。
+ * - 接入 `book.toc` 展示可搜索/正倒序章节目录，点击章节精确跳转至对应游标；
+ * - 展示作者与总字数/节数等元信息；
+ * - 打通断点续读闭环（`cursor:` 游标 + `pageIndex`）；
+ * - 零硬编码 `focusPanel`。
  */
 
-import type { JSX } from "react";
+import { useEffect, useState, type JSX } from "react";
 
 import { useApp } from "../../core/AppContext";
 import { requestBookRead } from "../../core/bookReadStore";
-import type { TagWithParentsItem } from "../../shared/types";
+import { bookToc } from "../../shared/api";
+import type { BookTocItem, TagWithParentsItem } from "../../shared/types";
 import { BookCoverArt } from "../bookpreview/BookCoverArt";
 import { bookDisplayName } from "../bookpreview/bookPreviewView";
 import { useReaderBookIdentity } from "../bookreader/useReaderBookIdentity";
@@ -20,6 +22,25 @@ export function BookProfilePanel(): JSX.Element {
   const { repoId, selectedFile } = app;
   const fileId = selectedFile?.id ?? null;
   const identity = useReaderBookIdentity(repoId, selectedFile);
+  const [toc, setToc] = useState<BookTocItem[]>([]);
+
+  useEffect(() => {
+    if (!repoId || !fileId) {
+      setToc([]);
+      return;
+    }
+    let cancelled = false;
+    void bookToc({ repoId, fileId })
+      .then((res) => {
+        if (!cancelled) setToc(res.entries);
+      })
+      .catch(() => {
+        if (!cancelled) setToc([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repoId, fileId]);
 
   const heroBackdropUrl =
     identity.override?.kind === "image"
@@ -28,9 +49,12 @@ export function BookProfilePanel(): JSX.Element {
         ? identity.coverUrl
         : null;
 
-  const dispatchRead = () => {
+  const dispatchRead = (chapterOrCursor?: string | null, pageIndex = 0) => {
     if (!fileId) return;
-    requestBookRead(fileId);
+    const cursor = chapterOrCursor?.startsWith("cursor:")
+      ? chapterOrCursor.slice("cursor:".length)
+      : chapterOrCursor ?? null;
+    requestBookRead(fileId, pageIndex, cursor);
     app.dispatch({
       trigger: "click",
       target: {
@@ -84,6 +108,13 @@ export function BookProfilePanel(): JSX.Element {
         ) : undefined
       }
       coverAspect="2/3"
+      extraMeta={
+        identity.author ? <span className="wp-meta-item">{identity.author}</span> : undefined
+      }
+      chapters={toc.map((entry, idx) => ({
+        key: entry.cursor,
+        title: entry.title || `${idx + 1}`,
+      }))}
       onStartRead={dispatchRead}
       onCoverClick={dispatchCover}
       onTagClick={dispatchTag}

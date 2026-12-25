@@ -114,6 +114,7 @@ export type { PlayerSubtitleLoadResult } from "./PlayerSubtitleLoadResult";
 export type { PlayerCaptureFrameResult } from "./PlayerCaptureFrameResult";
 export type { WorkReadingStats } from "./WorkReadingStats";
 export type { WorkProfileView } from "./WorkProfileView";
+export type { RelatedWorkItem } from "./RelatedWorkItem";
 export type { MangaChapterItem } from "./MangaChapterItem";
 export type { MangaMetaView } from "./MangaMetaView";
 export type { MangaPageListView } from "./MangaPageListView";

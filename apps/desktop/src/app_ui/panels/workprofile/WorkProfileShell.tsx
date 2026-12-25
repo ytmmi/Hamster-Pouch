@@ -13,6 +13,8 @@
 import { useCallback, useEffect, useMemo, useState, type JSX, type ReactNode } from "react";
 
 import { useApp } from "../../core/AppContext";
+import { useAllMarks } from "../../core/markStore";
+import { usePanelMarks } from "../../core/panelMarksStore";
 import {
   tagAdd,
   tagFileWithParents,
@@ -21,13 +23,17 @@ import {
   workUpdateProfile,
 } from "../../shared/api";
 import { errorTextOf } from "../../shared/api/response";
-import type { TagWithParentsItem, WorkProfileView as WorkProfileDto } from "../../shared/types";
+import { formatByteSize } from "../../shared/format";
+import type { RelatedWorkItem, TagWithParentsItem, WorkProfileView as WorkProfileDto } from "../../shared/types";
 import { BookOpenIcon, SearchIcon, SortAscIcon, SortDescIcon } from "../shared/icons";
 import { ParentChildTagSection } from "../shared/ParentChildTagSection";
 import {
   WORK_PARENT_TAG_PRESETS,
   partitionFileTags,
 } from "../shared/parentChildTags";
+import { WorkProfileActions } from "./WorkProfileActions";
+import { WorkProfileHistory } from "./WorkProfileHistory";
+import { WorkProfileRelated } from "./WorkProfileRelated";
 import {
   clampProgressPercent,
   filterAndOrderChapters,
@@ -49,7 +55,9 @@ export interface WorkProfileShellProps {
   coverSlot?: ReactNode;
   coverAspect?: "2/3" | "3/4";
   chapters?: readonly WorkChapterDisplay[];
-  onStartRead: (chapterKey?: string | null) => void;
+  extraMeta?: ReactNode;
+  extraActionButton?: ReactNode;
+  onStartRead: (chapterKey?: string | null, pageIndex?: number) => void;
   onCoverClick: () => void;
   onTagClick: (tag: TagWithParentsItem) => void;
   footer?: ReactNode;
@@ -62,12 +70,16 @@ export function WorkProfileShell({
   coverSlot,
   coverAspect = "3/4",
   chapters = [],
+  extraMeta,
+  extraActionButton,
   onStartRead,
   onCoverClick,
   onTagClick,
   footer,
 }: WorkProfileShellProps): JSX.Element {
-  const { t, repoId, refreshKey, refresh } = useApp();
+  const { t, repoId, refreshKey, refresh, status, setSelectedFile } = useApp();
+  const allMarks = useAllMarks();
+  const { marks: panelMarks, persist: persistPanelMarks } = usePanelMarks(repoId);
   const [profile, setProfile] = useState<WorkProfileDto | null>(null);
   const [tags, setTags] = useState<TagWithParentsItem[]>([]);
   const [editingTitle, setEditingTitle] = useState(false);
@@ -252,7 +264,12 @@ export function WorkProfileShell({
               <button
                 type="button"
                 className="wp-cta-btn"
-                onClick={() => onStartRead(profile?.reading.lastChapterKey ?? null)}
+                onClick={() =>
+                  onStartRead(
+                    profile?.reading.lastChapterKey ?? null,
+                    profile?.reading.lastPageIndex ?? 0,
+                  )
+                }
               >
                 <BookOpenIcon size={16} />
                 <span>
@@ -271,6 +288,34 @@ export function WorkProfileShell({
                 </div>
               )}
             </div>
+
+            {profile && (
+              <>
+                <div className="wp-meta-strip">
+                  <span className="wp-meta-pill">{profile.mediaType.toUpperCase()}</span>
+                  <span className="wp-meta-item">{formatByteSize(profile.size)}</span>
+                  <span className="wp-meta-item">{formatLastReadTime(profile.mtime, "—")}</span>
+                  {extraMeta}
+                </div>
+                <WorkProfileActions
+                  repoId={repoId}
+                  fileId={fileId}
+                  relativePath={profile.relativePath}
+                  rating={profile.rating}
+                  marks={profile.marks}
+                  availableMarks={allMarks}
+                  panelMarks={panelMarks}
+                  onPersistPanelMarks={persistPanelMarks}
+                  onRatingChanged={(next) =>
+                    setProfile((prev) => (prev ? { ...prev, rating: next } : prev))
+                  }
+                  onChanged={reload}
+                  onStatus={status}
+                  extraButton={extraActionButton}
+                  t={t}
+                />
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -426,6 +471,35 @@ export function WorkProfileShell({
         </section>
 
         {footer}
+
+        <WorkProfileHistory
+          repoId={repoId}
+          fileId={fileId}
+          refreshKey={refreshKey}
+          onJump={(chapterKey, pageIndex) => onStartRead(chapterKey, pageIndex)}
+          t={t}
+        />
+
+        <WorkProfileRelated
+          repoId={repoId}
+          fileId={fileId}
+          kind={panelId === "mangaprofile" ? "manga" : "book"}
+          refreshKey={refreshKey}
+          onSelectWork={(item: RelatedWorkItem) =>
+            setSelectedFile({
+              id: item.fileId,
+              source_id: profile?.sourceId ?? "",
+              relative_path: item.relativePath,
+              media_type: item.mediaType,
+              marks: panelId === "mangaprofile" ? ["manga"] : [],
+              size: 0,
+              mtime: "",
+              width: null,
+              height: null,
+            })
+          }
+          t={t}
+        />
       </div>
     </div>
   );

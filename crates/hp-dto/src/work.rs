@@ -32,8 +32,24 @@ pub struct WorkProfileView {
     pub display_title: Option<String>,
     pub description: Option<String>,
     pub marks: Vec<String>,
+    #[ts(type = "number")]
+    pub size: i64,
+    pub mtime: String,
+    #[ts(type = "number | null")]
+    pub rating: Option<i64>,
     pub reading: WorkReadingStats,
     pub updated_at: Option<String>,
+}
+
+/// 同作者/同系列相关作品推荐项。
+#[derive(Serialize, TS, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct RelatedWorkItem {
+    pub file_id: String,
+    pub display_title: String,
+    pub relative_path: String,
+    pub media_type: String,
+    pub shared_tags: Vec<String>,
 }
 
 /// 漫画章节条目。

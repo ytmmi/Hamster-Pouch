@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use hp_core::{FileIndexRow, HpError, MediaType};
-use hp_dto::{ReadingSessionItem, WorkProfileView, WorkReadingStats};
+use hp_dto::{ReadingSessionItem, RelatedWorkItem, WorkProfileView, WorkReadingStats};
 use hp_repo::{NewReadingSession, ReadingSessionRow, ReadingStatsSummary};
 use tauri::State;
 
@@ -59,10 +59,14 @@ fn build_profile_view(db: &hp_repo::RepoDb, file_id: &str) -> hp_core::HpResult<
         .ok_or_else(|| HpError::NotFound(format!("作品不存在: {file_id}")))?;
     let profile = db.get_work_profile(file_id)?;
     let reading = db.get_reading_stats(file_id)?;
+    let rating = db.get_rating(file_id)?.map(|r| r.rating);
     Ok(WorkProfileView {
         file_id: row.id.as_str().to_string(),
         source_id: row.source_id.as_str().to_string(),
         default_title: default_title_for(&row),
+        size: row.size,
+        mtime: row.mtime,
+        rating,
         relative_path: row.relative_path,
         media_type: row.media_type.as_str().to_string(),
         display_title: profile.as_ref().and_then(|p| p.display_title.clone()),
@@ -164,5 +168,106 @@ pub(crate) fn work_reading_sessions(
     api_from_hp(with_repo(&state, &repo_id, |db| {
         let rows = db.list_reading_sessions(&file_id, limit.unwrap_or(20))?;
         Ok(rows.into_iter().map(session_to_dto).collect())
+    }))
+}
+
+/// work.related：基于共享标签推荐同作者 / 同系列作品。
+#[tauri::command]
+pub(crate) fn work_related(
+    repo_id: String,
+    file_id: String,
+    kind: String,
+    limit: Option<usize>,
+    state: State<AppState>,
+) -> ApiResponse<Vec<RelatedWorkItem>> {
+    let cap = limit.unwrap_or(10).clamp(1, 30);
+    api_from_hp(with_repo(&state, &repo_id, |db| {
+        let my_tags = db.list_tags_for_file(&file_id)?;
+        if my_tags.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut candidates: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        for tag in &my_tags {
+            if let Ok(file_ids) = db.list_files_by_tag(tag.id.as_str()) {
+                for other_fid in file_ids {
+                    let other_id = other_fid.as_str().to_string();
+                    if other_id == file_id {
+                        continue;
+                    }
+                    candidates
+                        .entry(other_id)
+                        .or_default()
+                        .push(tag.name.clone());
+                }
+            }
+        }
+        let mut items: Vec<RelatedWorkItem> = Vec::new();
+        for (other_id, shared) in candidates {
+            let Some(row) = db.get_file(&other_id)? else {
+                continue;
+            };
+            let matches_kind = if kind == "manga" {
+                row.marks.iter().any(|m| m.as_str() == "manga")
+            } else {
+                row.media_type == MediaType::Text || row.media_type == MediaType::Pdf
+            };
+            if !matches_kind {
+                continue;
+            }
+            let profile = db.get_work_profile(&other_id)?;
+            let display_title = profile
+                .and_then(|p| p.display_title)
+                .unwrap_or_else(|| default_title_for(&row));
+            items.push(RelatedWorkItem {
+                file_id: other_id,
+                display_title,
+                relative_path: row.relative_path,
+                media_type: row.media_type.as_str().to_string(),
+                shared_tags: shared,
+            });
+        }
+        items.sort_by(|a, b| {
+            b.shared_tags
+                .len()
+                .cmp(&a.shared_tags.len())
+                .then_with(|| a.display_title.cmp(&b.display_title))
+        });
+        items.truncate(cap);
+        Ok(items)
+    }))
+}
+
+/// work.reveal：在系统资源管理器中定位作品文件或目录。
+#[tauri::command]
+pub(crate) fn work_reveal(
+    repo_id: String,
+    file_id: String,
+    state: State<AppState>,
+) -> ApiResponse<()> {
+    let resolved = with_repo(&state, &repo_id, |db| {
+        let (_, abs) = crate::commands::manga::resolve_manga_path(db, &file_id)?;
+        Ok(abs)
+    });
+    api_from_hp(resolved.and_then(|abs| {
+        if !abs.exists() {
+            return Err(HpError::NotFound(format!("文件不存在: {}", abs.display())));
+        }
+        #[cfg(target_os = "windows")]
+        {
+            hp_media::hidden_command("explorer")
+                .args(["/select,", &abs.to_string_lossy()])
+                .spawn()
+                .map_err(|e| HpError::Io(format!("打开资源管理器失败: {e}")))?;
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let parent = abs.parent().unwrap_or(&abs);
+            hp_media::hidden_command("xdg-open")
+                .arg(parent)
+                .spawn()
+                .map_err(|e| HpError::Io(format!("打开文件管理器失败: {e}")))?;
+        }
+        Ok(())
     }))
 }

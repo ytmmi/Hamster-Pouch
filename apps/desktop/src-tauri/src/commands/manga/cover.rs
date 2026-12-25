@@ -5,7 +5,7 @@ use hp_dto::MangaPageImageView;
 use tauri::State;
 
 use crate::AppState;
-use crate::commands::book::cover::{copy_cover_image, prune_other_cover_images};
+use crate::commands::book::{copy_cover_image, prune_other_cover_images};
 use crate::commands::manga::pages::resolve_page_image;
 use crate::commands::manga::resolve_manga_path;
 use crate::commands::shared::{
@@ -148,5 +148,41 @@ pub(crate) fn manga_clear_cover(
             let _ = std::fs::remove_file(dir.join(value));
         }
         Ok(())
+    }))
+}
+
+/// manga.setCoverFromPage：将漫画指定页设为自定义封面（复用 `file_covers` 表）。
+#[tauri::command]
+pub(crate) fn manga_set_cover_from_page(
+    repo_id: String,
+    file_id: String,
+    chapter_key: Option<String>,
+    page_key: String,
+    state: State<AppState>,
+    app: tauri::AppHandle,
+) -> ApiResponse<Option<MangaPageImageView>> {
+    let lookup = with_repo(&state, &repo_id, |db| {
+        let (row, abs) = resolve_manga_path(db, &file_id)?;
+        Ok((row.media_type, abs))
+    });
+    let resolved = lookup.and_then(|(mt, abs)| {
+        resolve_page_image(
+            &app,
+            mt,
+            &file_id,
+            &abs,
+            chapter_key.as_deref(),
+            &page_key,
+            960,
+        )
+    });
+    let Ok(page_img) = resolved else {
+        return api_from_hp(resolved.map(Some));
+    };
+    api_from_hp(with_repo_mut(&state, &repo_id, |db| {
+        let stored_name = copy_cover_image(&file_id, &page_img.path)?;
+        let cover = db.upsert_file_cover(&file_id, CoverKind::Image, &stored_name)?;
+        prune_other_cover_images(&file_id, &cover.value);
+        Ok(cover_image_view(Some(cover)))
     }))
 }
