@@ -1,17 +1,35 @@
 {
   "schema": 1,
-  "version": "0.1.2-beta",
-  "published_at": "2026-12-08T15:20:45.123Z",
+  "version": "0.1.3",
+  "published_at": "2026-12-26T05:51:08Z",
   "exe": {
-    "url": "https://github.com/ytmmi/Hamster-Pouch/releases/download/v0.1.2-beta/hamster-pouch-desktop.exe",
-    "size": 50265088,
-    "sha256": "054ef132480253b674bb2440201b1f6c64ab746514d4e04b44ce7b6b11ddc3c1"
+    "url": "https://github.com/ytmmi/Hamster-Pouch/releases/download/v0.1.3/hamster-pouch-desktop.exe",
+    "size": 35312128,
+    "sha256": "1c67df21e9eb4e1f2f8e64fedc38ada92de6c2c9453ae65afb1f378ac6ad3ac3"
   },
   "full_package": {
-    "url": "https://github.com/ytmmi/Hamster-Pouch/releases/download/v0.1.2-beta/Hamster-Pouch-v0.1.2-beta-Windows-x64-Portable.zip",
-    "sha256": "55c94a94d7ede4d6f569e489856a5b1ffbd04abee9286f699eafa634962e4e4c"
+    "url": "https://github.com/ytmmi/Hamster-Pouch/releases/download/v0.1.3/Hamster-Pouch-v0.1.3-Windows-x64-Portable-Full.zip",
+    "sha256": "a35d597802379012a5a3ed2bb29c39c5b0353410bb43a967978c27873e02a992"
   },
-  "assets_rev": "0b92dde8119cc4ca",
+  "assets_rev": "2872deb6b87b8999",
   "migrations": false,
-  "notes_url": "https://github.com/ytmmi/Hamster-Pouch/releases/tag/v0.1.2-beta"
+  "notes_url": "https://github.com/ytmmi/Hamster-Pouch/releases/tag/v0.1.3",
+  "lite_package": {
+    "url": "https://github.com/ytmmi/Hamster-Pouch/releases/download/v0.1.3/Hamster-Pouch-v0.1.3-Windows-x64-Portable-Lite.zip",
+    "sha256": "0b276382a41ca31a15fe128114cb92d36c52f9a593328fbe2412685db388a603"
+  },
+  "components": [
+    {
+      "name": "hp-doc-worker.exe",
+      "url": "https://github.com/ytmmi/Hamster-Pouch/releases/download/v0.1.3/hp-doc-worker.exe",
+      "size": 9242112,
+      "sha256": "2d0d9030f2e15812eab9dc2b2d0c9b6b3c5f6f49c26970f9459f0ea45ee389a5"
+    },
+    {
+      "name": "hp_heif.dll",
+      "url": "https://github.com/ytmmi/Hamster-Pouch/releases/download/v0.1.3/hp_heif.dll",
+      "size": 18233344,
+      "sha256": "85afccd2131fc633c5d9b9ae2d24be8a8a13230c7e635b5145c9271ea3730999"
+    }
+  ]
 }
