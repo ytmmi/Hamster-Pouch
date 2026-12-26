@@ -30,16 +30,19 @@ import { useDismissableLayer } from "../../menu/useDismissableLayer";
 import {
   fileSetMarks,
   mangaClearCover,
-  mangaCover,
   mangaList,
   mangaSetCover,
   workReadingStatsBatch,
   type MangaListItem,
 } from "../../shared/api";
-import { assetUrl } from "../../shared/assetUrl";
 import { errorTextOf } from "../../shared/api/response";
 import { setActiveDraggedFiles } from "../../shared/dragFiles";
+import { usePanelForeground } from "../../shared/panelForeground";
+import { useStableCallback } from "../../shared/stableCallback";
 import type { WorkReadingStats } from "../../shared/types";
+import { useContainerRef, useVariableRowVirtualizer } from "../mediaPreviewVirtualRows";
+import { MangaCard } from "./MangaCard";
+import { clearMangaCoverQueue } from "./mangaCoverCache";
 import { MangaContextMenu } from "./MangaContextMenu";
 import {
   MangaPreviewToolbar,
@@ -64,8 +67,12 @@ export function MangaPreviewPanel({ api: panelApi }: MangaPreviewPanelProps = {}
   const allMarks = useAllMarks();
   const { marks: panelMarks, persist: persistPanelMarks } = usePanelMarks(repoId);
 
+  const foreground = usePanelForeground(panelApi);
+  const bodyContainer = useContainerRef();
+  const [bodyWidth, setBodyWidth] = useState(0);
+
   const [items, setItems] = useState<MangaListItem[]>([]);
-  const [covers, setCovers] = useState<Record<string, string>>({});
+  const [coverSeeds, setCoverSeeds] = useState<Record<string, number>>({});
   const [statsById, setStatsById] = useState<Record<string, WorkReadingStats>>({});
   const [filter, setFilter] = useState<MangaFilter>("all");
   const [scope, setScope] = useState<MangaScopeMode>("all");
@@ -77,7 +84,8 @@ export function MangaPreviewPanel({ api: panelApi }: MangaPreviewPanelProps = {}
   const [menu, setMenu] = useState<{ x: number; y: number; item: MangaListItem } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<string | null>(null);
-  const requestedCoversRef = useRef<Set<string>>(new Set());
+  const reloadGenRef = useRef(0);
+  const loadedKeyRef = useRef("");
 
   useDismissableLayer({
     active: menu !== null,
@@ -87,71 +95,88 @@ export function MangaPreviewPanel({ api: panelApi }: MangaPreviewPanelProps = {}
 
   const scopedSourceId = scope === "all" ? null : sourceId;
   const scopedDirPrefix = scope === "dir" ? dirPath : null;
+  const loadKey = `${repoId ?? ""}|${scopedSourceId ?? ""}|${scopedDirPrefix ?? ""}|${refreshKey}`;
 
   const reload = useCallback(async () => {
+    const gen = ++reloadGenRef.current;
     if (!repoId) {
+      loadedKeyRef.current = "";
       setItems([]);
       setStatsById({});
+      setLoading(false);
       return;
     }
     setLoading(true);
     setError(null);
     try {
       const list = await mangaList(repoId, scopedSourceId, scopedDirPrefix);
+      if (gen !== reloadGenRef.current) return;
       setItems(list);
+      loadedKeyRef.current = loadKey;
       if (list.length > 0) {
-        workReadingStatsBatch(
-          repoId,
-          list.map((it) => it.id),
-        )
-          .then((map) => setStatsById(map))
-          .catch(() => setStatsById({}));
+        const CHUNK_SIZE = 400;
+        const merged: Record<string, WorkReadingStats> = {};
+        try {
+          for (let i = 0; i < list.length; i += CHUNK_SIZE) {
+            if (gen !== reloadGenRef.current) return;
+            const part = await workReadingStatsBatch(
+              repoId,
+              list.slice(i, i + CHUNK_SIZE).map((it) => it.id),
+            );
+            Object.assign(merged, part);
+          }
+          if (gen === reloadGenRef.current) setStatsById(merged);
+        } catch {
+          if (gen === reloadGenRef.current) setStatsById({});
+        }
       } else {
         setStatsById({});
       }
     } catch (err) {
+      if (gen !== reloadGenRef.current) return;
       setError(errorTextOf(t, err));
     } finally {
-      setLoading(false);
+      if (gen === reloadGenRef.current) setLoading(false);
     }
-  }, [repoId, scopedSourceId, scopedDirPrefix, t]);
+  }, [repoId, scopedSourceId, scopedDirPrefix, loadKey, t]);
 
   useEffect(() => {
+    if (!repoId) {
+      loadedKeyRef.current = "";
+      setItems([]);
+      setStatsById({});
+      setLoading(false);
+      return;
+    }
+    if (!foreground) {
+      reloadGenRef.current += 1;
+      clearMangaCoverQueue();
+      setLoading(false);
+      return;
+    }
+    if (loadedKeyRef.current === loadKey) {
+      return;
+    }
     void reload();
-  }, [reload, refreshKey]);
+  }, [repoId, foreground, loadKey, reload]);
 
   useEffect(() => {
-    requestedCoversRef.current.clear();
-    setCovers({});
+    setCoverSeeds({});
   }, [repoId]);
 
   useEffect(() => {
-    if (!repoId || items.length === 0) return;
-    let cancelled = false;
-    const missing = items.filter((item) => !requestedCoversRef.current.has(item.id));
-    if (missing.length === 0) return;
-    void (async () => {
-      for (const item of missing) {
-        if (cancelled) break;
-        requestedCoversRef.current.add(item.id);
-        try {
-          const cover = await mangaCover(repoId, item.id);
-          if (cancelled) break;
-          setCovers((prev) => ({
-            ...prev,
-            [item.id]: cover ? assetUrl(cover.path) : "",
-          }));
-        } catch {
-          if (!cancelled) {
-            setCovers((prev) => ({ ...prev, [item.id]: "" }));
-          }
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
+    if (!foreground) return;
+    const el = bodyContainer.elementRef.current;
+    if (!el) return;
+    const measure = () => {
+      const next = el.clientWidth;
+      setBodyWidth((prev) => (prev === next ? prev : next));
     };
-  }, [repoId, items]);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [foreground, bodyContainer.elementRef, bodyContainer.version]);
 
   const availableMarks = useMemo(() => {
     const set = new Set<string>(allMarks);
@@ -294,7 +319,6 @@ export function MangaPreviewPanel({ api: panelApi }: MangaPreviewPanelProps = {}
     const ids = selectedMangaItems.length > 0 ? selectedMangaItems.map((it) => it.id) : [menu.item.id];
     try {
       await fileSetMarks({ repoId, fileIds: ids, add: on ? [mark] : [], remove: on ? [] : [mark] });
-      await reload();
       app.refresh();
     } catch (err) {
       setError(errorTextOf(t, err));
@@ -306,7 +330,6 @@ export function MangaPreviewPanel({ api: panelApi }: MangaPreviewPanelProps = {}
     const ids = selectedMangaItems.length > 0 ? selectedMangaItems.map((it) => it.id) : [item.id];
     try {
       await fileSetMarks({ repoId, fileIds: ids, remove: ["manga"] });
-      await reload();
       app.refresh();
     } catch (err) {
       setError(errorTextOf(t, err));
@@ -323,11 +346,8 @@ export function MangaPreviewPanel({ api: panelApi }: MangaPreviewPanelProps = {}
     const path = Array.isArray(picked) ? picked[0] : picked;
     if (!path) return;
     try {
-      const updated = await mangaSetCover(repoId, item.id, path);
-      setCovers((prev) => ({
-        ...prev,
-        [item.id]: updated ? `${assetUrl(updated.path)}?t=${Date.now()}` : "",
-      }));
+      await mangaSetCover(repoId, item.id, path);
+      setCoverSeeds((prev) => ({ ...prev, [item.id]: (prev[item.id] ?? 0) + 1 }));
       app.refresh();
     } catch (err) {
       setError(errorTextOf(t, err));
@@ -338,22 +358,79 @@ export function MangaPreviewPanel({ api: panelApi }: MangaPreviewPanelProps = {}
     if (!repoId) return;
     try {
       await mangaClearCover(repoId, item.id);
-      requestedCoversRef.current.delete(item.id);
-      const cover = await mangaCover(repoId, item.id);
-      setCovers((prev) => ({ ...prev, [item.id]: cover ? assetUrl(cover.path) : "" }));
+      setCoverSeeds((prev) => ({ ...prev, [item.id]: (prev[item.id] ?? 0) + 1 }));
       app.refresh();
     } catch (err) {
       setError(errorTextOf(t, err));
     }
   };
 
-  const clearAllFilters = () => {
+  const clearAllFilters = useCallback(() => {
     setFilter("all");
     setScope("all");
     setReadStatus("all");
     setSelectedMarks([]);
     setQuery("");
-  };
+  }, []);
+
+  const handleToggleMarkFilter = useCallback((mark: string) => {
+    setSelectedMarks((prev) =>
+      prev.includes(mark) ? prev.filter((m) => m !== mark) : [...prev, mark],
+    );
+  }, []);
+
+  const handleDragEnd = useCallback(() => {
+    setActiveDraggedFiles(null);
+  }, []);
+
+  const stableSelect = useStableCallback(selectAndDispatch);
+  const stableContextMenu = useStableCallback(handleContextMenu);
+  const stableDragStart = useStableCallback(handleDragStart);
+  const stableDragEnd = useStableCallback(handleDragEnd);
+
+  const mangaLayout = useMemo(() => {
+    if (session.view === "list") {
+      return {
+        cols: 1,
+        colW: Math.max(session.coverSize, bodyWidth),
+        rowHeight: Math.max(88, Math.round(session.coverSize * 0.6)),
+        gap: 8,
+      };
+    }
+    const gap = 12;
+    const cols =
+      bodyWidth > 0 ? Math.max(1, Math.floor((bodyWidth + gap) / (session.coverSize + gap))) : 1;
+    const colW =
+      bodyWidth > 0
+        ? Math.max(session.coverSize, (bodyWidth - (cols - 1) * gap) / cols)
+        : session.coverSize;
+    return {
+      cols,
+      colW,
+      rowHeight: Math.ceil(Math.max(32, colW - 12) * (4 / 3)) + 56,
+      gap: 16,
+    };
+  }, [session.view, session.coverSize, bodyWidth]);
+
+  const mangaRows = useMemo(() => {
+    const rows: MangaListItem[][] = [];
+    for (let i = 0; i < visibleItems.length; i += mangaLayout.cols) {
+      rows.push(visibleItems.slice(i, i + mangaLayout.cols));
+    }
+    return rows;
+  }, [visibleItems, mangaLayout.cols]);
+
+  const mangaRowHeights = useMemo(
+    () => (foreground ? mangaRows.map(() => mangaLayout.rowHeight) : []),
+    [foreground, mangaRows, mangaLayout.rowHeight],
+  );
+
+  const mangaVirtual = useVariableRowVirtualizer(
+    bodyContainer.elementRef,
+    mangaRowHeights,
+    bodyContainer.version,
+    mangaLayout.gap,
+  );
 
   const panelStyle = { "--manga-cover-size": `${session.coverSize}px` } as CSSProperties;
   const hasFilters =
@@ -382,11 +459,7 @@ export function MangaPreviewPanel({ api: panelApi }: MangaPreviewPanelProps = {}
         onReadStatusChange={setReadStatus}
         availableMarks={availableMarks}
         selectedMarks={selectedMarks}
-        onToggleMark={(mark) =>
-          setSelectedMarks((prev) =>
-            prev.includes(mark) ? prev.filter((m) => m !== mark) : [...prev, mark],
-          )
-        }
+        onToggleMark={handleToggleMarkFilter}
         onClearFilters={clearAllFilters}
         view={session.view}
         onViewChange={session.setView}
@@ -401,70 +474,76 @@ export function MangaPreviewPanel({ api: panelApi }: MangaPreviewPanelProps = {}
 
       {error && <div className="pf-error">{error}</div>}
 
-      <div className="manga-preview-body">
-        {!loading && visibleItems.length === 0 ? (
-          <div className="manga-empty-state">
-            <div className="manga-empty-title">
-              {hasFilters && items.length > 0
-                ? t("manga.preview.emptyFiltered")
-                : t("manga.preview.empty")}
-            </div>
-            {hasFilters && items.length > 0 && (
-              <button type="button" className="manga-empty-reset" onClick={clearAllFilters}>
-                {t("preview.toolbar.clearAll")}
-              </button>
-            )}
-          </div>
-        ) : (
-          <div
-            className={
-              session.view === "list"
-                ? "bp-rows"
-                : session.view === "cover"
-                  ? "bp-cover-grid"
-                  : "manga-card-grid"
-            }
-          >
-            {visibleItems.map((item) => {
-              const selected = app.selectedIds.has(item.id) || app.selectedFile?.id === item.id;
-              const coverUrl = covers[item.id];
-              const stats = statsById[item.id];
-              const pct = stats ? Math.round(Math.max(0, Math.min(1, stats.lastProgress)) * 100) : 0;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  draggable
-                  className={`manga-card${selected ? " selected" : ""}${session.view === "list" ? " is-list" : ""}`}
-                  onClick={(e) => selectAndDispatch(item, "click", e)}
-                  onDoubleClick={() => selectAndDispatch(item, "double_click")}
-                  onContextMenu={(e) => handleContextMenu(e, item)}
-                  onDragStart={(e) => handleDragStart(item, e)}
-                  onDragEnd={() => setActiveDraggedFiles(null)}
-                  title={item.relative_path}
-                >
-                  <div className="manga-card-cover">
-                    {coverUrl ? (
-                      <img src={coverUrl} alt={item.display_name} loading="lazy" />
-                    ) : (
-                      <div className="manga-card-placeholder">
-                        {item.media_type.toUpperCase()}
-                      </div>
-                    )}
-                    <span className="manga-card-badge">{item.media_type.toUpperCase()}</span>
-                    {pct > 0 && (
-                      <div className="pv-progress-bar" title={`${pct}%`}>
-                        <span style={{ width: `${pct}%` }} />
-                      </div>
-                    )}
-                  </div>
-                  <div className="manga-card-title">{item.display_name}</div>
+      {foreground && (
+        <div className="manga-preview-body" ref={bodyContainer.ref}>
+          {!loading && visibleItems.length === 0 ? (
+            <div className="manga-empty-state">
+              <div className="manga-empty-title">
+                {hasFilters && items.length > 0
+                  ? t("manga.preview.emptyFiltered")
+                  : t("manga.preview.empty")}
+              </div>
+              {hasFilters && items.length > 0 && (
+                <button type="button" className="manga-empty-reset" onClick={clearAllFilters}>
+                  {t("preview.toolbar.clearAll")}
                 </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
+              )}
+            </div>
+          ) : (
+            <div style={{ position: "relative", height: mangaVirtual.totalSize, width: "100%" }}>
+              {mangaVirtual.rows.map((vRow) => {
+                const rowItems = mangaRows[vRow.index] ?? [];
+                return (
+                  <div
+                    key={vRow.index}
+                    className={
+                      session.view === "list"
+                        ? "bp-rows"
+                        : session.view === "cover"
+                          ? "bp-cover-grid"
+                          : "manga-card-grid"
+                    }
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      transform: `translateY(${vRow.start}px)`,
+                      ...(session.view === "list"
+                        ? {}
+                        : { gridTemplateColumns: `repeat(${mangaLayout.cols}, minmax(0, 1fr))` }),
+                    }}
+                  >
+                    {rowItems.map((item) => {
+                      const selected =
+                        app.selectedIds.has(item.id) || app.selectedFile?.id === item.id;
+                      const stats = statsById[item.id];
+                      const pct = stats
+                        ? Math.round(Math.max(0, Math.min(1, stats.lastProgress)) * 100)
+                        : 0;
+                      return (
+                        <MangaCard
+                          key={item.id}
+                          repoId={repoId ?? ""}
+                          item={item}
+                          view={session.view}
+                          selected={selected}
+                          progressPct={pct}
+                          coverSeed={coverSeeds[item.id] ?? 0}
+                          onSelect={stableSelect}
+                          onContextMenu={stableContextMenu}
+                          onDragStart={stableDragStart}
+                          onDragEnd={stableDragEnd}
+                        />
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {menu && (
         <div ref={menuRef}>

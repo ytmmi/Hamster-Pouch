@@ -50,7 +50,7 @@ export interface BookPreviewData {
  * 都会换身份，把它放进依赖会让"点一下别人"就重跑整轮翻页（`mediaPreviewData.ts` 的
  * 同一处坑，理由见那里的长注释）。
  */
-export function useBookPreviewData(): BookPreviewData {
+export function useBookPreviewData(foreground = true): BookPreviewData {
   const app = useApp();
   const [items, setItems] = useState<FileItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -64,12 +64,15 @@ export function useBookPreviewData(): BookPreviewData {
 
   /** 取数世代号：旧世代的翻页在下一个检查点自行退出（切换来源后立刻停，不空跑完）。 */
   const generationRef = useRef(0);
+  const loadedKeyRef = useRef("");
+  const loadKey = `${repoId ?? ""}|${sourceId ?? ""}|${dirPath ?? ""}|${refreshKey}`;
 
   const load = useCallback(
-    async (isCancelled: () => boolean) => {
-      if (!repoId) return;
+    async (isCancelled: () => boolean): Promise<boolean> => {
+      if (!repoId) return false;
       setLoading(true);
       try {
+        let firstPageRendered = false;
         const all = await drainPages<FileItem>(
           (cursor) =>
             api.fileQuery({
@@ -83,23 +86,26 @@ export function useBookPreviewData(): BookPreviewData {
               limit: BOOK_PREVIEW_PAGE_LIMIT,
             }),
           {
-            // 首屏第一页到手即渲染；本面板**不做前端排序**，所以中间过程刷新没有
-            // "每次刷新都重排一遍全库"的代价（媒体预览必须节流的原因在这里不存在）。
+            // 仅首屏第一页立即渲染，其余页合并至末尾一次性落地，避免每 200 本触发一次全量排序与批量 IPC。
             onPage: (_added, accumulated) => {
+              if (firstPageRendered) return;
+              firstPageRendered = true;
               if (isCancelled()) return;
               setItems([...accumulated]);
             },
             isCancelled,
           },
         );
-        if (isCancelled()) return;
+        if (isCancelled()) return false;
         setItems(all);
+        return true;
       } catch (e) {
-        if (isCancelled()) return;
+        if (isCancelled()) return false;
         appRef.current.status(
           appRef.current.t("book.loadFailed", { err: errorTextOf(appRef.current.t, e) }),
           "error",
         );
+        return false;
       } finally {
         if (!isCancelled()) setLoading(false);
       }
@@ -109,17 +115,30 @@ export function useBookPreviewData(): BookPreviewData {
 
   useEffect(() => {
     if (!repoId) {
+      loadedKeyRef.current = "";
       setItems([]);
       setLoading(false);
       return;
     }
+    if (!foreground) {
+      generationRef.current += 1;
+      setLoading(false);
+      return;
+    }
+    if (loadedKeyRef.current === loadKey) {
+      return;
+    }
     const generation = ++generationRef.current;
     const isCancelled = () => generationRef.current !== generation;
-    void load(isCancelled);
+    void load(isCancelled).then((ok) => {
+      if (ok && !isCancelled()) {
+        loadedKeyRef.current = loadKey;
+      }
+    });
     return () => {
       if (generationRef.current === generation) generationRef.current += 1;
     };
-  }, [repoId, load]);
+  }, [repoId, foreground, loadKey, load]);
 
   return { items, loading };
 }

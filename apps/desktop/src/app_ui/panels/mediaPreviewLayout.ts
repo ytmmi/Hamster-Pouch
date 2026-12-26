@@ -71,8 +71,8 @@ export function useMediaLayoutGeometry({
   );
 
   const columns = useMemo(
-    () => distributeColumns(items, masonryColumns),
-    [items, masonryColumns],
+    () => (view === "masonry" && viewMode === "thumb" ? distributeColumns(items, masonryColumns) : []),
+    [items, masonryColumns, view, viewMode],
   );
 
   const masonry = useMemo(() => {

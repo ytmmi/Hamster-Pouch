@@ -15,6 +15,7 @@
  * 组件级记录会随之丢失并重复预热。
  */
 const warmedThumbs = new Set<string>();
+const WARMED_THUMBS_MAX = 400;
 
 /**
  * 媒体预览面板：**缩略图单元**（含音频波形、缩略图加载与宽高比测量）。
@@ -61,8 +62,13 @@ import { memo, useEffect, useRef, useState, type JSX } from "react";
 import type { CSSProperties, DragEvent, MouseEvent as ReactMouseEvent } from "react";
 
 import { AudioWaveform } from "../shared/AudioWaveform";
-import { resolveThumbUrl } from "../shared/thumbUrl";
+import { peekThumbUrl, resolveThumbUrl } from "../shared/thumbUrl";
 import { thumbBucket } from "../shared/thumbSize";
+import { registerRepoCacheCleaner } from "../shared/urlCache";
+
+registerRepoCacheCleaner(() => {
+  warmedThumbs.clear();
+});
 import { getCachedRatio, ratioCacheVersion, setCachedRatio, subscribeRatioChange as subscribeRatioWrites } from "../shared/ratioCache";
 import type { Translate } from "../i18n";
 import type { FileItem } from "../shared/types";
@@ -210,8 +216,10 @@ export const ThumbCell = memo(function ThumbCell({
    * （**复用** `ProgramIcon.tsx` 导出的那一个，不复制一份）。
    */
   const iconUrl = useProgramIcons(repoId, file.media_type === "program" ? file.id : "");
-  // undefined=尚未请求；null=请求了但不可用；string=已就绪
-  const [thumbUrl, setThumbUrl] = useState<string | null | undefined>(undefined);
+  // undefined=尚未请求；null=请求了但不可用；string=已就绪（同步读缓存消除滚动复挂白闪）
+  const [thumbUrl, setThumbUrl] = useState<string | null | undefined>(() =>
+    needsThumb ? peekThumbUrl(repoId, file.id, thumbRequestSize) : undefined,
+  );
 
   // 缩略图（图片 / 视频 / **音频波形图**）：**挂载即预热**。
   //
@@ -226,15 +234,19 @@ export const ThumbCell = memo(function ThumbCell({
     let cancelled = false;
     void resolveThumbUrl(repoId, file.id, thumbRequestSize).then((resolved) => {
       if (cancelled) return;
-      setThumbUrl(resolved);
+      setThumbUrl((prev) => (prev === resolved ? prev : resolved));
       // **显式预热**：`.mp-cell` 的 `content-visibility: auto` 会让被跳过渲染的单元
       // 不触发 `<img>` 取图，而 overscan 带恰恰最容易被跳过——只设 `src` 不够，
       // 取图时机仍会落回渲染启发式（正是"向上不预加载"的来源）。
       // 用 `new Image()` 主动取一次，把取图与"该单元是否被渲染"解耦。
-      // 预热键**带档位**：同一张图换档后要再预热一次，否则新档的图没人去取。
-      const warmKey = `${file.id}@${thumbBucket(thumbRequestSize)}`;
+      // 预热键**带仓库与档位**：防止跨库污染，且换档后要再预热一次。
+      const warmKey = `${repoId}/${file.id}@${thumbBucket(thumbRequestSize)}`;
       if (resolved && !warmedThumbs.has(warmKey)) {
         warmedThumbs.add(warmKey);
+        if (warmedThumbs.size > WARMED_THUMBS_MAX) {
+          const oldest = warmedThumbs.values().next().value;
+          if (oldest !== undefined) warmedThumbs.delete(oldest);
+        }
         const image = new Image();
         image.decoding = "async";
         image.src = resolved;
@@ -283,7 +295,7 @@ export const ThumbCell = memo(function ThumbCell({
              取到图标画图标，取不到 / 加载期画**文字封面**（复用 `ProgramIcon.tsx`
              导出的 `TextCover`——不复制一份，否则两处的色相算法会各自漂移）。 */
           iconUrl !== undefined ? (
-            <img className="mp-program-icon" src={iconUrl} alt="" draggable={false} />
+            <img className="mp-program-icon" src={iconUrl} alt="" decoding="async" draggable={false} />
           ) : (
             <TextCover name={fileName(file.relative_path)} size={96} />
           )
@@ -309,6 +321,7 @@ export const ThumbCell = memo(function ThumbCell({
           <img
             src={thumbUrl}
             alt={file.relative_path}
+            decoding="async"
             // **不用 `loading="lazy"`**：窗口已是"视口 ± 对称 overscan"的**有界**集合，
             // 再叠一层浏览器懒加载只会把取图时机交给它的启发式（与那条对称窗口无关），
             // 而这正是"向上不预加载"的来源之一。这里要的是确定性：窗口内一律取。

@@ -38,6 +38,11 @@ function mtimeOrderValue(raw: string | number | null | undefined): number {
   return 0;
 }
 
+const NATURAL_COLLATOR = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
+
 export function collectPresentMarks(
   items: readonly Pick<FileItem, "marks">[],
   selectedMarks: readonly string[] = [],
@@ -53,7 +58,7 @@ export function collectPresentMarks(
     const trimmed = mark.trim();
     if (trimmed) set.add(trimmed);
   }
-  return [...set].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+  return [...set].sort((a, b) => NATURAL_COLLATOR.compare(a, b));
 }
 
 export function filterAndSortBooks<T extends Pick<FileItem, "id" | "relative_path" | "size" | "mtime" | "marks">>(
@@ -69,12 +74,14 @@ export function filterAndSortBooks<T extends Pick<FileItem, "id" | "relative_pat
   },
 ): T[] {
   const needle = opts.query.trim().toLowerCase();
-  const formatSet = new Set(opts.selectedFormats.map((f) => f.toLowerCase()));
+  const formatSet = opts.selectedFormats.length > 0
+    ? new Set(opts.selectedFormats.map((f) => f.toLowerCase()))
+    : null;
   const filtered = items.filter((item) => {
     if (needle && !item.relative_path.toLowerCase().includes(needle)) {
       return false;
     }
-    if (formatSet.size > 0 && !formatSet.has(fileExtensionOf(item.relative_path))) {
+    if (formatSet && !formatSet.has(fileExtensionOf(item.relative_path))) {
       return false;
     }
     if (opts.readStatus !== "all") {
@@ -83,42 +90,39 @@ export function filterAndSortBooks<T extends Pick<FileItem, "id" | "relative_pat
       }
     }
     if (opts.selectedMarks.length > 0) {
-      const marks = new Set(item.marks ?? []);
-      if (!opts.selectedMarks.every((m) => marks.has(m))) {
+      const marks = item.marks;
+      if (!marks || marks.length === 0) {
         return false;
+      }
+      for (const m of opts.selectedMarks) {
+        if (!marks.includes(m)) {
+          return false;
+        }
       }
     }
     return true;
   });
 
   const sign = opts.sortDir === "desc" ? -1 : 1;
-  return [...filtered].sort((a, b) => {
-    if (opts.sortKey === "name") {
-      return (
-        a.relative_path.localeCompare(b.relative_path, undefined, {
-          numeric: true,
-          sensitivity: "base",
-        }) * sign
-      );
-    }
-    let av = 0;
-    let bv = 0;
+  if (opts.sortKey === "name") {
+    return [...filtered].sort((a, b) => NATURAL_COLLATOR.compare(a.relative_path, b.relative_path) * sign);
+  }
+  const keyed = filtered.map((item) => {
+    let sortValue = 0;
     if (opts.sortKey === "mtime") {
-      av = mtimeOrderValue(a.mtime);
-      bv = mtimeOrderValue(b.mtime);
+      sortValue = mtimeOrderValue(item.mtime);
     } else if (opts.sortKey === "size") {
-      av = a.size ?? 0;
-      bv = b.size ?? 0;
+      sortValue = item.size ?? 0;
     } else {
-      av = mtimeOrderValue(opts.statsById[a.id]?.lastReadAt);
-      bv = mtimeOrderValue(opts.statsById[b.id]?.lastReadAt);
+      sortValue = mtimeOrderValue(opts.statsById[item.id]?.lastReadAt);
     }
-    if (av === bv) {
-      return a.relative_path.localeCompare(b.relative_path, undefined, {
-        numeric: true,
-        sensitivity: "base",
-      });
-    }
-    return (av - bv) * sign;
+    return { item, sortValue };
   });
+  keyed.sort((a, b) => {
+    if (a.sortValue === b.sortValue) {
+      return NATURAL_COLLATOR.compare(a.item.relative_path, b.item.relative_path);
+    }
+    return (a.sortValue - b.sortValue) * sign;
+  });
+  return keyed.map((entry) => entry.item);
 }

@@ -2,7 +2,7 @@
  * 漫画预览面板：**统一「图标 + 二级菜单」顶部工具条**。
  */
 
-import type { JSX } from "react";
+import { memo, type JSX } from "react";
 
 import type { Translate } from "../../i18n";
 import { FilterIcon, LayoutGridIcon, SortIcon } from "../shared/icons";
@@ -80,7 +80,7 @@ const SORT_LABELS: Record<MangaSortKey, "manga.preview.sortName" | "manga.previe
   lastRead: "preview.sort.lastRead",
 };
 
-export function MangaPreviewToolbar({
+export const MangaPreviewToolbar = memo(function MangaPreviewToolbar({
   count,
   searchQuery,
   onSearchChange,
@@ -267,4 +267,4 @@ export function MangaPreviewToolbar({
       }
     />
   );
-}
+});

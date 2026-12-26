@@ -17,32 +17,39 @@ export function useMediaExtraFilters<T extends MediaFilterableEntry>(
   repoId: string | null,
   items: readonly T[],
   refreshKey: number,
+  foreground = true,
 ) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedMarks, setSelectedMarks] = useState<string[]>([]);
   const [minRating, setMinRating] = useState(0);
   const [ratingsById, setRatingsById] = useState<Record<string, number>>({});
 
-  // 仅在启用最低评分筛选时才拉取批量评分，避免大列表首屏无谓 IPC。
+  // 仅在启用最低评分筛选且面板可见时才分块拉取批量评分，避免大列表首屏与后台无谓 IPC。
   useEffect(() => {
-    if (!repoId || minRating <= 0 || items.length === 0) {
+    if (!foreground || !repoId || minRating <= 0 || items.length === 0) {
       return;
     }
     let cancelled = false;
-    void ratingBatch(
-      repoId,
-      items.map((it) => it.file.id),
-    )
-      .then((map) => {
-        if (!cancelled) setRatingsById(map);
-      })
-      .catch(() => {
+    const CHUNK_SIZE = 500;
+    const ids = items.map((it) => it.file.id);
+    void (async () => {
+      try {
+        const merged: Record<string, number> = {};
+        for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+          if (cancelled) return;
+          const chunk = ids.slice(i, i + CHUNK_SIZE);
+          const part = await ratingBatch(repoId, chunk);
+          Object.assign(merged, part);
+        }
+        if (!cancelled) setRatingsById(merged);
+      } catch {
         if (!cancelled) setRatingsById({});
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [repoId, minRating, items, refreshKey]);
+  }, [foreground, repoId, minRating, items, refreshKey]);
 
   const toggleMark = useCallback((mark: string) => {
     setSelectedMarks((prev) =>
@@ -56,20 +63,26 @@ export function useMediaExtraFilters<T extends MediaFilterableEntry>(
     setMinRating(0);
   }, []);
 
+  const needle = useMemo(() => searchQuery.trim().toLowerCase(), [searchQuery]);
+
   const hasExtraFilters =
-    searchQuery.trim().length > 0 || selectedMarks.length > 0 || minRating > 0;
+    needle.length > 0 || selectedMarks.length > 0 || minRating > 0;
 
   const filterItem = useCallback(
     (entry: T): boolean => {
       const item = entry.file;
-      const needle = searchQuery.trim().toLowerCase();
       if (needle && !item.relative_path.toLowerCase().includes(needle)) {
         return false;
       }
       if (selectedMarks.length > 0) {
-        const marks = new Set(item.marks ?? []);
-        if (!selectedMarks.every((m) => marks.has(m))) {
+        const marks = item.marks;
+        if (!marks || marks.length === 0) {
           return false;
+        }
+        for (const m of selectedMarks) {
+          if (!marks.includes(m)) {
+            return false;
+          }
         }
       }
       if (minRating > 0) {
@@ -80,7 +93,7 @@ export function useMediaExtraFilters<T extends MediaFilterableEntry>(
       }
       return true;
     },
-    [searchQuery, selectedMarks, minRating, ratingsById],
+    [needle, selectedMarks, minRating, ratingsById],
   );
 
   const availableMarks = useMemo(() => {

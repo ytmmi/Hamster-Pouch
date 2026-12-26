@@ -193,7 +193,7 @@ export function useScrollWindow(
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
+    if (!el || !el.classList.contains("mp-masonry")) return;
 
     let frame = 0;
     const read = () => {

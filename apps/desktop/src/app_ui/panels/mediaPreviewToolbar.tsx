@@ -8,7 +8,7 @@
  * - 排序（排序字段 + 升降序）。
  */
 
-import { useState, type JSX } from "react";
+import { memo, useState, type JSX } from "react";
 
 import type { Translate, TranslationKey } from "../i18n";
 import {
@@ -90,7 +90,7 @@ export interface MediaPreviewToolbarProps {
   t: Translate;
 }
 
-export function MediaPreviewToolbar({
+export const MediaPreviewToolbar = memo(function MediaPreviewToolbar({
   previewMode,
   extensions,
   selectedExtensions,
@@ -409,4 +409,4 @@ export function MediaPreviewToolbar({
       }
     />
   );
-}
+});

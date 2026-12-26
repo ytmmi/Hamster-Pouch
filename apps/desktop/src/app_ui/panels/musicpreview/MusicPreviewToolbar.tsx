@@ -2,7 +2,7 @@
  * 音乐预览面板工具条：复用统一 `PreviewToolbar` / `PreviewIconMenuButton` 原语。
  */
 
-import type { JSX } from "react";
+import { memo, type JSX } from "react";
 
 import type { Translate, TranslationKey } from "../../i18n";
 import {
@@ -58,7 +58,7 @@ export interface MusicPreviewToolbarProps {
   onClearFilters: () => void;
 }
 
-export function MusicPreviewToolbar({
+export const MusicPreviewToolbar = memo(function MusicPreviewToolbar({
   t,
   totalCount,
   visibleCount,
@@ -264,4 +264,4 @@ export function MusicPreviewToolbar({
       }
     />
   );
-}
+});

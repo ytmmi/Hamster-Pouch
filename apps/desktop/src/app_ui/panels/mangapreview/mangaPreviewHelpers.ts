@@ -53,6 +53,11 @@ export function mangaReadStatusOf(
   return "reading";
 }
 
+const NATURAL_COLLATOR = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
+
 export function filterAndSortMangaItems<T extends MangaSortableItem>(
   items: readonly T[],
   filter: MangaFilter,
@@ -78,40 +83,35 @@ export function filterAndSortMangaItems<T extends MangaSortableItem>(
       if (mangaReadStatusOf(statsById[id]) !== readStatus) return false;
     }
     if (selectedMarks.length > 0) {
-      const marks = new Set(item.marks ?? []);
-      if (!selectedMarks.every((m) => marks.has(m))) return false;
+      const marks = item.marks;
+      if (!marks || marks.length === 0) return false;
+      for (const m of selectedMarks) {
+        if (!marks.includes(m)) return false;
+      }
     }
     return true;
   });
 
   const sign = sortDir === "desc" ? -1 : 1;
-  return [...filtered].sort((a, b) => {
-    if (sortKey === "name") {
-      return (
-        a.display_name.localeCompare(b.display_name, undefined, {
-          numeric: true,
-          sensitivity: "base",
-        }) * sign
-      );
-    }
-    let av = 0;
-    let bv = 0;
+  if (sortKey === "name") {
+    return [...filtered].sort((a, b) => NATURAL_COLLATOR.compare(a.display_name, b.display_name) * sign);
+  }
+  const keyed = filtered.map((item) => {
+    let sortValue = 0;
     if (sortKey === "mtime") {
-      av = mtimeOrderValue(a.mtime);
-      bv = mtimeOrderValue(b.mtime);
+      sortValue = mtimeOrderValue(item.mtime);
     } else if (sortKey === "size") {
-      av = a.size ?? 0;
-      bv = b.size ?? 0;
+      sortValue = item.size ?? 0;
     } else {
-      av = mtimeOrderValue(statsById[a.id ?? ""]?.lastReadAt);
-      bv = mtimeOrderValue(statsById[b.id ?? ""]?.lastReadAt);
+      sortValue = mtimeOrderValue(statsById[item.id ?? ""]?.lastReadAt);
     }
-    if (av === bv) {
-      return a.display_name.localeCompare(b.display_name, undefined, {
-        numeric: true,
-        sensitivity: "base",
-      });
-    }
-    return (av - bv) * sign;
+    return { item, sortValue };
   });
+  keyed.sort((a, b) => {
+    if (a.sortValue === b.sortValue) {
+      return NATURAL_COLLATOR.compare(a.item.display_name, b.item.display_name);
+    }
+    return (a.sortValue - b.sortValue) * sign;
+  });
+  return keyed.map((entry) => entry.item);
 }

@@ -9,7 +9,7 @@
  * - 忽略清单（打开忽略弹窗）。
  */
 
-import type { JSX } from "react";
+import { memo, type JSX } from "react";
 
 import { useApp } from "../../core/AppContext";
 import {
@@ -67,7 +67,7 @@ export interface ProgramToolbarProps {
   onOpenIgnored: () => void;
 }
 
-export function ProgramToolbar({
+export const ProgramToolbar = memo(function ProgramToolbar({
   count,
   totalCount,
   view,
@@ -238,4 +238,4 @@ export function ProgramToolbar({
       }
     />
   );
-}
+});

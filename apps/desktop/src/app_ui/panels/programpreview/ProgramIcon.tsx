@@ -164,6 +164,7 @@ export const ProgramIcon = memo(function ProgramIcon({
           alt=""
           width={size}
           height={size}
+          decoding="async"
           draggable={false}
           onError={() => setFailed(true)}
         />

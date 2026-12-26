@@ -19,7 +19,7 @@
 
 import { memo, type DragEvent, type JSX } from "react";
 
-import { useApp } from "../../core/AppContext";
+import type { Translate } from "../../i18n";
 import { ProgramIcon } from "./ProgramIcon";
 import { formatRunDuration, orPlaceholder } from "./programView";
 import type { ProgramFocusKey, ProgramSelectModifiers } from "./programSelection";
@@ -46,6 +46,7 @@ export interface ProgramCellProps {
    * 旧版是一个全局 `refreshToken`——右键「刷新图标」会让**所有**格子重取一遍。
    */
   refreshSeed: number;
+  t: Translate;
   onSelect: (fileId: string, event: ProgramSelectModifiers) => void;
   onOpen: (fileId: string) => void;
   onContextMenu: (fileId: string, x: number, y: number) => void;
@@ -81,13 +82,13 @@ export const ProgramCell = memo(function ProgramCell({
   totalRunSeconds,
   selected,
   refreshSeed,
+  t,
   onSelect,
   onOpen,
   onContextMenu,
   onDragStart,
   onKeyNav,
 }: ProgramCellProps): JSX.Element {
-  const { t } = useApp();
   const stats = cellStatsText(totalRunSeconds, launchCount);
   const iconDrawSize = Math.max(32, iconSize - 16);
   return (

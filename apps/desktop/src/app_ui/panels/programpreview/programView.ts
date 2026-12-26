@@ -124,6 +124,8 @@ export function searchPrograms<T extends { name: string; dir_relative_path: stri
  * 3. 名称排序用 `localeCompare` 的 `zh` 排序（本项目的界面语言就是中文为主）：
  *    直接比 UTF-16 码元会让中日文按码点乱序。
  */
+const ZH_COLLATOR = new Intl.Collator("zh");
+
 export function sortPrograms<T extends ProgramSortable>(
   items: readonly T[],
   key: ProgramSortKey,
@@ -131,7 +133,7 @@ export function sortPrograms<T extends ProgramSortable>(
 ): T[] {
   const sign = dir === "desc" ? -1 : 1;
   const byName = (a: T, b: T) =>
-    a.name.localeCompare(b.name, "zh") || a.file_id.localeCompare(b.file_id);
+    ZH_COLLATOR.compare(a.name, b.name) || a.file_id.localeCompare(b.file_id);
   const out = [...items];
   out.sort((a, b) => {
     switch (key) {

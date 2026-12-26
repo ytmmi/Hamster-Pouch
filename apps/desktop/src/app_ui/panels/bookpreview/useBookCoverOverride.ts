@@ -8,24 +8,22 @@
  * 这个**不发命令**——发命令是面板的事，单元只读已经拉回来的结果。
  */
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 import {
   coverOverrideOf,
-  getBookCoverVersion,
   subscribeBookCovers,
   type BookCoverOverride,
 } from "./bookCoverCache";
 
-/** 读取某本书的封面覆盖；没有覆盖返回 `null`。 */
+/** 读取某本书的封面覆盖；没有覆盖返回 `null`（仅在该书覆盖对象引用变化时重渲）。 */
 export function useBookCoverOverride(
   repoId: string | null,
   fileId: string,
 ): BookCoverOverride | null {
-  // 版本号入 state：批量拉取落地时重渲一次（缓存是模块级的，本身不触发渲染）。
-  const [version, setVersion] = useState(getBookCoverVersion);
-  useEffect(() => subscribeBookCovers(() => setVersion(getBookCoverVersion())), []);
-  // `version` 只是订阅用的触发器，读值走缓存（`void` 表明这是有意的）。
-  void version;
-  return coverOverrideOf(repoId, fileId);
+  return useSyncExternalStore(
+    subscribeBookCovers,
+    () => coverOverrideOf(repoId, fileId),
+    () => coverOverrideOf(repoId, fileId),
+  );
 }

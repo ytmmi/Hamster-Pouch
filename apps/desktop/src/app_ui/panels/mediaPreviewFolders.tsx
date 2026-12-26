@@ -38,7 +38,7 @@
  * 点文字也能切换，观感与「类型」筛选弹层一致（同属本面板的筛选面）。
  */
 
-import { useState, type JSX } from "react";
+import { memo, useState, type JSX } from "react";
 
 import type { Translate } from "../i18n";
 import { hasDraggedFiles, readDraggedFileIds } from "../shared/dragFiles";
@@ -91,7 +91,7 @@ export interface MediaPreviewFoldersProps {
  * 「如果无子文件夹，则显示原样，即无分隔线的样子」）。这条判断放在组件内部而不是
  * 调用点：调用点若还要记得包一层判断，迟早会在某个分支里漏掉，留下一根孤零零的横线。
  */
-export function MediaPreviewFolders({
+export const MediaPreviewFolders = memo(function MediaPreviewFolders({
   folders,
   hasParent,
   includeNested,
@@ -198,4 +198,4 @@ export function MediaPreviewFolders({
       </div>
     </div>
   );
-}
+});

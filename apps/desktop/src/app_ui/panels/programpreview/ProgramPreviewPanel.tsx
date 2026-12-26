@@ -29,7 +29,6 @@ import { ObjectMarkMenuTree } from "../markMenu";
 
 import {
   albumAddMember,
-  albumList,
   albumMembers,
   fileSetMarks,
   programImportExe,
@@ -39,6 +38,8 @@ import {
   programUnregister,
   programUpdate,
 } from "../../shared/api";
+import { usePanelForeground } from "../../shared/panelForeground";
+import { useStableCallback } from "../../shared/stableCallback";
 import { drainPages } from "../mediaPreviewPaging";
 import { buildAlbumTree, containsMedia, effectiveMediaType, type AlbumNode } from "../album/tree";
 import { ContextMenu } from "../../menu/ContextMenu";
@@ -104,6 +105,7 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   const app = useApp();
   const { t } = app;
   const repoId = app.repoId;
+  const foreground = usePanelForeground(api);
   const view = useProgramViewState(api);
   const store = useProgramStore(repoId, app.refreshKey);
 
@@ -119,13 +121,12 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   const [renameValue, setRenameValue] = useState("");
   const [openAlbumSub, setOpenAlbumSub] = useState(false);
   const [openMarkSub, setOpenMarkSub] = useState(false);
-  const [albums, setAlbums] = useState<AlbumItem[]>([]);
   const [albumProgramIds, setAlbumProgramIds] = useState<ReadonlySet<string> | null>(null);
   const albumStore = useAlbumStore(repoId, app.refreshKey);
   const { marks: panelMarks, persist: persistPanelMarks } = usePanelMarks(repoId);
   const allRegisteredMarks = useAllMarks();
-  const albumTree = useMemo(() => buildAlbumTree(albums), [albums]);
-  const albumById = useMemo(() => new Map(albums.map((a) => [a.id, a])), [albums]);
+  const albumTree = useMemo(() => buildAlbumTree([...albumStore.albums]), [albumStore.albums]);
+  const albumById = albumStore.albumById;
   const programRootPrefixes = useMemo(
     () => toProgramRootPrefixes(store.roots),
     [store.roots],
@@ -147,18 +148,26 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
   );
 
   useEffect(() => {
+    if (!foreground) return;
     const el = containerRef.current;
     if (!el) return;
     setContainerWidth(el.clientWidth);
     const observer = new ResizeObserver((entries) => {
-      setContainerWidth(entries[0]?.contentRect.width ?? 0);
+      const next = entries[0]?.contentRect.width ?? 0;
+      setContainerWidth((prev) => (prev === next ? prev : next));
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [containerRef, container.version]);
+  }, [foreground, containerRef, container.version]);
 
   useEffect(() => {
     if (!repoId || !app.albumId) {
+      setAlbumProgramIds(null);
+      return;
+    }
+    if (!foreground) return;
+    const activeAlbum = albumStore.albumById.get(app.albumId);
+    if (activeAlbum && activeAlbum.program_count === 0) {
       setAlbumProgramIds(null);
       return;
     }
@@ -185,7 +194,7 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
     return () => {
       cancelled = true;
     };
-  }, [repoId, app.albumId, app.refreshKey]);
+  }, [foreground, repoId, app.albumId, app.refreshKey, albumStore.albumById]);
 
   const inAlbumChain = Boolean(app.albumId && albumProgramIds && albumProgramIds.size > 0);
   const inheritedMarksOfProgram = useCallback(
@@ -335,11 +344,8 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
       setOpenAlbumSub(false);
       setOpenMarkSub(false);
       setMenu({ fileId, x, y });
-      if (repoId) {
-        void albumList({ repoId }).then(setAlbums).catch(() => setAlbums([]));
-      }
     },
-    [app, repoId],
+    [app],
   );
 
   const onDragStart = useCallback(
@@ -739,6 +745,12 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
     [repoId, busy, t, app, view, context, searchQuery],
   );
 
+  const cellSelect = useStableCallback(onSelect);
+  const cellOpen = useStableCallback(onOpen);
+  const cellContextMenu = useStableCallback(onContextMenu);
+  const cellDragStart = useStableCallback(onDragStart);
+  const cellKeyNav = useStableCallback(onKeyNav);
+
   const displayError = actionError ?? store.error;
 
   return (
@@ -785,67 +797,71 @@ export function ProgramPreviewPanel({ api }: { api: PanelRenderCtx["api"] }): JS
           )}
         </div>
       )}
-      <div
-        className={`pp-grid-scroll${isNarrow ? " narrow" : ""}`}
-        ref={container.ref}
-      >
-        {store.loading && store.items.length === 0 ? (
-          <div className="pp-empty">{t("program.preview.loading")}</div>
-        ) : store.items.length === 0 && store.complete ? (
-          <div className="pp-empty">
-            <div>{t("program.preview.empty")}</div>
-            <div className="pp-empty-hint">{t("program.drop.emptyHint")}</div>
-          </div>
-        ) : sorted.length === 0 ? (
-          <div className="pp-empty">{t("program.preview.filteredEmpty")}</div>
-        ) : (
-          <div
-            className="pp-virtual-canvas"
-            style={{ height: virtual.totalSize, position: "relative" }}
-          >
-            {virtual.rows.map((vRow) => {
-              const cells = rowsOfCells[vRow.index] ?? [];
-              return (
-                <div
-                  key={vRow.index}
-                  className="pp-virtual-row"
-                  style={{
-                    position: "absolute",
-                    top: vRow.start,
-                    left: 0,
-                    right: 0,
-                    gap: GRID_GAP,
-                  }}
-                >
-                  {cells.map((row) => (
-                    <ProgramCell
-                      key={row.file_id}
-                      repoId={repoId ?? ""}
-                      fileId={row.file_id}
-                      name={row.name}
-                      version={row.version}
-                      iconSize={cellWidth}
-                      showName={view.showName}
-                      iconStatus={row.icon_status}
-                      marks={row.marks}
-                      running={store.runningIds.has(row.file_id)}
-                      launchCount={row.launch_count}
-                      totalRunSeconds={row.total_run_seconds}
-                      selected={app.selectedIds.has(row.file_id)}
-                      refreshSeed={refreshSeed[row.file_id] ?? 0}
-                      onSelect={onSelect}
-                      onOpen={onOpen}
-                      onContextMenu={onContextMenu}
-                      onDragStart={onDragStart}
-                      onKeyNav={onKeyNav}
-                    />
-                  ))}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      {foreground && (
+        <div
+          className={`pp-grid-scroll${isNarrow ? " narrow" : ""}`}
+          ref={container.ref}
+        >
+          {store.loading && store.items.length === 0 ? (
+            <div className="pp-empty">{t("program.preview.loading")}</div>
+          ) : store.items.length === 0 && store.complete ? (
+            <div className="pp-empty">
+              <div>{t("program.preview.empty")}</div>
+              <div className="pp-empty-hint">{t("program.drop.emptyHint")}</div>
+            </div>
+          ) : sorted.length === 0 ? (
+            <div className="pp-empty">{t("program.preview.filteredEmpty")}</div>
+          ) : (
+            <div
+              className="pp-virtual-canvas"
+              style={{ height: virtual.totalSize, position: "relative" }}
+            >
+              {virtual.rows.map((vRow) => {
+                const cells = rowsOfCells[vRow.index] ?? [];
+                return (
+                  <div
+                    key={vRow.index}
+                    className="pp-virtual-row"
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      transform: `translateY(${vRow.start}px)`,
+                      left: 0,
+                      right: 0,
+                      gap: GRID_GAP,
+                    }}
+                  >
+                    {cells.map((row) => (
+                      <ProgramCell
+                        key={row.file_id}
+                        repoId={repoId ?? ""}
+                        fileId={row.file_id}
+                        name={row.name}
+                        version={row.version}
+                        iconSize={cellWidth}
+                        showName={view.showName}
+                        iconStatus={row.icon_status}
+                        marks={row.marks}
+                        running={store.runningIds.has(row.file_id)}
+                        launchCount={row.launch_count}
+                        totalRunSeconds={row.total_run_seconds}
+                        selected={app.selectedIds.has(row.file_id)}
+                        refreshSeed={refreshSeed[row.file_id] ?? 0}
+                        t={t}
+                        onSelect={cellSelect}
+                        onOpen={cellOpen}
+                        onContextMenu={cellContextMenu}
+                        onDragStart={cellDragStart}
+                        onKeyNav={cellKeyNav}
+                      />
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       <ProgramIgnoredDrawer
         open={ignoredOpen}

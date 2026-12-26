@@ -8,6 +8,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { clearAllRepoScopedCaches, createUrlResolver } from "../shared/urlCache.ts";
+import { colorMatchesTarget, sortFiles } from "../panels/mediaPreviewView.ts";
+import { filterAndSortBooks } from "../panels/bookpreview/bookPreviewFilter.ts";
+import { filterAndSortMangaItems } from "../panels/mangapreview/mangaPreviewHelpers.ts";
+import { sortPrograms } from "../panels/programpreview/programView.ts";
 
 test("createUrlResolver evicts least-recently-used entries when exceeding maxEntries", async () => {
   let calls = 0;
@@ -49,4 +53,103 @@ test("createUrlResolver respects clearOnRepoSwitch: false", async () => {
   assert.equal(resolver.peek("x"), "keep:x");
   resolver.clear();
   assert.equal(resolver.peek("x"), undefined);
+});
+
+test("mediaPreviewView.sortFiles sorts across all keys and directions without mutating input", () => {
+  const input = [
+    { relative_path: "b/img10.jpg", size: 300, mtime: "1600000000000000000", media_type: "image" },
+    { relative_path: "a/img2.jpg", size: 100, mtime: "1700000000000000000", media_type: "image" },
+    { relative_path: "c/clip.mp4", size: 200, mtime: "1500000000000000000", media_type: "video" },
+  ];
+  assert.deepEqual(
+    sortFiles(input, "name", "asc").map((f) => f.relative_path),
+    ["c/clip.mp4", "a/img2.jpg", "b/img10.jpg"],
+  );
+  assert.deepEqual(
+    sortFiles(input, "name", "desc").map((f) => f.relative_path),
+    ["b/img10.jpg", "a/img2.jpg", "c/clip.mp4"],
+  );
+  assert.deepEqual(
+    sortFiles(input, "size", "asc").map((f) => f.relative_path),
+    ["a/img2.jpg", "c/clip.mp4", "b/img10.jpg"],
+  );
+  assert.deepEqual(
+    sortFiles(input, "time", "asc").map((f) => f.relative_path),
+    ["c/clip.mp4", "b/img10.jpg", "a/img2.jpg"],
+  );
+  assert.deepEqual(
+    sortFiles(input, "type", "asc").map((f) => f.relative_path),
+    ["a/img2.jpg", "b/img10.jpg", "c/clip.mp4"],
+  );
+  assert.equal(input[0].relative_path, "b/img10.jpg");
+});
+
+test("mediaPreviewView.colorMatchesTarget returns consistent results across cache hits", () => {
+  const first = colorMatchesTarget("#d96b6b", "#d96b6b");
+  const second = colorMatchesTarget("#d96b6b", "#d96b6b");
+  const grayVsRed = colorMatchesTarget("#808080", "#d96b6b");
+  assert.equal(first, true);
+  assert.equal(second, true);
+  assert.equal(grayVsRed, false);
+});
+
+test("filterAndSortBooks and filterAndSortMangaItems filter marks without Set churn and sort deterministically", () => {
+  const books = [
+    { id: "b1", relative_path: "vol10.epub", size: 20, mtime: "100", marks: ["book", "sci-fi"] },
+    { id: "b2", relative_path: "vol2.epub", size: 50, mtime: "200", marks: ["book"] },
+    { id: "b3", relative_path: "notes.txt", size: 10, mtime: "300", marks: [] },
+  ];
+  assert.deepEqual(
+    filterAndSortBooks(books, {
+      query: "",
+      selectedFormats: [],
+      readStatus: "all",
+      selectedMarks: ["book"],
+      sortKey: "name",
+      sortDir: "asc",
+      statsById: {},
+    }).map((b) => b.id),
+    ["b2", "b1"],
+  );
+  assert.deepEqual(
+    filterAndSortBooks(books, {
+      query: "",
+      selectedFormats: [],
+      readStatus: "all",
+      selectedMarks: ["book", "sci-fi"],
+      sortKey: "size",
+      sortDir: "desc",
+      statsById: {},
+    }).map((b) => b.id),
+    ["b1"],
+  );
+
+  const mangas = [
+    { id: "m1", display_name: "ch10", media_type: "folder", mtime: "100", size: 10, marks: ["manga", "fav"] },
+    { id: "m2", display_name: "ch2", media_type: "folder", mtime: "200", size: 20, marks: ["manga"] },
+  ];
+  assert.deepEqual(
+    filterAndSortMangaItems(mangas, "folder", "", "name", "asc", { selectedMarks: ["manga"] }).map((m) => m.id),
+    ["m2", "m1"],
+  );
+  assert.deepEqual(
+    filterAndSortMangaItems(mangas, "all", "", "size", "desc", { selectedMarks: ["fav"] }).map((m) => m.id),
+    ["m1"],
+  );
+});
+
+test("programView.sortPrograms keeps null lastLaunchedAt at tail for both directions", () => {
+  const rows = [
+    { file_id: "p1", name: "Beta", last_launched_at: "2026-12-01T00:00:00Z", total_run_seconds: 10, launch_count: 1, size: 1 },
+    { file_id: "p2", name: "Alpha", last_launched_at: null, total_run_seconds: 99, launch_count: 5, size: 1 },
+    { file_id: "p3", name: "Gamma", last_launched_at: "2026-12-02T00:00:00Z", total_run_seconds: 20, launch_count: 2, size: 1 },
+  ];
+  assert.deepEqual(
+    sortPrograms(rows, "lastLaunched", "asc").map((r) => r.file_id),
+    ["p1", "p3", "p2"],
+  );
+  assert.deepEqual(
+    sortPrograms(rows, "lastLaunched", "desc").map((r) => r.file_id),
+    ["p3", "p1", "p2"],
+  );
 });

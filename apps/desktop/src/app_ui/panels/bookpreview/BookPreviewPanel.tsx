@@ -63,6 +63,7 @@ import type { FileItem, WorkReadingStats } from "../../shared/types";
 import { useMediaFileActions } from "../mediaPreviewActions";
 import { MediaContextMenu, useMediaContextMenu } from "../mediaPreviewMenu";
 import type { SelectModifiers } from "../mediaPreviewSelection";
+import { useContainerRef, useVariableRowVirtualizer } from "../mediaPreviewVirtualRows";
 import { BookCard } from "./BookCard";
 import { BookCoverCell } from "./BookCoverCell";
 import { BookCoverMenu, BookMarkMenu } from "./BookCoverMenu";
@@ -78,6 +79,7 @@ import { coverOverrideOf, invalidateBookCovers, loadBookCovers } from "./bookCov
 import { useBookPreviewData } from "./bookPreviewData";
 import {
   BOOK_PREVIEW_PANEL_ID,
+  bookCoverCellWidth,
   bookDescLineCount,
   bookDispatchTarget,
   clampCoverSize,
@@ -139,28 +141,51 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
   const [selectedMarks, setSelectedMarks] = useState<string[]>([]);
   const [statsById, setStatsById] = useState<Record<string, WorkReadingStats>>({});
 
-  const { items: rawItems, loading } = useBookPreviewData();
+  // 后台标签冻结：dockview 把非激活标签留在 DOM 里，不冻结就会为看不见的书取封面与翻页。
+  const foreground = usePanelForeground(panelApi);
+  const bodyContainer = useContainerRef();
+  const [bodyWidth, setBodyWidth] = useState(0);
+
+  const { items: rawItems, loading } = useBookPreviewData(foreground);
   useEffect(() => {
-    if (!app.repoId || rawItems.length === 0) {
-      setStatsById({});
+    if (!foreground || !app.repoId || rawItems.length === 0) {
+      if (!app.repoId || rawItems.length === 0) setStatsById({});
       return;
     }
     let cancelled = false;
-    void api
-      .workReadingStatsBatch(
-        app.repoId,
-        rawItems.map((it) => it.id),
-      )
-      .then((map) => {
-        if (!cancelled) setStatsById(map);
-      })
-      .catch(() => {
+    const CHUNK_SIZE = 400;
+    const ids = rawItems.map((it) => it.id);
+    void (async () => {
+      try {
+        const merged: Record<string, WorkReadingStats> = {};
+        for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+          if (cancelled) return;
+          const part = await api.workReadingStatsBatch(app.repoId!, ids.slice(i, i + CHUNK_SIZE));
+          Object.assign(merged, part);
+        }
+        if (!cancelled) setStatsById(merged);
+      } catch {
         if (!cancelled) setStatsById({});
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [app.repoId, rawItems, app.refreshKey]);
+  }, [foreground, app.repoId, rawItems, app.refreshKey]);
+
+  useEffect(() => {
+    if (!foreground) return;
+    const el = bodyContainer.elementRef.current;
+    if (!el) return;
+    const measure = () => {
+      const next = el.clientWidth;
+      setBodyWidth((prev) => (prev === next ? prev : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [foreground, bodyContainer.elementRef, bodyContainer.version]);
   const { marks: panelMarks, persist: persistPanelMarks } = usePanelMarks(app.repoId);
   const programStore = useProgramStore(app.repoId, app.refreshKey);
   const programRootPrefixes = useMemo(
@@ -205,8 +230,77 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
     [itemsWithMarks, searchQuery, selectedFormats, readStatus, selectedMarks, sortKey, sortDir, statsById],
   );
   const rawById = useMemo(() => new Map(rawItems.map((f) => [f.id, f])), [rawItems]);
-  // 后台标签冻结：dockview 把非激活标签留在 DOM 里，不冻结就会为看不见的书取封面。
-  const foreground = usePanelForeground(panelApi);
+
+  const bookLayout = useMemo(() => {
+    const gap = 10;
+    if (view === "list") {
+      return {
+        cols: 1,
+        colW: Math.max(coverSize, bodyWidth),
+        rowHeight: Math.ceil(coverSize * 1.5) + 20,
+        gap: 8,
+      };
+    }
+    if (view === "cover") {
+      const cellW = bookCoverCellWidth(coverSize);
+      const cols = bodyWidth > 0 ? Math.max(1, Math.floor((bodyWidth + gap) / (cellW + gap))) : 1;
+      return {
+        cols,
+        colW: cellW,
+        rowHeight: Math.ceil(coverSize * 1.5) + 20,
+        gap,
+      };
+    }
+    const cols = bodyWidth > 0 ? Math.max(1, Math.floor((bodyWidth + gap) / (coverSize + gap))) : 1;
+    const colW = bodyWidth > 0 ? Math.max(coverSize, (bodyWidth - (cols - 1) * gap) / cols) : coverSize;
+    return {
+      cols,
+      colW,
+      rowHeight: Math.ceil(Math.max(32, colW - 12) * 1.5) + 46,
+      gap,
+    };
+  }, [view, coverSize, bodyWidth]);
+
+  const bookRows = useMemo(() => {
+    const rows: FileItem[][] = [];
+    for (let i = 0; i < items.length; i += bookLayout.cols) {
+      rows.push(items.slice(i, i + bookLayout.cols));
+    }
+    return rows;
+  }, [items, bookLayout.cols]);
+
+  const bookRowHeights = useMemo(
+    () => (foreground ? bookRows.map(() => bookLayout.rowHeight) : []),
+    [foreground, bookRows, bookLayout.rowHeight],
+  );
+
+  const bookVirtual = useVariableRowVirtualizer(
+    bodyContainer.elementRef,
+    bookRowHeights,
+    bodyContainer.version,
+    bookLayout.gap,
+  );
+
+  const handleToggleFormat = useCallback((fmt: string) => {
+    setSelectedFormats((prev) =>
+      prev.includes(fmt) ? prev.filter((f) => f !== fmt) : [...prev, fmt],
+    );
+  }, []);
+  const handleToggleMark = useCallback((mark: string) => {
+    setSelectedMarks((prev) =>
+      prev.includes(mark) ? prev.filter((m) => m !== mark) : [...prev, mark],
+    );
+  }, []);
+  const handleClearFilters = useCallback(() => {
+    setSearchQuery("");
+    setSelectedFormats([]);
+    setReadStatus("all");
+    setSelectedMarks([]);
+  }, []);
+  const handleSortKeyChange = useCallback((next: BookSortKey) => setSessionSortKey(next), []);
+  const handleSortDirChange = useCallback((next: BookSortDir) => setSessionSortDir(next), []);
+  const handleViewChange = useCallback((mode: BookViewMode) => setSessionView(mode), []);
+  const handleCoverSizeChange = useCallback((next: number) => setSessionCoverSize(next), []);
 
   // 右键菜单的开关状态与光标定位：**媒体预览那一份**（`../mediaPreviewMenu`）。
   const menu = useMediaContextMenu();
@@ -359,12 +453,12 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
    * 由 `app.refresh()` 触发 `items` 变化，因此改完封面会自动重新拉。
    */
   useEffect(() => {
-    if (!app.repoId || items.length === 0) return;
+    if (!foreground || !app.repoId || items.length === 0) return;
     void loadBookCovers(
       app.repoId,
       items.map((item) => item.id),
     );
-  }, [app.repoId, items]);
+  }, [foreground, app.repoId, items]);
 
   /** 设置封面（颜色或图片）后：失效缓存 + 刷新（刷新会让上面的批量取重跑）。 */
   const applyCover = useCallback(
@@ -480,40 +574,27 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         selectedFormats={selectedFormats}
-        onToggleFormat={(fmt) =>
-          setSelectedFormats((prev) =>
-            prev.includes(fmt) ? prev.filter((f) => f !== fmt) : [...prev, fmt],
-          )
-        }
+        onToggleFormat={handleToggleFormat}
         readStatus={readStatus}
         onReadStatusChange={setReadStatus}
         availableMarks={filterMarks}
         selectedMarks={selectedMarks}
-        onToggleMark={(mark) =>
-          setSelectedMarks((prev) =>
-            prev.includes(mark) ? prev.filter((m) => m !== mark) : [...prev, mark],
-          )
-        }
-        onClearFilters={() => {
-          setSearchQuery("");
-          setSelectedFormats([]);
-          setReadStatus("all");
-          setSelectedMarks([]);
-        }}
+        onToggleMark={handleToggleMark}
+        onClearFilters={handleClearFilters}
         view={view}
-        onViewChange={(mode) => setSessionView(mode)}
+        onViewChange={handleViewChange}
         coverSize={coverSize}
-        onCoverSizeChange={(next) => setSessionCoverSize(next)}
+        onCoverSizeChange={handleCoverSizeChange}
         sortKey={sortKey}
         sortDir={sortDir}
-        onSortKeyChange={(next) => setSessionSortKey(next)}
-        onSortDirChange={(next) => setSessionSortDir(next)}
+        onSortKeyChange={handleSortKeyChange}
+        onSortDirChange={handleSortDirChange}
         t={app.t}
       />
 
       {/* 冻结时不渲染条目容器：成本降到工具条那一行（切回来再渲染，缓存还在）。 */}
       {foreground && (
-        <div className="bp-body" onClick={handleBodyClick}>
+        <div className="bp-body" ref={bodyContainer.ref} onClick={handleBodyClick}>
           {!app.repoId && <span className="placeholder">{app.t("common.selectRepo")}</span>}
           {app.repoId && items.length === 0 && !loading && (
             <span className="placeholder">
@@ -521,51 +602,104 @@ export function BookPreviewPanel({ api: panelApi }: BookPreviewPanelProps = {}):
             </span>
           )}
           {app.repoId && items.length > 0 && view === "card" && (
-            <div className="bp-cards">
-              {items.map((item) => (
-                <BookCard
-                  key={item.id}
-                  repoId={app.repoId}
-                  item={item}
-                  selected={app.selectedIds.has(item.id)}
-                  progress={statsById[item.id]?.lastProgress}
-                  onSelect={cellSelect}
-                  onDoubleClick={cellDoubleClick}
-                  onContextMenu={cellContextMenu}
-                />
-              ))}
+            <div style={{ position: "relative", height: bookVirtual.totalSize, width: "100%" }}>
+              {bookVirtual.rows.map((vRow) => {
+                const rowItems = bookRows[vRow.index] ?? [];
+                return (
+                  <div
+                    key={vRow.index}
+                    className="bp-cards"
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      transform: `translateY(${vRow.start}px)`,
+                      gridTemplateColumns: `repeat(${bookLayout.cols}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {rowItems.map((item) => (
+                      <BookCard
+                        key={item.id}
+                        repoId={app.repoId}
+                        item={item}
+                        selected={app.selectedIds.has(item.id)}
+                        progress={statsById[item.id]?.lastProgress}
+                        onSelect={cellSelect}
+                        onDoubleClick={cellDoubleClick}
+                        onContextMenu={cellContextMenu}
+                      />
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           )}
           {app.repoId && items.length > 0 && view === "list" && (
-            <div className="bp-rows">
-              {items.map((item) => (
-                <BookListRow
-                  key={item.id}
-                  repoId={app.repoId}
-                  item={item}
-                  selected={app.selectedIds.has(item.id)}
-                  progress={statsById[item.id]?.lastProgress}
-                  onSelect={cellSelect}
-                  onDoubleClick={cellDoubleClick}
-                  onContextMenu={cellContextMenu}
-                />
-              ))}
+            <div style={{ position: "relative", height: bookVirtual.totalSize, width: "100%" }}>
+              {bookVirtual.rows.map((vRow) => {
+                const rowItems = bookRows[vRow.index] ?? [];
+                return (
+                  <div
+                    key={vRow.index}
+                    className="bp-rows"
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      transform: `translateY(${vRow.start}px)`,
+                    }}
+                  >
+                    {rowItems.map((item) => (
+                      <BookListRow
+                        key={item.id}
+                        repoId={app.repoId}
+                        item={item}
+                        selected={app.selectedIds.has(item.id)}
+                        progress={statsById[item.id]?.lastProgress}
+                        onSelect={cellSelect}
+                        onDoubleClick={cellDoubleClick}
+                        onContextMenu={cellContextMenu}
+                      />
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           )}
           {app.repoId && items.length > 0 && view === "cover" && (
-            <div className="bp-cover-grid">
-              {items.map((item) => (
-                <BookCoverCell
-                  key={item.id}
-                  repoId={app.repoId}
-                  item={item}
-                  selected={app.selectedIds.has(item.id)}
-                  progress={statsById[item.id]?.lastProgress}
-                  onSelect={cellSelect}
-                  onDoubleClick={cellDoubleClick}
-                  onContextMenu={cellContextMenu}
-                />
-              ))}
+            <div style={{ position: "relative", height: bookVirtual.totalSize, width: "100%" }}>
+              {bookVirtual.rows.map((vRow) => {
+                const rowItems = bookRows[vRow.index] ?? [];
+                return (
+                  <div
+                    key={vRow.index}
+                    className="bp-cover-grid"
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      transform: `translateY(${vRow.start}px)`,
+                      gridTemplateColumns: `repeat(${bookLayout.cols}, ${bookLayout.colW}px)`,
+                    }}
+                  >
+                    {rowItems.map((item) => (
+                      <BookCoverCell
+                        key={item.id}
+                        repoId={app.repoId}
+                        item={item}
+                        selected={app.selectedIds.has(item.id)}
+                        progress={statsById[item.id]?.lastProgress}
+                        onSelect={cellSelect}
+                        onDoubleClick={cellDoubleClick}
+                        onContextMenu={cellContextMenu}
+                      />
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           )}
           {loading && <span className="bp-loading dim">{app.t("common.loading")}</span>}

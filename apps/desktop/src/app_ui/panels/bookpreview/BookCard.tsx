@@ -57,6 +57,7 @@ export const BookCard = memo(function BookCard({
   useEffect(() => {
     const el = nameRef.current;
     if (!el) return;
+    let attached = false;
     const onWheel = (event: WheelEvent) => {
       const max = el.scrollWidth - el.clientWidth;
       // 没被省略 → 放行：让滚轮照常滚面板（拦截它会让"滚动列表"在某些单元上失灵）。
@@ -67,8 +68,27 @@ export const BookCard = memo(function BookCard({
         Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
       el.scrollLeft = nextScrollLeft(el.scrollLeft, delta, max);
     };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    const attach = () => {
+      if (attached) return;
+      attached = true;
+      el.addEventListener("wheel", onWheel, { passive: false });
+    };
+    const detach = () => {
+      if (!attached) return;
+      attached = false;
+      el.removeEventListener("wheel", onWheel);
+    };
+    el.addEventListener("mouseenter", attach);
+    el.addEventListener("mouseleave", detach);
+    el.addEventListener("focus", attach);
+    el.addEventListener("blur", detach);
+    return () => {
+      el.removeEventListener("mouseenter", attach);
+      el.removeEventListener("mouseleave", detach);
+      el.removeEventListener("focus", attach);
+      el.removeEventListener("blur", detach);
+      detach();
+    };
   }, [name]);
 
   return (

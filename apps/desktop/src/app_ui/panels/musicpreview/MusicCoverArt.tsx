@@ -4,12 +4,15 @@
  * 优先级：用户自定义/内嵌/同目录图片 → 用户自定义纯色 → 曲名渐变占位块。
  */
 
-import { useEffect, useState, type JSX, type MouseEvent } from "react";
+import { memo, useEffect, useState, type JSX, type MouseEvent } from "react";
 
 import { assetUrl } from "../../shared/assetUrl";
+import { useMusicCover } from "./musicCoverStore";
 import { placeholderGradientForTitle } from "./musicPreviewView";
 
 export interface MusicCoverArtProps {
+  repoId?: string;
+  fileId?: string;
   title: string;
   coverPath: string | null;
   coverColor: string | null;
@@ -24,10 +27,12 @@ export interface MusicCoverArtProps {
   className?: string;
 }
 
-export function MusicCoverArt({
+export const MusicCoverArt = memo(function MusicCoverArt({
+  repoId = "",
+  fileId = "",
   title,
-  coverPath,
-  coverColor,
+  coverPath: propCoverPath,
+  coverColor: propCoverColor,
   favorited,
   isCurrent,
   isPlaying,
@@ -38,6 +43,7 @@ export function MusicCoverArt({
   onNeedCover,
   className,
 }: MusicCoverArtProps): JSX.Element {
+  const { coverPath, coverColor } = useMusicCover(repoId, fileId, propCoverPath, propCoverColor);
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
@@ -66,7 +72,7 @@ export function MusicCoverArt({
         <img
           src={assetUrl(coverPath!)}
           alt={title}
-          loading="lazy"
+          decoding="async"
           draggable={false}
           onError={() => setImgFailed(true)}
         />
@@ -112,4 +118,4 @@ export function MusicCoverArt({
       )}
     </div>
   );
-}
+});

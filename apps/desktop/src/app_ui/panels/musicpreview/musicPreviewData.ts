@@ -17,6 +17,7 @@ import {
 } from "../../shared/api";
 import type { FileItem } from "../../shared/types";
 import { drainPages } from "../mediaPreviewPaging";
+import { seedMusicCovers, setMusicCover } from "./musicCoverStore";
 import {
   buildMusicScopeKey,
   buildMusicTrackEntry,
@@ -48,8 +49,9 @@ export function useMusicPreviewData(args: {
   dirPath: string | null;
   scopeMode: MusicScopeMode;
   refreshKey: number;
+  foreground?: boolean;
 }): MusicPreviewDataState {
-  const { repoId, albumId, sourceId, dirPath, scopeMode, refreshKey } = args;
+  const { repoId, albumId, sourceId, dirPath, scopeMode, refreshKey, foreground = true } = args;
   const effectiveScope = resolveMusicEffectiveScope(scopeMode, { albumId, sourceId, dirPath });
   const scopeKey = buildMusicScopeKey(repoId, effectiveScope, { albumId, sourceId, dirPath });
 
@@ -60,87 +62,125 @@ export function useMusicPreviewData(args: {
   const [manualTick, setManualTick] = useState(0);
 
   const loadSeqRef = useRef(0);
+  const loadedKeyRef = useRef("");
+  const loadKey = `${scopeKey}|${refreshKey}|${manualTick}`;
   const requestedCoversRef = useRef<Set<string>>(new Set());
   const inFlightCoversRef = useRef(0);
   const coverQueueRef = useRef<string[]>([]);
   const repoIdRef = useRef(repoId);
   repoIdRef.current = repoId;
 
-  const reload = useCallback(() => setManualTick((n) => n + 1), []);
+  const reload = useCallback(() => {
+    loadedKeyRef.current = "";
+    setManualTick((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     requestedCoversRef.current.clear();
     coverQueueRef.current = [];
+    loadedKeyRef.current = "";
   }, [repoId]);
 
   useEffect(() => {
-    const seq = ++loadSeqRef.current;
     if (!repoId) {
+      loadSeqRef.current += 1;
+      loadedKeyRef.current = "";
       setFiles([]);
       setMetaMap({});
       setError(null);
       setLoading(false);
       return;
     }
+    if (!foreground) {
+      loadSeqRef.current += 1;
+      coverQueueRef.current = [];
+      setLoading(false);
+      return;
+    }
+    if (loadedKeyRef.current === loadKey) {
+      return;
+    }
+    const seq = ++loadSeqRef.current;
+    const isCancelled = () => seq !== loadSeqRef.current;
     setLoading(true);
     setError(null);
     void (async () => {
       try {
+        let firstPageRendered = false;
+        const onPage = (_added: FileItem[], accumulated: FileItem[]) => {
+          if (firstPageRendered) return;
+          firstPageRendered = true;
+          if (isCancelled()) return;
+          setFiles(accumulated.filter((f) => f.media_type === "audio"));
+        };
         const fetched =
           effectiveScope === "album" && albumId
-            ? await drainPages<FileItem>((cursor) =>
-                albumMembers({
-                  repoId,
-                  albumId,
-                  cursor,
-                  limit: 200,
-                }),
+            ? await drainPages<FileItem>(
+                (cursor) =>
+                  albumMembers({
+                    repoId,
+                    albumId,
+                    cursor,
+                    limit: 200,
+                  }),
+                { isCancelled, onPage },
               )
-            : await drainPages<FileItem>((cursor) =>
-                fileQuery({
-                  repoId,
-                  filter: {
-                    sourceId:
-                      effectiveScope === "source" || effectiveScope === "dir"
-                        ? (sourceId ?? undefined)
-                        : undefined,
-                    dirPrefix: effectiveScope === "dir" ? (dirPath ?? undefined) : undefined,
-                    mediaTypes: ["audio"],
-                  },
-                  cursor,
-                  limit: 200,
-                }),
+            : await drainPages<FileItem>(
+                (cursor) =>
+                  fileQuery({
+                    repoId,
+                    filter: {
+                      sourceId:
+                        effectiveScope === "source" || effectiveScope === "dir"
+                          ? (sourceId ?? undefined)
+                          : undefined,
+                      dirPrefix: effectiveScope === "dir" ? (dirPath ?? undefined) : undefined,
+                      mediaTypes: ["audio"],
+                    },
+                    cursor,
+                    limit: 200,
+                  }),
+                { isCancelled, onPage },
               );
-        if (seq !== loadSeqRef.current) return;
+        if (isCancelled()) return;
         const audioFiles = fetched.filter((f) => f.media_type === "audio");
         setFiles(audioFiles);
         if (audioFiles.length === 0) {
           setMetaMap({});
+          loadedKeyRef.current = loadKey;
           setLoading(false);
           return;
         }
         const ids = audioFiles.map((f) => f.id);
-        const batch = await musicMetaBatch({ repoId, fileIds: ids });
-        if (seq !== loadSeqRef.current) return;
+        const CHUNK_SIZE = 400;
+        const allBatch: MusicTrackMetaItem[] = [];
+        for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+          if (isCancelled()) return;
+          const part = await musicMetaBatch({ repoId, fileIds: ids.slice(i, i + CHUNK_SIZE) });
+          allBatch.push(...part);
+        }
+        if (isCancelled()) return;
         const nextMap: Record<string, MusicTrackMetaItem> = {};
-        for (const item of batch) {
+        for (const item of allBatch) {
           nextMap[item.file_id] = item;
         }
+        seedMusicCovers(repoId, allBatch);
         setMetaMap(nextMap);
         mergeFavoriteSnapshot(
           repoId,
-          batch.map((item) => ({ fileId: item.file_id, favorited: item.favorited })),
+          allBatch.map((item) => ({ fileId: item.file_id, favorited: item.favorited })),
         );
+        loadedKeyRef.current = loadKey;
       } catch (err) {
-        if (seq !== loadSeqRef.current) return;
+        if (isCancelled()) return;
         setError(err instanceof Error ? err.message : String(err));
       } finally {
-        if (seq === loadSeqRef.current) {
+        if (!isCancelled()) {
           setLoading(false);
         }
       }
     })();
-  }, [repoId, effectiveScope, albumId, sourceId, dirPath, refreshKey, manualTick]);
+  }, [repoId, foreground, effectiveScope, albumId, sourceId, dirPath, loadKey]);
 
   const pumpCoverQueue = useCallback(() => {
     while (inFlightCoversRef.current < COVER_CONCURRENCY && coverQueueRef.current.length > 0) {
@@ -151,25 +191,10 @@ export function useMusicPreviewData(args: {
       void musicCover({ repoId: activeRepo, fileId: nextId })
         .then((res) => {
           if (repoIdRef.current !== activeRepo) return;
-          setMetaMap((prev) => {
-            const existing = prev[res.file_id];
-            if (!existing) return prev;
-            if (
-              existing.cover_path === res.cover_path &&
-              existing.cover_color === res.cover_color &&
-              existing.has_cover_override === res.has_cover_override
-            ) {
-              return prev;
-            }
-            return {
-              ...prev,
-              [res.file_id]: {
-                ...existing,
-                cover_path: res.cover_path,
-                cover_color: res.cover_color,
-                has_cover_override: res.has_cover_override,
-              },
-            };
+          setMusicCover(activeRepo, res.file_id, {
+            cover_path: res.cover_path,
+            cover_color: res.cover_color,
+            has_cover_override: res.has_cover_override,
           });
         })
         .catch(() => {
@@ -198,26 +223,10 @@ export function useMusicPreviewData(args: {
       patch: { cover_path: string | null; cover_color: string | null; has_cover_override: boolean },
     ) => {
       requestedCoversRef.current.add(fileId);
-      setMetaMap((prev) => {
-        const existing = prev[fileId] ?? {
-          file_id: fileId,
-          title: null,
-          artist: null,
-          album: null,
-          duration_ms: null,
-          cover_path: null,
-          cover_color: null,
-          has_cover_override: false,
-          favorited: false,
-        };
-        return {
-          ...prev,
-          [fileId]: {
-            ...existing,
-            ...patch,
-          },
-        };
-      });
+      const activeRepo = repoIdRef.current;
+      if (activeRepo) {
+        setMusicCover(activeRepo, fileId, patch);
+      }
     },
     [],
   );

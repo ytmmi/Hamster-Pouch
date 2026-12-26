@@ -140,36 +140,47 @@ export function useProgramViewState(
 
   const setView = useCallback(
     (next: ProgramViewMode) => {
-      sessionView = normalizeProgramView(next);
+      const normalized = normalizeProgramView(next);
+      if (sessionView === normalized) return;
+      sessionView = normalized;
       rerender();
     },
     [rerender],
   );
   const setIconSize = useCallback(
     (next: number) => {
-      sessionIconSize = clampIconSize(next);
+      const clamped = clampIconSize(next);
+      if (sessionIconSize === clamped) return;
+      sessionIconSize = clamped;
       rerender();
     },
     [rerender],
   );
   const setSort = useCallback(
     (key: ProgramSortKey, dir: ProgramSortDir) => {
-      sessionSortKey = normalizeSortKey(key);
-      sessionSortDir = normalizeSortDir(dir);
+      const nextKey = normalizeSortKey(key);
+      const nextDir = normalizeSortDir(dir);
+      if (sessionSortKey === nextKey && sessionSortDir === nextDir) return;
+      sessionSortKey = nextKey;
+      sessionSortDir = nextDir;
       rerender();
     },
     [rerender],
   );
   const setLinkMode = useCallback(
     (next: ProgramLinkMode) => {
-      sessionLinkMode = normalizeProgramLinkMode(next);
+      const normalized = normalizeProgramLinkMode(next);
+      if (sessionLinkMode === normalized) return;
+      sessionLinkMode = normalized;
       rerender();
     },
     [rerender],
   );
   const setFilter = useCallback(
     (next: ProgramFilter) => {
-      sessionFilter = normalizeProgramFilter(next);
+      const normalized = normalizeProgramFilter(next);
+      if (sessionFilter === normalized) return;
+      sessionFilter = normalized;
       rerender();
     },
     [rerender],

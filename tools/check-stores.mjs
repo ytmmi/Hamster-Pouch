@@ -33,6 +33,7 @@ const STORES = [
   ["apps/desktop/src/app_ui/core/selectionStore.ts", "createStore"],
   ["apps/desktop/src/app_ui/core/statusStore.ts", "createStore"],
   ["apps/desktop/src/app_ui/panels/bookpreview/bookCoverCache.ts", "createStore"],
+  ["apps/desktop/src/app_ui/panels/musicpreview/musicCoverStore.ts", "createStore"],
 ];
 
 let total = 0;

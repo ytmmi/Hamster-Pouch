@@ -17,6 +17,7 @@ import * as api from "../shared/api";
 import type { AlbumItem } from "../shared/types";
 import { errorTextOf } from "../shared/api/response";
 import { assetUrlOrEmpty } from "../shared/assetUrl";
+import { useAlbumStore } from "../core/albumStore";
 import { useApp } from "../core/AppContext";
 import type { FileItem, SourceItem } from "../shared/types";
 import {
@@ -104,6 +105,7 @@ export function useMediaPreviewData(
   includeNested = true,
   albumScoped = false,
   selectedColors: readonly string[] = [],
+  foreground = true,
 ): MediaPreviewData {
   const app = useApp();
   const [files, setFiles] = useState<FileItem[]>([]);
@@ -141,13 +143,15 @@ export function useMediaPreviewData(
    * 卸载或切换来源后，旧世代必须**立刻**停止发请求，而不是等它自然跑完。
    */
   const generationRef = useRef(0);
+  const loadedKeyRef = useRef("");
+  const loadKey = `${repoId ?? ""}|${albumId ?? ""}|${sourceId ?? ""}|${dirPath ?? ""}|${refreshKey}`;
 
   const load = useCallback(
-    async (isCancelled: () => boolean) => {
+    async (isCancelled: () => boolean): Promise<boolean> => {
       const current = appRef.current;
       // 没有仓库就没有可取的来源（effect 里已拦一次；这里再拦一次是为了让
       // TypeScript 收窄下面这些 `string | null`——闭包里不会继承调用点的收窄）。
-      if (!repoId) return;
+      if (!repoId) return false;
       setLoading(true);
       try {
         const srcsPromise = api.sourceList({ repoId });
@@ -171,15 +175,6 @@ export function useMediaPreviewData(
               });
 
         // 逐页推进：**首屏第一页到手即渲染**，其余页在后台继续翻。
-        // 之所以不是"滚到底再续页"，见 `mediaPreviewPaging.ts` 的说明（前端排序需要全库）。
-        //
-        // 进度刷新**必须节流**，而且**只刷新首屏那一次**：每次 `setFiles` 都会让下面那个
-        // O(n log n) 的前端排序重跑一遍（实测：5 万项名称排序约 281 ms，见缺陷 0018 的
-        // 记录）。若每页都刷，5 万张（100 页）期间会累计重排约 100 次、单线程阻塞十余秒；
-        // 即便"每 10 页刷一次"也仍有约 10 次 × 递增的全量重排（合计仍是秒级卡顿）。
-        //
-        // 中间过程对用户没有价值（首屏已经出图、计数另有 `loading` 提示），
-        // 因此只在第一页刷一次，其余等 `drainPages` 返回后一次性落地。
         let firstPageRendered = false;
         const all = await drainPages<FileItem>(fetchPage, {
           onPage: (_added, accumulated) => {
@@ -192,12 +187,14 @@ export function useMediaPreviewData(
         });
 
         const srcs = await srcsPromise;
-        if (isCancelled()) return;
+        if (isCancelled()) return false;
         setFiles(all.filter((f) => f.media_type !== "program"));
         setSources(srcs);
+        return true;
       } catch (e) {
-        if (isCancelled()) return;
+        if (isCancelled()) return false;
         current.status(current.t("media.loadFailed", { err: errorTextOf(current.t, e) }), "error");
+        return false;
       } finally {
         if (!isCancelled()) setLoading(false);
       }
@@ -207,27 +204,51 @@ export function useMediaPreviewData(
 
   useEffect(() => {
     if (!repoId) {
+      loadedKeyRef.current = "";
       setFiles([]);
       setSources([]);
       setLoading(false);
       return;
     }
+    if (!foreground) {
+      generationRef.current += 1;
+      setLoading(false);
+      return;
+    }
+    if (loadedKeyRef.current === loadKey) {
+      return;
+    }
     const generation = ++generationRef.current;
     const isCancelled = () => generationRef.current !== generation;
-    void load(isCancelled);
+    void load(isCancelled).then((ok) => {
+      if (ok && !isCancelled()) {
+        loadedKeyRef.current = loadKey;
+      }
+    });
     // 卸载（或依赖变化重跑）即取消：旧世代的下一次翻页检查点会直接退出。
     return () => {
       if (generationRef.current === generation) generationRef.current += 1;
     };
-  }, [repoId, load]);
+  }, [repoId, foreground, loadKey, load]);
 
   /**
-   * 相册树（D246）：只在相册视图里取，切走时清空——卡片区跟着消失，不会留着上一个相册的
-   * 子相册。取数失败不改文件区（相册列表坏掉不该让预览整块变空）。
+   * 相册树（D246）：优先复用全局 `useAlbumStore`，仅在 store 未就绪且为空时回退直调。
    */
+  const albumStore = useAlbumStore(foreground && albumScoped ? repoId : null, refreshKey);
+
   useEffect(() => {
     if (!repoId || !albumScoped) {
       setAlbums([]);
+      return;
+    }
+    if (!foreground) {
+      return;
+    }
+    if (!albumStore.loading && albumStore.albums.length > 0) {
+      setAlbums([...albumStore.albums]);
+      return;
+    }
+    if (albumStore.loading) {
       return;
     }
     let cancelled = false;
@@ -242,7 +263,7 @@ export function useMediaPreviewData(
     return () => {
       cancelled = true;
     };
-  }, [repoId, albumScoped, refreshKey]);
+  }, [repoId, albumScoped, foreground, albumStore.loading, albumStore.albums, refreshKey]);
 
   /**
    * 每个相册**自己的**条目数（D246）：卡片上的数字由整棵子树累加得出，而不是再发一遍
@@ -300,7 +321,7 @@ export function useMediaPreviewData(
   }, [repoId, refreshKey]);
 
   useEffect(() => {
-    if (!repoId || selectedColors.length === 0) return;
+    if (!foreground || !repoId || selectedColors.length === 0) return;
     const missingIds = files
       .filter(
         (f) =>
@@ -341,7 +362,7 @@ export function useMediaPreviewData(
     return () => {
       cancelled = true;
     };
-  }, [repoId, files, selectedColors]);
+  }, [foreground, repoId, files, selectedColors]);
 
   const sortedFiles = useMemo(
     () => sortFiles(filteredFiles, sortKey, sortDir),

@@ -19,7 +19,7 @@
  * 也不需要第二个前端缓存——同一份 in-flight 去重与结果缓存直接复用。
  */
 
-import { useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import type { Translate } from "../i18n";
 import { resolveThumbUrl } from "./thumbUrl";
@@ -81,7 +81,7 @@ export interface AudioWaveformProps {
  * **取图失败 / 后端没有波形**时渲染一行"波形不可用"占位——与图片缩略图同款：
  * 它是降级路径，不该抛错、也不该让面板留白。
  */
-export function AudioWaveform({
+export const AudioWaveform = memo(function AudioWaveform({
   repoId,
   fileId,
   url: urlProp,
@@ -120,6 +120,7 @@ export function AudioWaveform({
    */
   const containerRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<WaveDrawnBox | null>(null);
+  const interactive = positionMs !== null || Boolean(onSeek) || Boolean(onTap);
 
   /** 复测绘制盒（容器尺寸或图像原始尺寸变化后调用）。 */
   const remeasure = () => {
@@ -133,6 +134,7 @@ export function AudioWaveform({
   };
 
   useEffect(() => {
+    if (!interactive) return;
     const el = containerRef.current;
     if (!el) return;
     remeasure();
@@ -140,7 +142,7 @@ export function AudioWaveform({
     observer.observe(el);
     return () => observer.disconnect();
     // `url`：图换了就要按新图的原始尺寸重算（挂载时 `naturalWidth` 还是 0）。
-  }, [url]);
+  }, [interactive, url]);
 
   const geometry: WaveGeometry = useMemo(
     () => ({ width: box?.width ?? 0, durationMs: durationMs ?? 0 }),
@@ -239,10 +241,11 @@ export function AudioWaveform({
           className="wf-image"
           src={url}
           alt=""
+          decoding="async"
           // 波形图是纯装饰（信息由文件名/时长承载），空 alt 让它不被读屏重复念。
           draggable={false}
           // 图解码完成后才知道原始尺寸，补测一次绘制盒（挂载那一刻 `naturalWidth` 是 0）。
-          onLoad={remeasure}
+          onLoad={interactive ? remeasure : undefined}
         />
       )}
       {cursorX !== null && (
@@ -257,4 +260,4 @@ export function AudioWaveform({
       )}
     </div>
   );
-}
+});

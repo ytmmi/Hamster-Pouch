@@ -34,7 +34,10 @@ import {
   musicSetCover,
 } from "../../shared/api";
 import { setActiveDraggedFiles } from "../../shared/dragFiles";
+import { usePanelForeground } from "../../shared/panelForeground";
+import { useStableCallback } from "../../shared/stableCallback";
 import { useMediaFileActions } from "../mediaPreviewActions";
+import { useContainerRef, useVariableRowVirtualizer } from "../mediaPreviewVirtualRows";
 import { MusicContextMenu } from "./MusicContextMenu";
 import { useMusicPreviewData } from "./musicPreviewData";
 import { useMusicPreviewSession } from "./musicPreviewSession";
@@ -69,6 +72,10 @@ export function MusicPreviewPanel({ api: panelApi }: MusicPreviewPanelProps = {}
   const [menu, setMenu] = useState<{ x: number; y: number; entry: MusicTrackEntry } | null>(null);
   const anchorRef = useRef<string | null>(null);
 
+  const foreground = usePanelForeground(panelApi);
+  const bodyContainer = useContainerRef();
+  const [bodyWidth, setBodyWidth] = useState(0);
+
   const data = useMusicPreviewData({
     repoId,
     albumId,
@@ -76,7 +83,22 @@ export function MusicPreviewPanel({ api: panelApi }: MusicPreviewPanelProps = {}
     dirPath,
     scopeMode,
     refreshKey,
+    foreground,
   });
+
+  useEffect(() => {
+    if (!foreground) return;
+    const el = bodyContainer.elementRef.current;
+    if (!el) return;
+    const measure = () => {
+      const next = el.clientWidth;
+      setBodyWidth((prev) => (prev === next ? prev : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [foreground, bodyContainer.elementRef, bodyContainer.version]);
 
   const mediaActions = useMediaFileActions({ albumScoped: true });
 
@@ -358,6 +380,85 @@ export function MusicPreviewPanel({ api: panelApi }: MusicPreviewPanelProps = {}
     [app, visibleEntries, handleDoubleClick, dispatchFor],
   );
 
+  const handleContextMenu = useCallback(
+    (entry: MusicTrackEntry, e: MouseEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      if (!app.selectedIds.has(entry.file.id)) {
+        app.setSelectedIds(new Set([entry.file.id]));
+        app.setSelectedFile(entry.file);
+      }
+      setMenu({ x: e.clientX, y: e.clientY, entry });
+    },
+    [app],
+  );
+
+  const handleToggleExt = useCallback((ext: string) => {
+    setSelectedExts((prev) =>
+      prev.includes(ext) ? prev.filter((x) => x !== ext) : [...prev, ext],
+    );
+  }, []);
+
+  const handleToggleMarkFilter = useCallback((mark: string) => {
+    setSelectedMarks((prev) =>
+      prev.includes(mark) ? prev.filter((x) => x !== mark) : [...prev, mark],
+    );
+  }, []);
+
+  const handleClearFilters = useCallback(() => {
+    setScopeMode("auto");
+    setOnlyMusicMark(false);
+    setOnlyFavorites(false);
+    setSelectedExts([]);
+    setSelectedMarks([]);
+  }, []);
+
+  const stableSelect = useStableCallback(handleSelect);
+  const stableDoubleClick = useStableCallback(handleDoubleClick);
+  const stableContextMenu = useStableCallback(handleContextMenu);
+  const stableDragStart = useStableCallback(handleDragStart);
+  const stableToggleFavorite = useStableCallback(handleToggleFavorite);
+  const stableRequestCover = useStableCallback(data.requestCover);
+
+  const favoriteLabel = t("music.favorite.add");
+  const unfavoriteLabel = t("music.favorite.remove");
+
+  const musicLayout = useMemo(() => {
+    if (session.view === "list") {
+      return { cols: 1, rowHeight: 48, gap: 2 };
+    }
+    const gap = session.view === "cover" ? 8 : 14;
+    const cols =
+      bodyWidth > 0 ? Math.max(1, Math.floor((bodyWidth + gap) / (session.coverSize + gap))) : 1;
+    const colW =
+      bodyWidth > 0
+        ? Math.max(session.coverSize, (bodyWidth - (cols - 1) * gap) / cols)
+        : session.coverSize;
+    if (session.view === "cover") {
+      return { cols, rowHeight: Math.ceil(colW), gap };
+    }
+    return { cols, rowHeight: Math.ceil(Math.max(32, colW - 8)) + 8 + 7 + 36, gap };
+  }, [session.view, session.coverSize, bodyWidth]);
+
+  const musicRows = useMemo(() => {
+    const rows: MusicTrackEntry[][] = [];
+    for (let i = 0; i < visibleEntries.length; i += musicLayout.cols) {
+      rows.push(visibleEntries.slice(i, i + musicLayout.cols));
+    }
+    return rows;
+  }, [visibleEntries, musicLayout.cols]);
+
+  const musicRowHeights = useMemo(
+    () => (foreground ? musicRows.map(() => musicLayout.rowHeight) : []),
+    [foreground, musicRows, musicLayout.rowHeight],
+  );
+
+  const musicVirtual = useVariableRowVirtualizer(
+    bodyContainer.elementRef,
+    musicRowHeights,
+    bodyContainer.version,
+    musicLayout.gap,
+  );
+
   const gridStyle = useMemo(
     () =>
       ({
@@ -403,101 +504,113 @@ export function MusicPreviewPanel({ api: panelApi }: MusicPreviewPanelProps = {}
         onOnlyFavoritesChange={setOnlyFavorites}
         availableExts={availableExts}
         selectedExts={selectedExts}
-        onToggleExt={(ext) =>
-          setSelectedExts((prev) =>
-            prev.includes(ext) ? prev.filter((x) => x !== ext) : [...prev, ext],
-          )
-        }
+        onToggleExt={handleToggleExt}
         availableMarks={availableMarks}
         selectedMarks={selectedMarks}
-        onToggleMark={(mark) =>
-          setSelectedMarks((prev) =>
-            prev.includes(mark) ? prev.filter((x) => x !== mark) : [...prev, mark],
-          )
-        }
-        onClearFilters={() => {
-          setScopeMode("auto");
-          setOnlyMusicMark(false);
-          setOnlyFavorites(false);
-          setSelectedExts([]);
-          setSelectedMarks([]);
-        }}
+        onToggleMark={handleToggleMarkFilter}
+        onClearFilters={handleClearFilters}
       />
 
-      <div
-        className={`mup-body is-${session.view}`}
-        style={gridStyle}
-        role="listbox"
-        aria-multiselectable="true"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) app.setSelectedIds(new Set());
-        }}
-      >
-        {data.error ? (
-          <div className="mup-empty-state is-error">{data.error}</div>
-        ) : data.loading && data.entries.length === 0 ? (
-          <div className="mup-empty-state">{t("musicpreview.loading")}</div>
-        ) : visibleEntries.length === 0 ? (
-          <div className="mup-empty-state">{t("musicpreview.empty")}</div>
-        ) : session.view === "list" ? (
-          <div className="mup-list">
-            {visibleEntries.map((entry) => (
-              <MusicTrackRow
-                key={entry.file.id}
-                entry={entry}
-                selected={app.selectedIds.has(entry.file.id)}
-                favorited={favorites.ids.has(entry.file.id)}
-                isCurrent={playback.fileId === entry.file.id}
-                isPlaying={playback.fileId === entry.file.id && playback.playing}
-                favoriteLabel={t("music.favorite.add")}
-                unfavoriteLabel={t("music.favorite.remove")}
-                onSelect={(e) => handleSelect(entry, e)}
-                onDoubleClick={() => handleDoubleClick(entry)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  if (!app.selectedIds.has(entry.file.id)) {
-                    app.setSelectedIds(new Set([entry.file.id]));
-                    app.setSelectedFile(entry.file);
-                  }
-                  setMenu({ x: e.clientX, y: e.clientY, entry });
-                }}
-                onDragStart={(e) => handleDragStart(entry, e)}
-                onToggleFavorite={() => handleToggleFavorite(entry.file.id)}
-                onNeedCover={() => data.requestCover(entry.file.id)}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className={`mup-grid is-${session.view}`}>
-            {visibleEntries.map((entry) => (
-              <MusicTrackCell
-                key={entry.file.id}
-                entry={entry}
-                mode={session.view === "cover" ? "cover" : "card"}
-                selected={app.selectedIds.has(entry.file.id)}
-                favorited={favorites.ids.has(entry.file.id)}
-                isCurrent={playback.fileId === entry.file.id}
-                isPlaying={playback.fileId === entry.file.id && playback.playing}
-                favoriteLabel={t("music.favorite.add")}
-                unfavoriteLabel={t("music.favorite.remove")}
-                onSelect={(e) => handleSelect(entry, e)}
-                onDoubleClick={() => handleDoubleClick(entry)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  if (!app.selectedIds.has(entry.file.id)) {
-                    app.setSelectedIds(new Set([entry.file.id]));
-                    app.setSelectedFile(entry.file);
-                  }
-                  setMenu({ x: e.clientX, y: e.clientY, entry });
-                }}
-                onDragStart={(e) => handleDragStart(entry, e)}
-                onToggleFavorite={() => handleToggleFavorite(entry.file.id)}
-                onNeedCover={() => data.requestCover(entry.file.id)}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+      {foreground && (
+        <div
+          ref={bodyContainer.ref}
+          className={`mup-body is-${session.view}`}
+          style={gridStyle}
+          role="listbox"
+          aria-multiselectable="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) app.setSelectedIds(new Set());
+          }}
+        >
+          {data.error ? (
+            <div className="mup-empty-state is-error">{data.error}</div>
+          ) : data.loading && data.entries.length === 0 ? (
+            <div className="mup-empty-state">{t("musicpreview.loading")}</div>
+          ) : visibleEntries.length === 0 ? (
+            <div className="mup-empty-state">{t("musicpreview.empty")}</div>
+          ) : session.view === "list" ? (
+            <div style={{ position: "relative", height: musicVirtual.totalSize, width: "100%" }}>
+              {musicVirtual.rows.map((vRow) => {
+                const rowEntries = musicRows[vRow.index] ?? [];
+                return (
+                  <div
+                    key={vRow.index}
+                    className="mup-list"
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      transform: `translateY(${vRow.start}px)`,
+                    }}
+                  >
+                    {rowEntries.map((entry) => (
+                      <MusicTrackRow
+                        key={entry.file.id}
+                        repoId={repoId}
+                        entry={entry}
+                        selected={app.selectedIds.has(entry.file.id)}
+                        favorited={favorites.ids.has(entry.file.id)}
+                        isCurrent={playback.fileId === entry.file.id}
+                        isPlaying={playback.fileId === entry.file.id && playback.playing}
+                        favoriteLabel={favoriteLabel}
+                        unfavoriteLabel={unfavoriteLabel}
+                        onSelect={stableSelect}
+                        onDoubleClick={stableDoubleClick}
+                        onContextMenu={stableContextMenu}
+                        onDragStart={stableDragStart}
+                        onToggleFavorite={stableToggleFavorite}
+                        onNeedCover={stableRequestCover}
+                      />
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div style={{ position: "relative", height: musicVirtual.totalSize, width: "100%" }}>
+              {musicVirtual.rows.map((vRow) => {
+                const rowEntries = musicRows[vRow.index] ?? [];
+                return (
+                  <div
+                    key={vRow.index}
+                    className={`mup-grid is-${session.view}`}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      transform: `translateY(${vRow.start}px)`,
+                      gridTemplateColumns: `repeat(${musicLayout.cols}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {rowEntries.map((entry) => (
+                      <MusicTrackCell
+                        key={entry.file.id}
+                        repoId={repoId}
+                        entry={entry}
+                        mode={session.view === "cover" ? "cover" : "card"}
+                        selected={app.selectedIds.has(entry.file.id)}
+                        favorited={favorites.ids.has(entry.file.id)}
+                        isCurrent={playback.fileId === entry.file.id}
+                        isPlaying={playback.fileId === entry.file.id && playback.playing}
+                        favoriteLabel={favoriteLabel}
+                        unfavoriteLabel={unfavoriteLabel}
+                        onSelect={stableSelect}
+                        onDoubleClick={stableDoubleClick}
+                        onContextMenu={stableContextMenu}
+                        onDragStart={stableDragStart}
+                        onToggleFavorite={stableToggleFavorite}
+                        onNeedCover={stableRequestCover}
+                      />
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {menu && (
         <MusicContextMenu

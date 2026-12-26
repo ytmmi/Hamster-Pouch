@@ -58,7 +58,7 @@ import { usePanelFocusOnActivate } from "../shared/panelFocus";
 import { usePanelForeground } from "../shared/panelForeground";
 import { useHostSettingValue } from "../shared/settingValue";
 import { useStableCallback } from "../shared/stableCallback";
-import { THUMB_DIM_BASE } from "../shared/thumbSize";
+import { THUMB_DIM_BASE, thumbBucket } from "../shared/thumbSize";
 import { useApp } from "../core/AppContext";
 import { useAlbumStore } from "../core/albumStore";
 import { useAllMarks } from "../core/markStore";
@@ -252,6 +252,8 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
     setTreeScopePath(null);
   }, [app.albumId]);
 
+  const foreground = usePanelForeground(panelApi);
+
   // 第五、六、七个参数是子树分区的输入（D241 / D245）：`scopePath` 是**面板自己的**
   // 导航层级（相对各自的根），`albumScoped` 告诉数据层这是相册视图——相册的根要由
   // 成员相对路径的**共同目录**推出来，否则相册自己那一层会被画成一张卡片（缺陷 0052）。
@@ -263,8 +265,9 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
     showNestedFiles,
     !folderScope,
     selectedColors,
+    foreground,
   );
-  const extraFilters = useMediaExtraFilters(app.repoId, rawItems, app.refreshKey);
+  const extraFilters = useMediaExtraFilters(app.repoId, rawItems, app.refreshKey, foreground);
   const items = useMemo(
     () => (extraFilters.hasExtraFilters ? rawItems.filter(extraFilters.filterItem) : rawItems),
     [rawItems, extraFilters.hasExtraFilters, extraFilters.filterItem],
@@ -449,19 +452,12 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
     });
   }, [extensions, loading]);
 
-  /**
-   * **后台标签冻结**：面板内容被同组别的标签盖住时不渲染条目容器（下面三个分支都带这个条件）。
-   *
-   * 判据只看 `isVisible`（= 本面板是所在组的**激活标签**）；**不能**加 `isActive`
-   * ——那表示"本组也是当前聚焦的组"，用户点媒体源/相册时它会变 false，于是"点源不刷新、
-   * 非得点一下媒体预览才显示"（实测缺陷，详见 `shared/panelForeground.ts` 的说明）。
-   *
-   * dockview 会把被盖住的标签组件留在 DOM 里（本面板还被设成 `renderer: "always"`，
-   * 为的是切换 tab 不丢滚动位置），于是它会继续参与每一次选中变更的渲染、继续为离屏单元
-   * 请求缩略图与解码波形——都是用户看不到的纯浪费。冻结后这部分成本只剩工具栏那一行；
-   * 切回该标签时重新渲染（缩略图/波形都有共享缓存），滚动位置由模块级变量恢复。
-   */
-  const foreground = usePanelForeground(panelApi);
+  const handleClearAllFilters = useCallback(() => {
+    setSelectedExtensions([]);
+    setSelectedColors([]);
+    extraFilters.clearExtraFilters();
+  }, [extraFilters.clearExtraFilters]);
+
   /**
    * 体积单位制是**宿主设置**（全部设置 → 界面 → 其他设置 → 体积单位），元数据面板已在用；
    * 列表视图这里只**消费**同一份口径（`formatByteSize` + `resolveSizeUnit`），
@@ -565,8 +561,10 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
     const el = gridRef.current;
     if (!el) return;
     const measure = () => {
-      setGridWidth(el.clientWidth);
-      setMasonryColumns(masonryColumnCount(el.clientWidth, imageSize, MASONRY_GAP));
+      const nextWidth = el.clientWidth;
+      const nextCols = masonryColumnCount(el.clientWidth, imageSize, MASONRY_GAP);
+      setGridWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+      setMasonryColumns((prev) => (prev === nextCols ? prev : nextCols));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -651,7 +649,7 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
       void ratioVersion;
       if (file.media_type !== "image") return THUMB_DIM_BASE;
       const ratio = resolveRatio(file, getCachedRatio(file.id));
-      return thumbPixelSize(view, imageSize, ratio, dpr);
+      return thumbBucket(thumbPixelSize(view, imageSize, ratio, dpr));
     },
     [view, imageSize, dpr, ratioVersion],
   );
@@ -837,11 +835,7 @@ export function MediaPreviewPanel({ api: panelApi }: MediaPreviewPanelProps = {}
         availableMarks={extraFilters.availableMarks}
         selectedMarks={extraFilters.selectedMarks}
         onToggleMark={extraFilters.toggleMark}
-        onClearAllFilters={() => {
-          setSelectedExtensions([]);
-          handleClearColors();
-          extraFilters.clearExtraFilters();
-        }}
+        onClearAllFilters={handleClearAllFilters}
         selectedCount={selectedCount}
         totalCount={items.length}
         loading={loading}

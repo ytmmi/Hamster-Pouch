@@ -87,7 +87,7 @@ export function buildAlbumTree(albums: AlbumItem[]): AlbumNode[] {
  *
  * 与后端 `hp-album::media::resolve_media_type` 同口径（D10），用于拖拽时的三色预判。
  */
-export function effectiveMediaType(albumId: string, byId: Map<string, AlbumItem>): string {
+export function effectiveMediaType(albumId: string, byId: ReadonlyMap<string, AlbumItem>): string {
   let cur = byId.get(albumId);
   for (let guard = 0; cur && guard < 64; guard += 1) {
     if (cur.media_type) return cur.media_type;

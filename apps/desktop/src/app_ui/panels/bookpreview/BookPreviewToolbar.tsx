@@ -2,7 +2,7 @@
  * 图书预览面板：**统一「图标 + 二级菜单」顶部工具条**。
  */
 
-import type { JSX } from "react";
+import { memo, type JSX } from "react";
 
 import type { Translate } from "../../i18n";
 import { FilterIcon, LayoutGridIcon, SortIcon } from "../shared/icons";
@@ -66,7 +66,7 @@ const READ_STATUS_LABELS: Record<BookReadStatusFilter, "preview.filter.readAll" 
   finished: "preview.filter.readFinished",
 };
 
-export function BookPreviewToolbar({
+export const BookPreviewToolbar = memo(function BookPreviewToolbar({
   count,
   searchQuery = "",
   onSearchChange,
@@ -245,4 +245,4 @@ export function BookPreviewToolbar({
       }
     />
   );
-}
+});

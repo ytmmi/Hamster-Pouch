@@ -6,7 +6,7 @@
  *   与 `useDismissableLayer`（点击外部 / Esc 收起）。
  */
 
-import { useRef, useState, type CSSProperties, type JSX, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type JSX, type ReactNode } from "react";
 
 import { ContextMenu } from "../../menu/ContextMenu";
 import { useDismissableLayer } from "../../menu/useDismissableLayer";
@@ -215,13 +215,46 @@ export function PreviewMenuSlider({
   unit?: string;
   onChange: (next: number) => void;
 }): JSX.Element {
-  const pct = max > min ? `${((value - min) / (max - min)) * 100}%` : "0%";
+  const [draft, setDraft] = useState(value);
+  const rafRef = useRef<number | null>(null);
+  const pendingRef = useRef<number | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleChange = (next: number) => {
+    setDraft(next);
+    pendingRef.current = next;
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const committed = pendingRef.current;
+      pendingRef.current = null;
+      if (committed !== null) {
+        onChangeRef.current(committed);
+      }
+    });
+  };
+
+  const pct = max > min ? `${((draft - min) / (max - min)) * 100}%` : "0%";
   return (
     <div className={`pv-menu-slider${disabled ? " is-disabled" : ""}`} title={disabled ? disabledHint : undefined}>
       <div className="pv-menu-slider-head">
         <span>{label}</span>
         <span className="pv-menu-slider-val">
-          {value}
+          {draft}
           {unit}
         </span>
       </div>
@@ -231,11 +264,11 @@ export function PreviewMenuSlider({
         min={min}
         max={max}
         step={step}
-        value={value}
+        value={draft}
         disabled={disabled}
         style={{ "--range-pct": pct } as CSSProperties}
         aria-label={label}
-        onChange={(e) => onChange(Number(e.target.value))}
+        onChange={(e) => handleChange(Number(e.target.value))}
       />
     </div>
   );

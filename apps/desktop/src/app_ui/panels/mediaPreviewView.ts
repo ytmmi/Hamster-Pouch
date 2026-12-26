@@ -107,18 +107,18 @@ export function mtimeValue(raw: string | null | undefined): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+const NATURAL_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const PLAIN_COLLATOR = new Intl.Collator();
+
 /** 名称比较：按**文件名**、数字感知（`img2` < `img10`）、大小写不敏感。 */
 function compareByName(a: SortableFile, b: SortableFile): number {
   const nameA = fileName(a.relative_path);
   const nameB = fileName(b.relative_path);
-  const byName = nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: "base" });
+  const byName = NATURAL_COLLATOR.compare(nameA, nameB);
   if (byName !== 0) return byName;
   // 同名（不同源/目录）时用完整相对路径兜底：**顺序必须确定**，
   // 否则同一次查询的两次渲染可能给出不同次序（列表看起来在抖）。
-  return a.relative_path.localeCompare(b.relative_path, undefined, {
-    numeric: true,
-    sensitivity: "base",
-  });
+  return NATURAL_COLLATOR.compare(a.relative_path, b.relative_path);
 }
 
 /**
@@ -138,7 +138,7 @@ export function compareFiles(a: SortableFile, b: SortableFile, key: MediaSortKey
       return bySize !== 0 ? bySize : compareByName(a, b);
     }
     case "type": {
-      const byType = String(a.media_type ?? "").localeCompare(String(b.media_type ?? ""));
+      const byType = PLAIN_COLLATOR.compare(String(a.media_type ?? ""), String(b.media_type ?? ""));
       return byType !== 0 ? byType : compareByName(a, b);
     }
     case "name":
@@ -150,13 +150,7 @@ export function compareFiles(a: SortableFile, b: SortableFile, key: MediaSortKey
 /**
  * 排序一份文件列表（**纯函数**：返回新数组，不改动入参，也不改查询顺序的来源）。
  *
- * **作用域口径**：后端的排序键是分页游标的基础（`(relative_path, source_id, id)` 升序，D78），
- * 加排序参数要改命令契约与游标语义，不在本面板的范围内——所以这里是**前端排序**。
- *
- * 因此"排序代表全库"的前提是**取数已翻完全部页**：面板先把来源按游标翻到末页
- * （`mediaPreviewPaging.ts`，首屏第一页即渲染、其余页后台继续），再对**全量**排序。
- * 翻页途中 `files` 只是已取到的部分，此时的顺序只代表这一部分——面板用 `loading` 提示，
- * 不假装它已经是全库顺序。
+ * 使用 Schwartzian 预提键，避免在大列表排序时重复解析 `fileName` / `mtimeValue`。
  */
 export function sortFiles<T extends SortableFile>(
   files: readonly T[],
@@ -164,7 +158,33 @@ export function sortFiles<T extends SortableFile>(
   dir: SortDirection,
 ): T[] {
   const sign = dir === "desc" ? -1 : 1;
-  return [...files].sort((a, b) => sign * compareFiles(a, b, key));
+  const keyed = files.map((file) => {
+    const rel = file.relative_path;
+    const name = fileName(rel);
+    let primaryNum = 0;
+    let primaryStr = "";
+    if (key === "time") {
+      primaryNum = mtimeValue(file.mtime);
+    } else if (key === "size") {
+      primaryNum = file.size ?? 0;
+    } else if (key === "type") {
+      primaryStr = String(file.media_type ?? "");
+    }
+    return { file, rel, name, primaryNum, primaryStr };
+  });
+  keyed.sort((a, b) => {
+    if (key === "time" || key === "size") {
+      const diff = a.primaryNum - b.primaryNum;
+      if (diff !== 0) return sign * diff;
+    } else if (key === "type") {
+      const cmp = PLAIN_COLLATOR.compare(a.primaryStr, b.primaryStr);
+      if (cmp !== 0) return sign * cmp;
+    }
+    const byName = NATURAL_COLLATOR.compare(a.name, b.name);
+    if (byName !== 0) return sign * byName;
+    return sign * NATURAL_COLLATOR.compare(a.rel, b.rel);
+  });
+  return keyed.map((entry) => entry.file);
 }
 
 /**
@@ -418,10 +438,7 @@ export function folderFacet(
     .sort((a, b) =>
       a.count !== b.count
         ? b.count - a.count
-        : a.folder.localeCompare(b.folder, undefined, {
-            numeric: true,
-            sensitivity: "base",
-          }),
+        : NATURAL_COLLATOR.compare(a.folder, b.folder),
     );
 }
 
@@ -494,7 +511,7 @@ export function albumCardFacets(
     .sort((a, b) =>
       a.count !== b.count
         ? b.count - a.count
-        : a.label.localeCompare(b.label, undefined, { numeric: true }),
+        : NATURAL_COLLATOR.compare(a.label, b.label),
     );
 }
 
@@ -753,24 +770,43 @@ function rgbToOklab(r: number, g: number, b: number): [number, number, number] {
   ];
 }
 
+const OKLAB_CACHE_MAX = 512;
+const oklabCache = new Map<string, readonly [number, number, number, number, number] | null>();
+
+function getCachedOklab(hex: string): readonly [number, number, number, number, number] | null {
+  const norm = normalizeHexColor(hex);
+  const hit = oklabCache.get(norm);
+  if (hit !== undefined) return hit;
+  const rgb = parseHexRgb(norm);
+  let value: readonly [number, number, number, number, number] | null = null;
+  if (rgb) {
+    const [l, a, b] = rgbToOklab(...rgb);
+    const chroma = Math.hypot(a, b);
+    const hueDeg = Math.atan2(b, a) * (180 / Math.PI);
+    value = [l, a, b, chroma, hueDeg];
+  }
+  if (oklabCache.size >= OKLAB_CACHE_MAX) {
+    const oldest = oklabCache.keys().next().value;
+    if (oldest !== undefined) oklabCache.delete(oldest);
+  }
+  oklabCache.set(norm, value);
+  return value;
+}
+
 /** 感知色彩匹配（OKLab 色相与明度范围 + 无彩色/有彩色隔离）。 */
 export function colorMatchesTarget(paletteHex: string, targetHex: string): boolean {
-  const rgbA = parseHexRgb(paletteHex);
-  const rgbB = parseHexRgb(targetHex);
-  if (!rgbA || !rgbB) return false;
-  const [l1, a1, b1] = rgbToOklab(...rgbA);
-  const [l2, a2, b2] = rgbToOklab(...rgbB);
-  const chroma1 = Math.hypot(a1, b1);
-  const chroma2 = Math.hypot(a2, b2);
+  const a = getCachedOklab(paletteHex);
+  const b = getCachedOklab(targetHex);
+  if (!a || !b) return false;
+  const [l1, , , chroma1, h1] = a;
+  const [l2, , , chroma2, h2] = b;
   // 无彩色目标（黑/灰/白）：只匹配低彩度色值，避免灰阶把彩色图拉进来。
   if (chroma2 < 0.035) {
     return chroma1 < 0.045 && Math.abs(l1 - l2) <= 0.20;
   }
   // 有彩色目标：排除几乎无彩色的纯黑/纯灰/纯白。
   if (chroma1 < 0.032) return false;
-  const h1 = Math.atan2(b1, a1);
-  const h2 = Math.atan2(b2, a2);
-  let dh = Math.abs(h1 - h2) * (180 / Math.PI);
+  let dh = Math.abs(h1 - h2);
   if (dh > 180) dh = 360 - dh;
   return dh <= 28 && Math.abs(l1 - l2) <= 0.36;
 }

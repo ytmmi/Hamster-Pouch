@@ -20,6 +20,7 @@
 import { createStore } from "../../core/createStore";
 import * as api from "../../shared/api";
 import { assetUrl } from "../../shared/assetUrl";
+import { registerRepoCacheCleaner } from "../../shared/urlCache";
 
 /** 一个文件的封面覆盖（已转成可直接渲染的形式）。 */
 export interface BookCoverOverride {
@@ -94,29 +95,40 @@ export function loadBookCovers(repoId: string, fileIds: string[]): Promise<void>
   for (const id of fresh) done.add(id);
   requestedIds.set(repoId, done);
 
-  return api
-    .bookCovers(repoId, fresh)
-    .then((items) => {
-      const map = coverCache.get(repoId) ?? new Map<string, BookCoverOverride>();
-      for (const item of items) {
-        // 图片的 `value` 是后端给的**绝对路径**，这里转一次 asset URL；
-        // 颜色原样使用（`#rrggbb` 本身就是合法 CSS 颜色）。
-        map.set(item.file_id, {
-          kind: item.kind === "image" ? "image" : "color",
-          value: item.kind === "image" ? assetUrl(item.value) : item.value,
-        });
+  const CHUNK_SIZE = 400;
+  return (async () => {
+    const failedIds: string[] = [];
+    let changed = false;
+    const map = coverCache.get(repoId) ?? new Map<string, BookCoverOverride>();
+    for (let i = 0; i < fresh.length; i += CHUNK_SIZE) {
+      const chunk = fresh.slice(i, i + CHUNK_SIZE);
+      try {
+        const items = await api.bookCovers(repoId, chunk);
+        for (const item of items) {
+          const kind: "color" | "image" = item.kind === "image" ? "image" : "color";
+          const value = kind === "image" ? assetUrl(item.value) : item.value;
+          const existing = map.get(item.file_id);
+          if (existing && existing.kind === kind && existing.value === value) continue;
+          map.set(item.file_id, { kind, value });
+          changed = true;
+        }
+      } catch {
+        failedIds.push(...chunk);
       }
+    }
+    if (map.size > 0) {
       coverCache.set(repoId, map);
-      bumpVersion();
-    })
-    .catch(() => {
-      // 失败：把这一批 id 从记账里摘掉，让下次调用能重试
-      // （否则一次抖动会把那批书永久钉在"没有封面"上）。
+    }
+    if (failedIds.length > 0) {
       const current = requestedIds.get(repoId);
       if (current) {
-        for (const id of fresh) current.delete(id);
+        for (const id of failedIds) current.delete(id);
       }
-    });
+    }
+    if (changed) {
+      bumpVersion();
+    }
+  })();
 }
 
 /** 清掉某仓库的封面缓存（设置 / 清除封面之后调用，强制下次重新拉取）。 */
@@ -133,3 +145,5 @@ export function clearBookCoverCache(): void {
   requestedIds.clear();
   bumpVersion();
 }
+
+registerRepoCacheCleaner(clearBookCoverCache);
