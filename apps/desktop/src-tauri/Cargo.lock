@@ -1885,7 +1885,7 @@ dependencies = [
 
 [[package]]
 name = "hamster-pouch-desktop"
-version = "0.1.2-beta"
+version = "0.1.3"
 dependencies = [
  "hp-ai",
  "hp-album",

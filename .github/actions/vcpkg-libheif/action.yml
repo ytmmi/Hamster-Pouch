@@ -116,16 +116,15 @@ runs:
 
     # 负向自检：装完必须真的有头文件与静态库。少了这一步，缺件会推迟到 cargo
     # 构建阶段、并伪装成"Rust 编译错误"——那时离真正的原因很远了。
-    # 库名跟着**钉死的 vcpkg 提交**走，因此可以写死：本地同一份安装产出的就是
-    # heif / aom / libde265 / x265-static（libheif 的 default-features 含 hevc，
-    # 静态链接时 x265 与 de265 会被 libheif 的内部引用带上来，缺了就链接期爆）。
+    # 库名跟着**钉死的 vcpkg 提交**与 `[core,aom]` 特性走：heif / aom / libde265
+    # （已剔除未使用的 GPL x265 编码器，不再要求 x265-static.lib）。
     - name: 自检 libheif 产物
       shell: pwsh
       run: |
         $root = '${{ inputs.vcpkg-root }}'
         $lib  = Join-Path $root 'installed/${{ inputs.triplet }}/lib'
         $inc  = Join-Path $root 'installed/${{ inputs.triplet }}/include'
-        foreach ($f in 'heif.lib', 'aom.lib', 'libde265.lib', 'x265-static.lib') {
+        foreach ($f in 'heif.lib', 'aom.lib', 'libde265.lib') {
           if (-not (Test-Path (Join-Path $lib $f))) { throw "缺少 $lib\$f" }
         }
         if (-not (Test-Path (Join-Path $inc 'libheif'))) { throw "缺少 $inc\libheif" }

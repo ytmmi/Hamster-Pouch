@@ -238,7 +238,7 @@ jobs:
           run:     ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           built:   $(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-          内容: exe + data\system\（内置基底词库）+ external-cli\ffmpeg\（运行时子集）+ plugins\system\
+          内容: exe + hp_heif.dll + hp-doc-worker.exe + data\system\（内置基底词库）+ external-cli\ffmpeg\（Full 变体运行时子集，Lite 变体不含）+ plugins\system\
           不含: data\system\ 全局库与用户数据（目标机首次运行自建）
           EOF
           cat "$REL/BUILD-INFO.txt"
@@ -341,7 +341,9 @@ jobs:
           if [ -z "$NOTES" ]; then
             NOTES="Hamster Pouch $VERSION（Windows x64 便携包）
 
-          - 主程序：\`$(basename "$ZIP")\`（解压即得可运行文件夹；含内置基底词库、ffmpeg 运行时子集、系统插件）
+          - 主程序（Full 含内置 FFmpeg）：\`$(basename "$ZIP")\`（解压即得可运行文件夹；含主程序、\`hp_heif.dll\`、\`hp-doc-worker.exe\`、内置基底词库、ffmpeg 运行时子集、系统插件）
+          - 主程序（Lite 不含内置 FFmpeg）：\`$(basename "$LITE_ZIP")\`（体积更小，可通过系统 PATH 或设置页指定外部 FFmpeg）
+          - 拆分组件（供自更新差异下载）：\`hamster-pouch-desktop.exe\`、\`hp-doc-worker.exe\`、\`hp_heif.dll\`
           - 扩展插件（各自独立压缩包，解压后用 plugin.installLocal 安装目录）：
           $(for z in plugins-dist/*.zip; do echo "  - \`$(basename "$z")\`"; done)
           - 不含全局库 / 用户数据（见包内 BUILD-INFO.txt）
