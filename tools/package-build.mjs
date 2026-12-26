@@ -700,6 +700,7 @@ if (pipeline === "dev") {
         // 按仓库的设置键一并清掉：`repo.default` 指向已删仓库会让首屏误判「有默认仓库」
         // （repoOpen 失败），应用级布局因此套不上（缺陷 0044 的复发路径）。
         "DELETE FROM app_settings WHERE key = 'repo.default'" +
+        " OR key = 'layout.dev_override'" +
         " OR key LIKE 'blueprint.currentLayer.%'" +
         " OR key LIKE 'panelMarks.%'; " +
         rows;

@@ -259,9 +259,12 @@ check(
   dangling.map((row) => `${row.repo_id}→${row.preset_id}`).join(", "),
 );
 
+// 合法的 layout.* 键集合；其中 layout.dev_override 为开发版手动覆写默认布局标记
+// （crates/hp-global/src/global_db.rs 的 DEV_LAYOUT_OVERRIDE_KEY，契约见 docs/spec/commands-events.md）。
+const VALID_LAYOUT_KEYS = new Set(["layout.default", "layout.syncBlueprint", "layout.dev_override"]);
 const legacyKeys = query(dbPath, "select key from app_settings where key like 'layout.%';")
   .map((row) => row.key)
-  .filter((key) => key !== "layout.default" && key !== "layout.syncBlueprint");
+  .filter((key) => !VALID_LAYOUT_KEYS.has(key));
 check(
   "无旧版布局键残留（layout.names / layout.<名> / layout.default.<repo>）",
   legacyKeys.length === 0,

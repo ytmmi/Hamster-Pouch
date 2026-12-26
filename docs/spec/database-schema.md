@@ -67,7 +67,7 @@ CREATE INDEX idx_layout_bindings_preset ON layout_bindings(preset_id);
 > **默认与绑定**：`app_settings['layout.default']` 存**预设 id**；`layout.default.{repo_id}` 旧键由 `global/0005` 删除并折算成绑定行；删除仓库只清 `layout_bindings`（预设与默认不随仓库删）。
 > **旧表** `panel_layouts`（迁移 `0001`–`0004`）保留为历史数据、**不再读写**；折算规则见 RFC 0011 决策 10（含用户 2026-11-10 裁决：组内存在 `l_main` 时把 `""` 对齐到 `l_main`）。
 
-**`app_settings` 键空间**（见 3.2）：`ui.theme`、`ui.language`、`ui.autoCheckUpdate`（D140）、`layout.default`（预设 id）、`layout.syncBlueprint`、`blueprint.currentLayer.{repo_id}`（D54）、`interfacePages.{repo_id}`（D124）、`panelMarks.{repo_id}`（D134）等；旧布局键 `layout.names` / `layout.<名>` / `layout.default.{repo_id}` 已由 `global/0005` 删除。新增键必须登记，避免与列方案混淆。
+**`app_settings` 键空间**（见 3.2）：`ui.theme`、`ui.language`、`ui.autoCheckUpdate`（D140）、`layout.default`（预设 id）、`layout.syncBlueprint`、`layout.dev_override`（开发版手动覆写默认布局标记）、`blueprint.currentLayer.{repo_id}`（D54）、`interfacePages.{repo_id}`（D124）、`panelMarks.{repo_id}`（D134）等；旧布局键 `layout.names` / `layout.<名>` / `layout.default.{repo_id}` 已由 `global/0005` 删除。新增键必须登记，避免与列方案混淆。
 
 ### 3.4 插件注册表 `plugin_registry`
 
