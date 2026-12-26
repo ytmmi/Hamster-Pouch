@@ -71,6 +71,8 @@ export function useBookPages(): BookPages {
   const app = useApp();
   const repoId = app.repoId;
   const fileId = app.selectedFile?.id ?? null;
+  const mediaType = app.selectedFile?.media_type ?? null;
+  const isBook = mediaType === "text" || mediaType === "pdf";
 
   const [pages, setPages] = useState<BookContentResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -147,11 +149,11 @@ export function useBookPages(): BookPages {
     [repoId, fileId],
   );
 
-  // 首屏：取第一页。
+  // 首屏：仅在选中图书类文件时取第一页，避免非图书文件无谓 IPC。
   useEffect(() => {
-    if (!repoId || !fileId) return;
+    if (!repoId || !fileId || !isBook) return;
     void fetchPage(null, generationRef.current, true);
-  }, [repoId, fileId, fetchPage]);
+  }, [repoId, fileId, isBook, fetchPage]);
 
   const hasMore = pages.length > 0 && pages[pages.length - 1].next_cursor !== null;
 

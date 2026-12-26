@@ -123,16 +123,26 @@ function convertBlock(block: BookBlockItem, mode: ReaderZhConvert): BookBlockIte
   };
 }
 
-/** 不可变地转换整批书页的正文（`none` 时直接原样返回引用）。 */
+const s2tPageCache = new WeakMap<BookContentResult, BookContentResult>();
+const t2sPageCache = new WeakMap<BookContentResult, BookContentResult>();
+
+/** 不可变地转换整批书页的正文（`none` 时直接原样返回引用；其余模式按页 `WeakMap` 缓存）。 */
 export function convertBookPages(
   pages: BookContentResult[],
   mode: ReaderZhConvert,
 ): BookContentResult[] {
   if (mode === "none" || pages.length === 0) return pages;
-  return pages.map((page) => ({
-    ...page,
-    title: page.title ? convertZhText(page.title, mode) : page.title,
-    text: page.text ? convertZhText(page.text, mode) : page.text,
-    blocks: page.blocks ? page.blocks.map((b) => convertBlock(b, mode)) : page.blocks,
-  }));
+  const cache = mode === "s2t" ? s2tPageCache : t2sPageCache;
+  return pages.map((page) => {
+    const hit = cache.get(page);
+    if (hit) return hit;
+    const converted: BookContentResult = {
+      ...page,
+      title: page.title ? convertZhText(page.title, mode) : page.title,
+      text: page.text ? convertZhText(page.text, mode) : page.text,
+      blocks: page.blocks ? page.blocks.map((b) => convertBlock(b, mode)) : page.blocks,
+    };
+    cache.set(page, converted);
+    return converted;
+  });
 }

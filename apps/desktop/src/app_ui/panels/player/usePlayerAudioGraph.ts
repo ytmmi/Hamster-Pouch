@@ -26,6 +26,7 @@ export interface PlayerAudioGraphOptions {
   eqEnabled: boolean;
   eqBandsDb: readonly number[];
   audioDelayMs: number;
+  visible?: boolean;
 }
 
 export function usePlayerAudioGraph({
@@ -35,6 +36,7 @@ export function usePlayerAudioGraph({
   eqEnabled,
   eqBandsDb,
   audioDelayMs,
+  visible = true,
 }: PlayerAudioGraphOptions): void {
   const graphRef = useRef<AudioGraphNodes | null>(null);
   const attachedElRef = useRef<HTMLVideoElement | null>(null);
@@ -122,8 +124,11 @@ export function usePlayerAudioGraph({
     const g = graphRef.current;
     if (!g) return;
 
-    if (g.ctx.state === "suspended") {
+    const shouldRun = !video.paused && !video.ended;
+    if (shouldRun && g.ctx.state === "suspended") {
       void g.ctx.resume().catch(() => undefined);
+    } else if ((!shouldRun || (!visible && video.paused)) && g.ctx.state === "running") {
+      void g.ctx.suspend().catch(() => undefined);
     }
 
     const now = g.ctx.currentTime;
@@ -142,7 +147,33 @@ export function usePlayerAudioGraph({
       const targetDb = eqEnabled ? (eqBandsDb[idx] ?? 0) : 0;
       filter.gain.setTargetAtTime(targetDb, now, 0.02);
     });
-  }, [videoRef, mediaKey, volumeGainPercent, eqEnabled, eqBandsDb, audioDelayMs, needsGraph]);
+  }, [videoRef, mediaKey, volumeGainPercent, eqEnabled, eqBandsDb, audioDelayMs, needsGraph, visible]);
+
+  // 随播放/暂停挂起或恢复 AudioContext，避免空闲占用音频线程
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !mediaKey) return;
+    const onPlay = () => {
+      const ctx = graphRef.current?.ctx;
+      if (ctx && ctx.state === "suspended") {
+        void ctx.resume().catch(() => undefined);
+      }
+    };
+    const onPause = () => {
+      const ctx = graphRef.current?.ctx;
+      if (ctx && ctx.state === "running") {
+        void ctx.suspend().catch(() => undefined);
+      }
+    };
+    video.addEventListener("play", onPlay);
+    video.addEventListener("pause", onPause);
+    video.addEventListener("ended", onPause);
+    return () => {
+      video.removeEventListener("play", onPlay);
+      video.removeEventListener("pause", onPause);
+      video.removeEventListener("ended", onPause);
+    };
+  }, [videoRef, mediaKey]);
 
   useEffect(() => {
     return () => {

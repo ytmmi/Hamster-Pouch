@@ -4,7 +4,7 @@
  * - 播放视频时仅当指针移动到顶部边缘热区（48px）内时自动显示，移出后立即隐藏。
  */
 
-import { useCallback, useEffect, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { computePlayerTopHudVisible, isInPlayerTopEdge } from "./playerTopHud";
 
 export interface PlayerTopHudHandle {
@@ -23,23 +23,36 @@ export function usePlayerTopHud(opts: {
   const { hasVideo, railOpen, mediaKey } = opts;
   const [edgeHovered, setEdgeHovered] = useState(false);
   const [hoveringTop, setHoveringTop] = useState(false);
+  const cachedTopRef = useRef<number | null>(null);
 
   useEffect(() => {
     setEdgeHovered(false);
     setHoveringTop(false);
+    cachedTopRef.current = null;
   }, [mediaKey]);
+
+  useEffect(() => {
+    const invalidate = () => {
+      cachedTopRef.current = null;
+    };
+    window.addEventListener("resize", invalidate);
+    return () => window.removeEventListener("resize", invalidate);
+  }, []);
 
   const onPointerMove = useCallback(
     (event: PointerEvent<HTMLElement>) => {
       if (!hasVideo) return;
-      const rect = event.currentTarget.getBoundingClientRect();
-      const next = isInPlayerTopEdge(event.clientY, rect.top);
+      if (cachedTopRef.current === null) {
+        cachedTopRef.current = event.currentTarget.getBoundingClientRect().top;
+      }
+      const next = isInPlayerTopEdge(event.clientY, cachedTopRef.current);
       setEdgeHovered((prev) => (prev === next ? prev : next));
     },
     [hasVideo],
   );
 
   const onPointerLeave = useCallback(() => {
+    cachedTopRef.current = null;
     setEdgeHovered(false);
     setHoveringTop(false);
   }, []);

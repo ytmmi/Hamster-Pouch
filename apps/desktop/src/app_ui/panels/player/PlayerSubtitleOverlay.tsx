@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, type CSSProperties, type JSX, type RefObject } from "react";
 import JASSUB from "jassub";
 import type { PlayerPgsCue } from "../../shared/api/player";
-import { clearPlayerCanvas, createPlayerCanvas, drawPgsBitmaps } from "../../render/playerCanvas";
+import { clearPlayerCanvas, createPlayerCanvas, drawPgsBitmaps, resetPlayerCanvas } from "../../render/playerCanvas";
 
 const PGS_CACHE_MAX = 120;
 const PGS_PREFETCH_WINDOW_MS = 6000;
@@ -75,6 +75,33 @@ export interface PlayerSubtitleOverlayProps {
   subtitleBgOpacity: number;
   /** 转封装流的起始时间偏移（秒），用于校正 `jassub` 与 PGS rAF 时钟。 */
   streamOffsetSec: number;
+  /** 面板是否可见（隐藏时停止 PGS rAF 并清零画布显存）。 */
+  visible?: boolean;
+}
+
+/** 二分查找找出首个 `end_ms > effMs` 的 cue 起点，随后仅线性扫 `start_ms <= effMs` 的活跃项。 */
+function findActivePgsCues(cues: readonly PlayerPgsCue[], effMs: number): PlayerPgsCue[] {
+  const n = cues.length;
+  if (n === 0) return [];
+  // 快速二分定位首个 start_ms > effMs 的下标
+  let lo = 0;
+  let hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (cues[mid].start_ms <= effMs) lo = mid + 1;
+    else hi = mid;
+  }
+  const active: PlayerPgsCue[] = [];
+  for (let i = lo - 1; i >= 0; i -= 1) {
+    const c = cues[i];
+    if (effMs < c.end_ms) {
+      active.push(c);
+    } else if (effMs - c.start_ms > 30_000) {
+      break;
+    }
+  }
+  active.reverse();
+  return active;
 }
 
 export function PlayerSubtitleOverlay({
@@ -90,6 +117,7 @@ export function PlayerSubtitleOverlay({
   subtitleOpacity,
   subtitleBgOpacity,
   streamOffsetSec,
+  visible = true,
 }: PlayerSubtitleOverlayProps): JSX.Element | null {
   const assHostRef = useRef<HTMLDivElement | null>(null);
   const jassubRef = useRef<JASSUB | null>(null);
@@ -98,8 +126,18 @@ export function PlayerSubtitleOverlay({
   const pgsCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pgsImgCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const pgsLastDrawnRef = useRef<{ key: string; maxEndMs: number }>({ key: "", maxEndMs: 0 });
-  const pgsCuesRef = useRef<readonly PlayerPgsCue[]>(pgsCues);
-  pgsCuesRef.current = pgsCues;
+  const sortedPgsCues = useMemo(() => {
+    let ordered = true;
+    for (let i = 1; i < pgsCues.length; i += 1) {
+      if (pgsCues[i].start_ms < pgsCues[i - 1].start_ms) {
+        ordered = false;
+        break;
+      }
+    }
+    return ordered ? pgsCues : [...pgsCues].sort((a, b) => a.start_ms - b.start_ms);
+  }, [pgsCues]);
+  const pgsCuesRef = useRef<readonly PlayerPgsCue[]>(sortedPgsCues);
+  pgsCuesRef.current = sortedPgsCues;
   const activeKindRef = useRef(activeKind);
   activeKindRef.current = activeKind;
   const logicalTimeRef = useRef(logicalTimeSec);
@@ -193,7 +231,7 @@ export function PlayerSubtitleOverlay({
       if (!canvas) return;
 
       const cues = pgsCuesRef.current;
-      const active = cues.filter((c) => effMs >= c.start_ms && effMs < c.end_ms);
+      const active = findActivePgsCues(cues, effMs);
       prefetchUpcomingPgs(cues, effMs);
 
       const key = active.map((c) => c.image_url).join("|");
@@ -402,30 +440,70 @@ export function PlayerSubtitleOverlay({
 
   // PGS：暂停/拖动/延迟变化时立即按传入逻辑时间绘制
   useEffect(() => {
-    if (activeKind !== "pgs") return;
+    if (activeKind !== "pgs" || !visible) return;
     drawPgsAt(effectiveTimeSec * 1000);
-  }, [activeKind, pgsCues, effectiveTimeSec, drawPgsAt]);
+  }, [activeKind, visible, sortedPgsCues, effectiveTimeSec, drawPgsAt]);
 
-  // PGS：播放态使用 rAF 紧跟 video.currentTime，零 React setState 抖动
+  // PGS：仅在可见且视频播放中启动 rAF；暂停/结束/隐藏时零空转并监听 seek/timeupdate 单次绘制
   useEffect(() => {
-    if (activeKind !== "pgs") return;
+    if (activeKind !== "pgs" || !visible) {
+      resetPlayerCanvas(pgsCanvasRef.current);
+      return;
+    }
+    const video = videoRef.current;
     let rafId = 0;
+
+    const stopRaf = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
     const tick = () => {
+      rafId = 0;
+      if (!video || video.paused || video.ended) return;
       drawPgsAt(currentEffMs());
       rafId = window.requestAnimationFrame(tick);
     };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [activeKind, drawPgsAt, currentEffMs]);
+    const startRaf = () => {
+      if (!rafId && video && !video.paused && !video.ended) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    const drawOnce = () => {
+      drawPgsAt(currentEffMs());
+    };
+
+    if (video) {
+      video.addEventListener("play", startRaf);
+      video.addEventListener("pause", stopRaf);
+      video.addEventListener("ended", stopRaf);
+      video.addEventListener("seeked", drawOnce);
+      if (!video.paused && !video.ended) {
+        startRaf();
+      } else {
+        drawOnce();
+      }
+    }
+    return () => {
+      stopRaf();
+      if (video) {
+        video.removeEventListener("play", startRaf);
+        video.removeEventListener("pause", stopRaf);
+        video.removeEventListener("ended", stopRaf);
+        video.removeEventListener("seeked", drawOnce);
+      }
+    };
+  }, [activeKind, visible, videoRef, drawPgsAt, currentEffMs]);
 
   // PGS：仅在关闭或清空字幕时清画布与缓存；窗口→全量升级时仅重置 lastDrawn.key 以实现无缝原子替换
   useEffect(() => {
     pgsLastDrawnRef.current = { key: "", maxEndMs: 0 };
-    if (activeKind !== "pgs" || pgsCues.length === 0) {
+    if (activeKind !== "pgs" || pgsCues.length === 0 || !visible) {
       pgsImgCacheRef.current.clear();
-      clearPlayerCanvas(pgsCanvasRef.current);
+      resetPlayerCanvas(pgsCanvasRef.current);
     }
-  }, [activeKind, pgsCues]);
+  }, [activeKind, pgsCues, visible]);
 
   if (!activeKind) {
     return null;

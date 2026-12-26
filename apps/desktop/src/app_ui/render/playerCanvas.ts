@@ -39,6 +39,13 @@ export function clearPlayerCanvas(canvas: HTMLCanvasElement | null): void {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 }
 
+/** 将画布宽高归零以释放 Canvas2D 后备缓冲显存（隐藏/卸载/冻结结束时调用）。 */
+export function resetPlayerCanvas(canvas: HTMLCanvasElement | null | undefined): void {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 /** 将当前 `<video>` 帧绘制到冻结帧画布，成功返回 `true`。 */
 export function drawVideoFreezeFrame(
   canvas: HTMLCanvasElement,

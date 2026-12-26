@@ -86,6 +86,8 @@ export function ViewerStage({
   overlay,
 }: ViewerStageProps): JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null);
+  /** 缓存舞台尺寸（ResizeObserver 更新），拖拽平移时零同步布局读取。 */
+  const viewportCacheRef = useRef<Size>({ width: 0, height: 0 });
   /** 拖动中的起点（指针舞台坐标 + 起始平移）；`null` = 未在拖动。 */
   const dragRef = useRef<{ pointer: Offset; offset: Offset } | null>(null);
   /** 最近一次变换（原生监听器里读取，避免闭包过期）。 */
@@ -97,7 +99,9 @@ export function ViewerStage({
     const el = stageRef.current;
     if (!el) return { width: 0, height: 0 };
     const rect = el.getBoundingClientRect();
-    return { width: rect.width, height: rect.height };
+    const size = { width: rect.width, height: rect.height };
+    viewportCacheRef.current = size;
+    return size;
   }, []);
 
   /** 舞台尺寸上报（面板需要它做缩放/夹紧/视口框）。 */
@@ -147,7 +151,8 @@ export function ViewerStage({
     const drag = dragRef.current;
     const current = latestRef.current;
     if (!drag || !current.natural) return;
-    const viewport = measure();
+    const viewport =
+      viewportCacheRef.current.width > 0 ? viewportCacheRef.current : measure();
     const scaled = scaledSize(current.natural, current.transform.zoom);
     onTransform({
       zoom: current.transform.zoom,

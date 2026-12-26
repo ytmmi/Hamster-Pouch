@@ -217,18 +217,33 @@ export function detectActiveGpuName(): Promise<string | null> {
         if (typeof document !== "undefined") {
           const canvas = document.createElement("canvas");
           const gl = canvas.getContext("webgl") ?? canvas.getContext("experimental-webgl");
-          if (gl && "getExtension" in gl && typeof gl.getExtension === "function") {
-            const dbg = gl.getExtension("WEBGL_debug_renderer_info") as {
-              UNMASKED_RENDERER_WEBGL: number;
-            } | null;
-            if (dbg && "getParameter" in gl && typeof gl.getParameter === "function") {
-              const raw = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) as unknown;
-              const formatted = formatGpuRendererLabel(typeof raw === "string" ? raw : null);
-              if (formatted) {
-                cachedActiveGpuName = formatted;
-                return formatted;
+          try {
+            if (gl && "getExtension" in gl && typeof gl.getExtension === "function") {
+              const dbg = gl.getExtension("WEBGL_debug_renderer_info") as {
+                UNMASKED_RENDERER_WEBGL: number;
+              } | null;
+              if (dbg && "getParameter" in gl && typeof gl.getParameter === "function") {
+                const raw = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) as unknown;
+                const formatted = formatGpuRendererLabel(typeof raw === "string" ? raw : null);
+                if (formatted) {
+                  cachedActiveGpuName = formatted;
+                  return formatted;
+                }
               }
             }
+          } finally {
+            try {
+              if (gl && "getExtension" in gl && typeof gl.getExtension === "function") {
+                const loseCtx = gl.getExtension("WEBGL_lose_context") as {
+                  loseContext?: () => void;
+                } | null;
+                loseCtx?.loseContext?.();
+              }
+            } catch {
+              /* 忽略上下文释放异常 */
+            }
+            canvas.width = 0;
+            canvas.height = 0;
           }
         }
       } catch {

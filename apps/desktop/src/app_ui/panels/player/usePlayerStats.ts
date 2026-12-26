@@ -24,11 +24,12 @@ export function usePlayerStats(
   videoRef: RefObject<HTMLVideoElement | null>,
   active: boolean,
   mediaKey: string | null,
+  visible = true,
 ): PlayerRuntimeStats {
   const [stats, setStats] = useState<PlayerRuntimeStats>(EMPTY_STATS);
 
   useEffect(() => {
-    if (!active || !mediaKey) {
+    if (!active || !visible || !mediaKey) {
       return;
     }
     const video = videoRef.current;
@@ -40,6 +41,7 @@ export function usePlayerStats(
     let cancelled = false;
     let lastTime = performance.now();
     let lastPresented = 0;
+    let timer = 0;
 
     const sample = () => {
       if (cancelled) return;
@@ -65,17 +67,39 @@ export function usePlayerStats(
       });
     };
 
+    const startPolling = () => {
+      if (timer || cancelled || video.paused || video.ended) return;
+      lastTime = performance.now();
+      timer = window.setInterval(sample, 500);
+    };
+    const stopPolling = () => {
+      if (timer) {
+        window.clearInterval(timer);
+        timer = 0;
+      }
+      sample();
+    };
+
     const qInit =
       typeof video.getVideoPlaybackQuality === "function"
         ? video.getVideoPlaybackQuality()
         : null;
     lastPresented = qInit?.totalVideoFrames ?? 0;
-    const timer = window.setInterval(sample, 500);
+    sample();
+    if (!video.paused && !video.ended) {
+      startPolling();
+    }
+    video.addEventListener("play", startPolling);
+    video.addEventListener("pause", stopPolling);
+    video.addEventListener("ended", stopPolling);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      if (timer) window.clearInterval(timer);
+      video.removeEventListener("play", startPolling);
+      video.removeEventListener("pause", stopPolling);
+      video.removeEventListener("ended", stopPolling);
     };
-  }, [active, mediaKey, videoRef]);
+  }, [active, visible, mediaKey, videoRef]);
 
   return stats;
 }

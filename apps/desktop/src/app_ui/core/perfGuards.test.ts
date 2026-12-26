@@ -12,6 +12,7 @@ import { colorMatchesTarget, sortFiles } from "../panels/mediaPreviewView.ts";
 import { filterAndSortBooks } from "../panels/bookpreview/bookPreviewFilter.ts";
 import { filterAndSortMangaItems } from "../panels/mangapreview/mangaPreviewHelpers.ts";
 import { sortPrograms } from "../panels/programpreview/programView.ts";
+import { convertBookPages } from "../panels/bookreader/zhConvert.ts";
 
 test("createUrlResolver evicts least-recently-used entries when exceeding maxEntries", async () => {
   let calls = 0;
@@ -152,4 +153,45 @@ test("programView.sortPrograms keeps null lastLaunchedAt at tail for both direct
     sortPrograms(rows, "lastLaunched", "desc").map((r) => r.file_id),
     ["p3", "p1", "p2"],
   );
+});
+
+test("convertBookPages caches converted pages via WeakMap and separates s2t/t2s", () => {
+  const p1 = {
+    format: "text",
+    encoding: "UTF-8",
+    section: 0,
+    section_count: 2,
+    title: "阅读器设置",
+    text: "计算机网络",
+    blocks: null,
+    next_cursor: "1",
+    capped: false,
+  };
+  const p2 = {
+    format: "text",
+    encoding: "UTF-8",
+    section: 1,
+    section_count: 2,
+    title: "书签",
+    text: "数据库服务器",
+    blocks: null,
+    next_cursor: null,
+    capped: false,
+  };
+
+  assert.equal(convertBookPages([p1], "none")[0], p1);
+  const firstS2t = convertBookPages([p1], "s2t");
+  assert.equal(firstS2t[0].title, "閱讀器設定");
+  assert.equal(firstS2t[0].text, "電腦網路");
+
+  // 追加新页时不重转旧页（复用 WeakMap 中缓存引用）
+  const secondS2t = convertBookPages([p1, p2], "s2t");
+  assert.equal(secondS2t[0], firstS2t[0]);
+  assert.equal(secondS2t[1].title, "書籤");
+  assert.equal(secondS2t[1].text, "資料庫伺服器");
+
+  // 不同模式独立缓存
+  const t2s = convertBookPages([p1], "t2s");
+  assert.notEqual(t2s[0], firstS2t[0]);
+  assert.equal(convertBookPages([p1], "t2s")[0], t2s[0]);
 });

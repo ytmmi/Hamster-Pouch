@@ -23,7 +23,7 @@
  * 只有需要时才发下一次请求，**不**在打开时把整本拉回来。
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useApp } from "../../core/AppContext";
 import * as api from "../../shared/api";
@@ -94,14 +94,16 @@ export function useReaderBook(): ReaderBook {
   const app = useApp();
   const repoId = app.repoId;
   const fileId = app.selectedFile?.id ?? null;
+  const mediaType = app.selectedFile?.media_type ?? null;
+  const isBook = mediaType === "text" || mediaType === "pdf";
   const book = useBookPages();
   const generation = book.generation;
 
   const [tocState, setTocState] = useState<TocState>(EMPTY_TOC);
 
-  // 目录：与第一页并行取（目录失败**不是**阅读失败，正文照常显示）。
+  // 目录：与第一页并行取（目录失败**不是**阅读失败，正文照常显示）；非图书跳过 IPC。
   useEffect(() => {
-    if (!repoId || !fileId) {
+    if (!repoId || !fileId || !isBook) {
       setTocState(EMPTY_TOC);
       return;
     }
@@ -121,20 +123,33 @@ export function useReaderBook(): ReaderBook {
         setTocState(EMPTY_TOC);
       }
     })();
-  }, [repoId, fileId, generation]);
+  }, [repoId, fileId, isBook, generation]);
 
-  return {
-    toc: tocState.toc,
-    format: tocState.format,
-    total: tocState.total,
-    unitWeights: tocState.unitWeights,
-    pages: book.pages,
-    segmentStart: book.segmentStart,
-    cursor: book.jumpTarget,
-    loading: book.loading,
-    error: book.error,
-    hasMore: book.hasMore,
-    loadMore: book.loadMore,
-    jumpTo: book.jumpTo,
-  };
+  return useMemo(
+    () => ({
+      toc: tocState.toc,
+      format: tocState.format,
+      total: tocState.total,
+      unitWeights: tocState.unitWeights,
+      pages: book.pages,
+      segmentStart: book.segmentStart,
+      cursor: book.jumpTarget,
+      loading: book.loading,
+      error: book.error,
+      hasMore: book.hasMore,
+      loadMore: book.loadMore,
+      jumpTo: book.jumpTo,
+    }),
+    [
+      tocState,
+      book.pages,
+      book.segmentStart,
+      book.jumpTarget,
+      book.loading,
+      book.error,
+      book.hasMore,
+      book.loadMore,
+      book.jumpTo,
+    ],
+  );
 }

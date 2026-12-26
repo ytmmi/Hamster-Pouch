@@ -8,14 +8,16 @@
  * 指针事件一律 `stopPropagation`，否则会同时触发舞台的拖动平移（两套拖动互相打架）。
  */
 
-import { useCallback, useEffect, useRef, type PointerEvent, type JSX } from "react";
+import { memo, useCallback, useEffect, useRef, type PointerEvent, type JSX } from "react";
 
 import { visibleRect, type Size, type ViewTransform } from "./viewerZoom";
 import { navigatorCornerClass, type NavigatorCorner } from "./viewerPlacement";
 
 export interface ViewerNavigatorProps {
-  /** 图像 URL（与舞台同源，浏览器复用同一份解码结果）。 */
+  /** 图像 URL（缩略图不可用时回退）。 */
   url: string;
+  /** 320px 缩略图 URL（避免 176×124 导航框重复解码超大原图）。 */
+  thumbUrl?: string | null;
   natural: Size;
   viewport: Size;
   transform: ViewTransform;
@@ -28,8 +30,9 @@ export interface ViewerNavigatorProps {
 const NAV_MAX = { width: 176, height: 124 } as const;
 
 /** 导航器（缩略全景 + 视口框）。 */
-export function ViewerNavigator({
+export const ViewerNavigator = memo(function ViewerNavigator({
   url,
+  thumbUrl,
   natural,
   viewport,
   transform,
@@ -103,7 +106,7 @@ export function ViewerNavigator({
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       >
-        <img className="iv-nav-image" src={url} alt="" draggable={false} />
+        <img className="iv-nav-image" src={thumbUrl ?? url} alt="" draggable={false} />
         <div
           className="iv-nav-view"
           style={{
@@ -116,4 +119,4 @@ export function ViewerNavigator({
       </div>
     </div>
   );
-}
+});

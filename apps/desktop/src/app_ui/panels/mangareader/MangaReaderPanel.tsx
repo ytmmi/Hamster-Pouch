@@ -24,6 +24,7 @@ import {
 import { useApp } from "../../core/AppContext";
 import { getMangaReadRequest, subscribeMangaRead } from "../../core/mangaReadStore";
 import type { PanelRenderCtx } from "../../core/panelRegistry";
+import { usePanelForeground } from "../../shared/panelForeground";
 import { ReaderMoreMenu } from "../bookreader/ReaderMoreMenu";
 import {
   mangaMeta,
@@ -65,6 +66,7 @@ export interface MangaReaderPanelProps {
 
 export function MangaReaderPanel({ api: panelApi }: MangaReaderPanelProps = {}): JSX.Element {
   const app = useApp();
+  const foreground = usePanelForeground(panelApi);
   const { t, repoId } = app;
   const { settings, updateSetting } = useMangaReaderSettings(panelApi);
   const { layoutMode: mode, direction, fitMode: fit, canvasBg, doubleCoverOffset, preloadAhead } =
@@ -96,8 +98,12 @@ export function MangaReaderPanel({ api: panelApi }: MangaReaderPanelProps = {}):
   const [error, setError] = useState<string | null>(null);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const rootRectRef = useRef<{ top: number; bottom: number } | null>(null);
+  const panRafRef = useRef<number | null>(null);
+  const pendingPanRef = useRef<{ x: number; y: number } | null>(null);
   const openedAtRef = useRef<number>(Date.now());
   const loadedKeysRef = useRef<Set<string>>(new Set());
+  const inflightKeysRef = useRef<Set<string>>(new Set());
   const explicitTargetRef = useRef<boolean>(
     initialReq?.chapterKey !== undefined || initialReq?.pageIndex !== undefined,
   );
@@ -137,6 +143,40 @@ export function MangaReaderPanel({ api: panelApi }: MangaReaderPanelProps = {}):
       void el.requestFullscreen?.();
     }
   }, []);
+
+  // 缓存根节点上下边界，避免每次 mousemove 触发 getBoundingClientRect
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      rootRectRef.current = { top: rect.top, bottom: rect.bottom };
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // 卸载时取消未执行的平移 rAF
+  useEffect(
+    () => () => {
+      if (panRafRef.current !== null) {
+        window.cancelAnimationFrame(panRafRef.current);
+        panRafRef.current = null;
+      }
+    },
+    [],
+  );
+
+  // 切入后台时释放所有已解码漫画页 URL 缓存，回前台时可见窗口自动按需恢复
+  useEffect(() => {
+    if (foreground) return;
+    loadedKeysRef.current.clear();
+    inflightKeysRef.current.clear();
+    setPageUrls({});
+  }, [foreground]);
 
   // 加载元信息并在无显式跳转时自动续读上次位置。
   useEffect(() => {
@@ -206,6 +246,7 @@ export function MangaReaderPanel({ api: panelApi }: MangaReaderPanelProps = {}):
         }
         setPan({ x: 0, y: 0 });
         loadedKeysRef.current.clear();
+        inflightKeysRef.current.clear();
         setPageUrls({});
         setStripWindow([]);
       } catch (err) {
@@ -229,9 +270,9 @@ export function MangaReaderPanel({ api: panelApi }: MangaReaderPanelProps = {}):
     [mode, stripWindow, pageIndex, pages.length, doubleCoverOffset],
   );
 
-  // 按需解析可见页 + 预加载邻页。
+  // 按需解析可见页 + 预加载邻页（并发度 = 2 + 取消回滚防饥饿 + 有界窗口回收）。
   useEffect(() => {
-    if (!repoId || !fileId || pages.length === 0) return;
+    if (!foreground || !repoId || !fileId || pages.length === 0) return;
     let cancelled = false;
     const targets = new Set<number>(currentVisible);
     if (mode !== "strip") {
@@ -242,26 +283,62 @@ export function MangaReaderPanel({ api: panelApi }: MangaReaderPanelProps = {}):
     }
     const keysToLoad = Array.from(targets)
       .map((idx) => pages[idx])
-      .filter((k): k is string => Boolean(k) && !loadedKeysRef.current.has(k));
+      .filter(
+        (k): k is string =>
+          Boolean(k) && !loadedKeysRef.current.has(k) && !inflightKeysRef.current.has(k),
+      );
     if (keysToLoad.length === 0) return;
-    for (const key of keysToLoad) loadedKeysRef.current.add(key);
+    for (const key of keysToLoad) inflightKeysRef.current.add(key);
 
-    void (async () => {
-      for (const key of keysToLoad) {
-        if (cancelled) break;
+    const maxResident = Math.max(16, preloadAhead * 3 + 8);
+    const pageIndexByKey = new Map<string, number>();
+    for (let i = 0; i < pages.length; i += 1) pageIndexByKey.set(pages[i], i);
+
+    let cursor = 0;
+    const workerCount = Math.min(2, keysToLoad.length);
+    const runWorker = async () => {
+      while (!cancelled && cursor < keysToLoad.length) {
+        const key = keysToLoad[cursor];
+        cursor += 1;
         try {
           const img = await mangaPageImage(repoId, fileId, key, chapterKey, 1800);
-          if (cancelled) break;
-          setPageUrls((prev) => ({ ...prev, [key]: assetUrl(img.path) }));
+          inflightKeysRef.current.delete(key);
+          if (cancelled) return;
+          loadedKeysRef.current.add(key);
+          const url = assetUrl(img.path);
+          setPageUrls((prev) => {
+            const next: Record<string, string> = { ...prev, [key]: url };
+            const keys = Object.keys(next);
+            if (keys.length > maxResident) {
+              keys.sort((a, b) => {
+                const da = Math.abs((pageIndexByKey.get(a) ?? 0) - pageIndex);
+                const db = Math.abs((pageIndexByKey.get(b) ?? 0) - pageIndex);
+                return db - da;
+              });
+              const evictCount = keys.length - maxResident;
+              for (let i = 0; i < evictCount; i += 1) {
+                const victim = keys[i];
+                delete next[victim];
+                loadedKeysRef.current.delete(victim);
+              }
+            }
+            return next;
+          });
         } catch {
-          loadedKeysRef.current.delete(key);
+          inflightKeysRef.current.delete(key);
         }
       }
-    })();
+    };
+    for (let i = 0; i < workerCount; i += 1) {
+      void runWorker();
+    }
     return () => {
       cancelled = true;
+      for (let i = cursor; i < keysToLoad.length; i += 1) {
+        inflightKeysRef.current.delete(keysToLoad[i]);
+      }
     };
-  }, [repoId, fileId, chapterKey, pages, currentVisible, pageIndex, mode, preloadAhead]);
+  }, [foreground, repoId, fileId, chapterKey, pages, currentVisible, pageIndex, mode, preloadAhead]);
 
   // 进度防抖持久化。
   useEffect(() => {
@@ -349,9 +426,16 @@ export function MangaReaderPanel({ api: panelApi }: MangaReaderPanelProps = {}):
 
   const handlePointerMove = useCallback((e: PointerEvent<HTMLElement>) => {
     if (!dragRef.current) return;
-    setPan({
+    pendingPanRef.current = {
       x: dragRef.current.originX + (e.clientX - dragRef.current.startX),
       y: dragRef.current.originY + (e.clientY - dragRef.current.startY),
+    };
+    if (panRafRef.current !== null) return;
+    panRafRef.current = window.requestAnimationFrame(() => {
+      panRafRef.current = null;
+      const next = pendingPanRef.current;
+      pendingPanRef.current = null;
+      if (next) setPan(next);
     });
   }, []);
 
@@ -417,7 +501,9 @@ export function MangaReaderPanel({ api: panelApi }: MangaReaderPanelProps = {}):
   };
 
   const handleRootMouseMove = useCallback((e: MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
+    const cached = rootRectRef.current;
+    const rect = cached ?? e.currentTarget.getBoundingClientRect();
+    if (!cached) rootRectRef.current = { top: rect.top, bottom: rect.bottom };
     const next = e.clientY - rect.top <= 48 || rect.bottom - e.clientY <= 52;
     setEdgeHovered((prev) => (prev === next ? prev : next));
   }, []);

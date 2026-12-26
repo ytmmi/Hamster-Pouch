@@ -27,6 +27,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 
 import * as api from "../shared/api";
 import { errorTextOf } from "../shared/api/response";
+import { usePanelForeground } from "../shared/panelForeground";
 import { usePanelSettingValue } from "../shared/settingValue";
 import { getMediaSortSession, subscribeMediaSort } from "../core/mediaSortStore";
 import type { FileItem } from "../shared/types";
@@ -70,7 +71,9 @@ export function usePlayableQueue(
   app: AppContextValue,
   panelApi: PanelRenderCtx["api"] | undefined,
   kind: QueueKind,
+  enabled = true,
 ): PlayableQueue {
+  const foreground = usePanelForeground(panelApi);
   const { repoId, albumId, sourceId, dirPath, refreshKey, selectedFile, status, t } = app;
   const [rawFiles, setRawFiles] = useState<FileItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -92,6 +95,9 @@ export function usePlayableQueue(
   const sortDir = sortSession.dir ?? (isSortDirection(defaultSortDir) ? defaultSortDir : "asc");
 
   useEffect(() => {
+    if (!enabled || !foreground) {
+      return;
+    }
     // `"any"` 时不做类型过滤：一条队列里音频与视频按媒体预览的顺序混排。
     const keepKind = (items: FileItem[]) =>
       kind === "any"
@@ -164,7 +170,7 @@ export function usePlayableQueue(
     return () => {
       if (generationRef.current === generation) generationRef.current += 1;
     };
-  }, [repoId, albumId, sourceId, dirPath, refreshKey, kind]);
+  }, [repoId, albumId, sourceId, dirPath, refreshKey, kind, enabled, foreground]);
 
   const files = useMemo(
     () => sortFiles(rawFiles, sortKey, sortDir),

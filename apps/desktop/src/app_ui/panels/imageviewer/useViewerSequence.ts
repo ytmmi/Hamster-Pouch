@@ -32,6 +32,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 
 import * as api from "../../shared/api";
 import { errorTextOf } from "../../shared/api/response";
+import { usePanelForeground } from "../../shared/panelForeground";
 import { usePanelSettingValue } from "../../shared/settingValue";
 import {
   getMediaSortSession,
@@ -188,12 +189,17 @@ export function useViewerSequence(
   app: AppContextValue,
   panelApi?: PanelRenderCtx["api"],
 ): ViewerSequence {
+  const foreground = usePanelForeground(panelApi);
   const { repoId, albumId, sourceId, dirPath, refreshKey, selectedFile, status, t } = app;
   const [rawFiles, setRawFiles] = useState<FileItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [truncated, setTruncated] = useState(false);
+  const [fgReloadTick, setFgReloadTick] = useState(0);
   /** 取数世代号：后台翻页可能上百次往返，旧世代必须在下一个检查点自行退出。 */
   const generationRef = useRef(0);
+  const foregroundRef = useRef(foreground);
+  foregroundRef.current = foreground;
+  const dirtyRef = useRef(false);
   // 状态回调只要"最新实现"，不进重载依赖（否则宿主上下文一换身份就重取整个来源）。
   const statusRef = useRef(status);
   statusRef.current = status;
@@ -210,11 +216,17 @@ export function useViewerSequence(
 
   useEffect(() => {
     if (!repoId) {
+      dirtyRef.current = false;
       setRawFiles([]);
       setTruncated(false);
       setLoading(false);
       return;
     }
+    if (!foregroundRef.current) {
+      dirtyRef.current = true;
+      return;
+    }
+    dirtyRef.current = false;
     const generation = ++generationRef.current;
     const isCancelled = () => generationRef.current !== generation;
     // 换来源先清旧序列：新来源第一页到达前不挂着上一个相册的缩略图
@@ -253,6 +265,51 @@ export function useViewerSequence(
       if (generationRef.current === generation) generationRef.current += 1;
     };
   }, [repoId, albumId, sourceId, dirPath, refreshKey]);
+
+  // 后台期间来源变化被冻结，回到前台时补一次刷新（保持上方主 effect 依赖列表与门禁一致）。
+  useEffect(() => {
+    if (foreground && dirtyRef.current && repoId) {
+      dirtyRef.current = false;
+      setFgReloadTick((n) => n + 1);
+    }
+  }, [foreground, repoId]);
+
+  useEffect(() => {
+    if (fgReloadTick === 0 || !repoId || !foreground) return;
+    const generation = ++generationRef.current;
+    const isCancelled = () => generationRef.current !== generation;
+    setLoading(true);
+    setTruncated(false);
+    void (async () => {
+      try {
+        const result = await loadViewerFiles(
+          { repoId, albumId, sourceId, dirPath },
+          {
+            onFirstPage: (files) => {
+              if (!isCancelled()) setRawFiles(files);
+            },
+            isCancelled,
+          },
+        );
+        if (isCancelled()) return;
+        setRawFiles(result.files);
+        setTruncated(result.truncated);
+      } catch (e) {
+        if (isCancelled()) return;
+        setRawFiles([]);
+        setTruncated(false);
+        statusRef.current(
+          tRef.current("imageviewer.sequenceFailed", { err: errorTextOf(tRef.current, e) }),
+          "error",
+        );
+      } finally {
+        if (!isCancelled()) setLoading(false);
+      }
+    })();
+    return () => {
+      if (generationRef.current === generation) generationRef.current += 1;
+    };
+  }, [fgReloadTick, repoId, albumId, sourceId, dirPath, foreground]);
 
   // 与媒体预览同一个纯函数、同一份有效排序（缺陷 0039）：不得在这里另写比较器。
   const files = useMemo(

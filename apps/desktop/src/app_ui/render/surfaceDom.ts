@@ -88,6 +88,14 @@ export function createDomSurface(
     if (el && el.parentNode) el.parentNode.removeChild(el);
   }
 
+  let scheduledTarget: DomContent | null = null;
+  const flushView = (): void => {
+    const target = scheduledTarget;
+    scheduledTarget = null;
+    if (disposed || !target || !target.el.isConnected) return;
+    applyGeometry(target);
+  };
+
   return {
     backend: "dom",
     mount(nextHost: HTMLElement): void {
@@ -150,10 +158,8 @@ export function createDomSurface(
       if (!target) return;
       target.view = nextView;
       // 复用共享调度器：同一帧内多次滚轮只写一次样式（写样式本身很便宜，但读-写交错会掉帧）。
-      scheduleFrame(() => {
-        if (disposed || !target.el.isConnected) return;
-        applyGeometry(target);
-      });
+      scheduledTarget = target;
+      scheduleFrame(flushView);
     },
     setVisible(nextVisible: boolean): void {
       if (disposed) return;

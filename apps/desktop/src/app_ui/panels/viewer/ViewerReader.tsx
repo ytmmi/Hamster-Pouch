@@ -46,13 +46,25 @@ export function ViewerReader(): JSX.Element {
   const app = useApp();
   const { pages, loading, error, hasMore, loadMore } = useViewerBookContent();
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState(0);
+  const [metrics, setMetrics] = useState({ width: 0, viewHeight: 0 });
+  const { width, viewHeight } = metrics;
 
-  /** 面板宽度（分栏与字号都按它自适应）；`ResizeObserver` 跟随面板尺寸变化。 */
+  /** 单一 ResizeObserver 同时测量可用宽与内容高（避免双 observer 与随字号反复重建）。 */
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const measure = () => setWidth(el.clientWidth);
+    const measure = () => {
+      const nextWidth = el.clientWidth;
+      const computed = getComputedStyle(el);
+      const padY =
+        (parseFloat(computed.paddingTop) || 0) + (parseFloat(computed.paddingBottom) || 0);
+      const nextHeight = Math.max(0, el.clientHeight - padY);
+      setMetrics((prev) =>
+        prev.width === nextWidth && prev.viewHeight === nextHeight
+          ? prev
+          : { width: nextWidth, viewHeight: nextHeight },
+      );
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -78,44 +90,6 @@ export function ViewerReader(): JSX.Element {
    */
   const columns = isPdf ? 1 : readerColumns(width);
   const fontSize = readerFontSize(width);
-
-  /**
-   * 阅读区**实测高度**（px）——图片"按容器高封顶"要用它，见下面的 `--vr-page-h`。
-   *
-   * ## 为什么需要它（需求 3 + 需求 5 的交叉点）
-   *
-   * koodo-reader 的图片排版只有一条硬规则（内核 `koodit` 的
-   * `src/utils/layoutUtil.ts` 的 `handleImageSize()`）：图片按可用父容器等比缩放，
-   * 且**当按宽度算出的最大高超过容器高时，改按容器高再缩一档**——它的图片
-   * **宁可缩小，也不跨页/跨栏被切断**。全仓 `break-before|page-break-before`
-   * **0 命中**：koodo 没有任何"图片独占一页"的分页符机制（"单独看大图"是点击后的
-   * 弹层 UI，不是排版）。
-   *
-   * 我们照这条口径复刻，就能让"图片放不下当前栏 ⇒ 整张图连同图注被推到下一栏"成为
-   * **自然结果**（`break-inside: avoid` + 高度封顶），而**不引入** koodo 没有的
-   * 分页符。封顶用的"容器高"就是本阅读区的内容高：查看器的滚动区没有固定纸张高，
-   * 因此用它自己的可视高（去掉上下内边距）。
-   *
-   * 取数用 `ResizeObserver` 实测（与上面分栏同一条路径，不另立第二个 observer）：
-   * 面板一改尺寸，`width` 与高度一起重测；改字号也会改变内容高，所以 `fontSize`
-   * 变化时补测一次。
-   */
-  const [viewHeight, setViewHeight] = useState(0);
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const measure = () => {
-      const computed = getComputedStyle(el);
-      const padY =
-        (parseFloat(computed.paddingTop) || 0) + (parseFloat(computed.paddingBottom) || 0);
-      setViewHeight(Math.max(0, el.clientHeight - padY));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-    // 字号变化会让内容高变化；`ResizeObserver` 只跟盒子，因此显式补一次。
-  }, [fontSize]);
 
   const style = useMemo(
     () =>

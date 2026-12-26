@@ -477,6 +477,20 @@ export function ImageViewerPanel({ api: panelApi }: ImageViewerPanelProps = {}):
   /** 图像已超出舞台 → 可拖动平移、且需要导航器。 */
   const pannable = natural !== null && isOverflowing(transform, natural, viewport);
   const showNavigator = settings.navigatorEnabled && Boolean(url) && natural !== null && pannable;
+  const [navThumbUrl, setNavThumbUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!showNavigator || !foreground || !repoId || !shown?.fileId) {
+      setNavThumbUrl(null);
+      return;
+    }
+    let cancelled = false;
+    void resolveThumbUrl(repoId, shown.fileId, 320).then((thumb) => {
+      if (!cancelled) setNavThumbUrl(thumb);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showNavigator, foreground, repoId, shown?.fileId]);
   const stackFilmstrip =
     settings.filmstripEnabled && !isFilmstripVertical(settings.filmstripPosition);
 
@@ -531,6 +545,7 @@ export function ImageViewerPanel({ api: panelApi }: ImageViewerPanelProps = {}):
             showNavigator && url && natural ? (
               <ViewerNavigator
                 url={url}
+                thumbUrl={navThumbUrl}
                 natural={natural}
                 viewport={viewport}
                 transform={transform}

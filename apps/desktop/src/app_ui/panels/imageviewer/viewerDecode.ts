@@ -37,10 +37,17 @@ export async function decodeImageSize(url: string, timeoutMs = 10000): Promise<S
     probe.src = url;
     const decoded = probe.decode();
     if (timeoutMs > 0) {
-      await Promise.race([
-        decoded,
-        new Promise((resolve) => setTimeout(resolve, timeoutMs)),
-      ]);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          decoded,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, timeoutMs);
+          }),
+        ]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
     } else {
       await decoded;
     }

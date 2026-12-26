@@ -222,29 +222,33 @@ export function useImageSurface(
   }
   const runtime = runtimeRef.current;
 
-  // 阶梯：偏好 = dom/canvas2d 时根本不探测 GPU（省掉最长 2 s 的无谓等待）。
+  // 阶梯：偏好 = dom/canvas2d 或 auto（当前图片表面无 WebGPU 后端）时跳过 64 MiB 微基准探测。
   const preference = options.preference;
   useEffect(() => {
     let cancelled = false;
+    const applyLadder = (ladder: Backend[]) => {
+      runtime.state.ladder = ladder;
+      if (runtime.state.mounted && ladder[0] !== runtime.state.backend) {
+        activate(runtime, ladder);
+      }
+    };
     if (preference === "dom") {
-      runtime.state.ladder = ["dom"];
+      applyLadder(["dom"]);
       return;
     }
-    if (preference === "canvas2d") {
-      runtime.state.ladder = ["canvas2d", "dom"];
+    if (preference === "canvas2d" || preference === "auto") {
+      applyLadder(["canvas2d", "dom"]);
       return;
     }
     const known = cachedCapabilityReport();
     if (known) {
-      runtime.state.ladder = decideBackends(known, preference);
+      applyLadder(decideBackends(known, preference));
       return;
     }
     runtime.state.ladder = ["dom"];
     void ensureCapabilityReport().then((report) => {
       if (cancelled) return;
-      const ladder = decideBackends(report, preference);
-      runtime.state.ladder = ladder;
-      if (ladder[0] !== runtime.state.backend) activate(runtime, ladder);
+      applyLadder(decideBackends(report, preference));
     });
     return () => {
       cancelled = true;

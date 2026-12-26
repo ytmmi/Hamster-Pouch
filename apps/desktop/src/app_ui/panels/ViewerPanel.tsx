@@ -42,6 +42,7 @@ import { useApp } from "../core/AppContext";
 import type { PanelRenderCtx } from "../core/panelRegistry";
 import { resolveMediaUrlOutcome } from "../shared/mediaUrl";
 import { needsPreview, resolvePreviewUrl } from "../shared/previewUrl";
+import { usePanelForeground } from "../shared/panelForeground";
 import { usePanelSwitch } from "../shared/settingValue";
 import { ViewerReader } from "./viewer/ViewerReader";
 
@@ -75,6 +76,9 @@ export interface ViewerPanelProps {
 
 export function ViewerPanel({ api: panelApi }: ViewerPanelProps = {}): JSX.Element {
   const app = useApp();
+  const foreground = usePanelForeground(panelApi);
+  const appRef = useRef(app);
+  appRef.current = app;
   const showInfoBar = usePanelSwitch(VIEWER_PANEL_ID, "infoBarEnabled", { api: panelApi });
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -89,6 +93,7 @@ export function ViewerPanel({ api: panelApi }: ViewerPanelProps = {}): JSX.Eleme
     positionMs: 0,
   });
   const audioRef = useRef<HTMLAudioElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
 
   const file = app.selectedFile;
   /**
@@ -97,13 +102,21 @@ export function ViewerPanel({ api: panelApi }: ViewerPanelProps = {}): JSX.Eleme
    */
   const bookMode = isBookMedia(file);
 
+  // 切换到后台页签/窗口隐藏时主动暂停内嵌音视频
   useEffect(() => {
+    if (foreground) return;
+    audioRef.current?.pause();
+    videoRef.current?.pause();
+  }, [foreground]);
+
+  useEffect(() => {
+    if (!foreground) return;
     let cancelled = false;
     setUrl(null);
     setFailed(false);
     // 换文件即重置音频读数：不然切到下一首时波形游标还停在上一首的位置。
     setAudioMeta({ durationMs: null, positionMs: 0 });
-    const selected = app.selectedFile;
+    const selected = appRef.current.selectedFile;
     // "书"没有"取图"这一步：直接跳过（否则会白发一次 file.path / preview.get）。
     const repoId = app.repoId;
     if (!repoId || !selected || isBookMedia(selected)) return;
@@ -125,8 +138,8 @@ export function ViewerPanel({ api: panelApi }: ViewerPanelProps = {}): JSX.Eleme
       } else {
         setFailed(true);
         if (outcome.error) {
-          app.status(
-            app.t("viewer.previewFailed", { err: errorTextOf(app.t, outcome.error) }),
+          appRef.current.status(
+            appRef.current.t("viewer.previewFailed", { err: errorTextOf(appRef.current.t, outcome.error) }),
             "error",
           );
         }
@@ -135,7 +148,7 @@ export function ViewerPanel({ api: panelApi }: ViewerPanelProps = {}): JSX.Eleme
     return () => {
       cancelled = true;
     };
-  }, [app, app.repoId, app.selectedFile]);
+  }, [app.repoId, file?.id, file?.relative_path, file?.media_type, foreground]);
 
   return (
     <div className="panel viewer-panel">
@@ -177,7 +190,7 @@ export function ViewerPanel({ api: panelApi }: ViewerPanelProps = {}): JSX.Eleme
                 />
               )}
               {!failed && url && file.media_type === "video" && (
-                <video src={url} controls preload="metadata" />
+                <video ref={videoRef} src={url} controls preload="metadata" />
               )}
               {!failed && url && file.media_type === "audio" && (
                 /* 音频舞台：`<audio controls>` + **后端波形图**（2026-10-17 / D115）。

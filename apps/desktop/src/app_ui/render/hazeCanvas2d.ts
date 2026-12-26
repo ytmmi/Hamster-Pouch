@@ -109,7 +109,25 @@ export async function createHazeCanvas2dRenderer(
   let destroyed = false;
   let dirty = true;
   let lastDrawAt = -Infinity;
+  let cachedCssW = canvas.clientWidth || 1;
+  let cachedCssH = canvas.clientHeight || 1;
+  let lastWantW = 0;
+  let lastWantH = 0;
   const startedAt = performance.now();
+
+  const resizeObserver =
+    typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver((entries) => {
+          const rect = entries[0]?.contentRect;
+          const nextW = rect ? rect.width || 1 : canvas.clientWidth || 1;
+          const nextH = rect ? rect.height || 1 : canvas.clientHeight || 1;
+          if (Math.abs(nextW - cachedCssW) < 0.5 && Math.abs(nextH - cachedCssH) < 0.5) return;
+          cachedCssW = nextW;
+          cachedCssH = nextH;
+          dirty = true;
+        })
+      : null;
+  resizeObserver?.observe(canvas);
 
   const syncTintedColors = (): void => {
     const key = current.colors.slice(0, 3).join("|");
@@ -135,16 +153,16 @@ export async function createHazeCanvas2dRenderer(
 
   const renderAt = (now: number, force = false): void => {
     if (destroyed) return;
-    const cssW = canvas.clientWidth || 1;
-    const cssH = canvas.clientHeight || 1;
-    const [wantW, wantH] = computeHazeRenderSize(cssW, cssH, HAZE_C2D_MAX_SCALE, HAZE_C2D_MAX_EDGE);
-    const resized = canvas.width !== wantW || canvas.height !== wantH;
-    if (!force && !dirty && !resized && now - lastDrawAt < HAZE_C2D_FRAME_INTERVAL_MS) {
+    if (!force && !dirty && now - lastDrawAt < HAZE_C2D_FRAME_INTERVAL_MS) {
       return;
     }
+    const [wantW, wantH] = computeHazeRenderSize(cachedCssW, cachedCssH, HAZE_C2D_MAX_SCALE, HAZE_C2D_MAX_EDGE);
+    const resized = wantW !== lastWantW || wantH !== lastWantH || canvas.width !== wantW || canvas.height !== wantH;
     lastDrawAt = now;
     dirty = false;
     if (resized) {
+      lastWantW = wantW;
+      lastWantH = wantH;
       canvas.width = wantW;
       canvas.height = wantH;
     }
@@ -221,6 +239,9 @@ export async function createHazeCanvas2dRenderer(
       destroyed = true;
       running = false;
       if (raf) cancelAnimationFrame(raf);
+      resizeObserver?.disconnect();
+      canvas.width = 0;
+      canvas.height = 0;
       for (const pair of tinted) {
         for (const c of pair) {
           c.width = 0;

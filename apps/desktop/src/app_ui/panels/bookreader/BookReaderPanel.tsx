@@ -33,6 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type Mouse
 import { useApp } from "../../core/AppContext";
 import { getBookReadRequest, subscribeBookRead } from "../../core/bookReadStore";
 import { workProfile, workRecordReading } from "../../shared/api";
+import { usePanelForeground } from "../../shared/panelForeground";
 import type { PanelRenderCtx } from "../../core/panelRegistry";
 import "./bookReaderExtra.css";
 import { clampPdfZoom, nextPdfRotation, type PdfRotation } from "./pdfControls";
@@ -133,6 +134,7 @@ function countBlockChars(blocks: BookBlockItem[]): number {
 
 export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): JSX.Element {
   const app = useApp();
+  const foreground = usePanelForeground(panelApi);
   const t = app.t;
   const handle = useReaderSettings(panelApi);
   const settings = handle.settings;
@@ -142,6 +144,7 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
   const identity = useReaderBookIdentity(app.repoId, app.selectedFile);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const rootRectRef = useRef<{ top: number; bottom: number } | null>(null);
   /** 左侧内置面板当前标签。两栏统一开合，默认展示目录与阅读选项。 */
   const [leftTab, setLeftTab] = useState<ReaderTab>("toc");
   const [railsOpen, setRailsOpen] = useState(false);
@@ -181,6 +184,21 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
     resumedFileRef.current = null;
   }, [fileId]);
 
+  // 缓存根节点上下边界，避免每次 mousemove 触发同步 getBoundingClientRect
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      rootRectRef.current = { top: rect.top, bottom: rect.bottom };
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // 订阅来自图书档案（bookprofile）的打开请求。
   useEffect(() => {
     const apply = () => {
@@ -194,7 +212,7 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
       sessionStartRef.current = Date.now();
     };
     return subscribeBookRead(apply);
-  }, [book]);
+  }, [book.jumpTo]);
 
   // 自动续读：若无显式打开请求游标，读取档案中保存的 `cursor:` 精确位置。
   useEffect(() => {
@@ -221,18 +239,21 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
     return () => {
       cancelled = true;
     };
-  }, [app.repoId, fileId, book]);
+  }, [app.repoId, fileId, book.jumpTo]);
 
   const displayedPages = useMemo(
     () => convertBookPages(book.pages, settings.zhConvert),
     [book.pages, settings.zhConvert],
   );
 
-  // 阅读时长每一分钟刷新一次（30s 一跳，保证跨分钟时最多晚 30s 更新）。
+  const isBook = isBookMediaType(file?.media_type);
+
+  // 阅读时长每一分钟刷新一次（仅前台且正在阅读图书时运行）。
   useEffect(() => {
+    if (!foreground || !isBook || !fileId) return;
     const timer = window.setInterval(() => setClock(Date.now()), 30_000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [foreground, isBook, fileId]);
 
   // 全屏状态跟随浏览器（用户按 Esc 退出全屏时按钮文案必须跟着变）。
   useEffect(() => {
@@ -282,7 +303,6 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
     });
   }, [app, t]);
 
-  const isBook = isBookMediaType(file?.media_type);
   const first = book.pages[0];
   const last = book.pages[book.pages.length - 1];
   const format = first?.format ?? book.format;
@@ -471,7 +491,9 @@ export function BookReaderPanel({ api: panelApi }: BookReaderPanelProps = {}): J
   }, []);
 
   const handleRootMouseMove = useCallback((e: MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
+    const cached = rootRectRef.current;
+    const rect = cached ?? e.currentTarget.getBoundingClientRect();
+    if (!cached) rootRectRef.current = { top: rect.top, bottom: rect.bottom };
     const nearTop = e.clientY - rect.top <= 48;
     const nearBottom = rect.bottom - e.clientY <= 52;
     const next = nearTop || nearBottom;

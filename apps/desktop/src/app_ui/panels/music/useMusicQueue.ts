@@ -23,15 +23,14 @@ export function useMusicQueue(
   app: AppContextValue,
   panelApi?: PanelRenderCtx["api"],
 ): MusicQueue {
-  const fallback = usePlayableQueue(app, panelApi, "audio");
   const override = useMusicQueueOverride();
+  const hasOverride = Boolean(
+    app.repoId && override.repoId === app.repoId && override.files.length > 0,
+  );
+  const fallback = usePlayableQueue(app, panelApi, "audio", !hasOverride);
 
   return useMemo(() => {
-    if (
-      app.repoId &&
-      override.repoId === app.repoId &&
-      override.files.length > 0
-    ) {
+    if (hasOverride) {
       const files = [...override.files];
       const currentId = app.selectedFile?.id ?? null;
       const index = currentId ? files.findIndex((f) => f.id === currentId) : -1;
@@ -43,5 +42,5 @@ export function useMusicQueue(
       };
     }
     return fallback;
-  }, [app.repoId, app.selectedFile?.id, override.repoId, override.files, fallback]);
+  }, [hasOverride, app.selectedFile?.id, override.files, fallback]);
 }

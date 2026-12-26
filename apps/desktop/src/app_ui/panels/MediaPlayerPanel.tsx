@@ -17,6 +17,7 @@ import { formatClock, formatMs } from "./shared/time";
 import { clampVolume } from "./shared/volume";
 import { useDismissableLayer } from "../menu/useDismissableLayer";
 import { usePanelActivity } from "../shared/panelActivity";
+import { usePanelForeground } from "../shared/panelForeground";
 import { usePanelFocusOnActivate } from "../shared/panelFocus";
 import { usePanelSettingValue } from "../shared/settingValue";
 import { publishSettingChanged } from "../core/settingChangeStore";
@@ -53,7 +54,7 @@ import { buildVideoPipelineConfig } from "./player/playerPipelineConfig";
 import { usePlayerPipeline } from "./player/usePlayerPipeline";
 import { useSubtitleLoader } from "./player/useSubtitleLoader";
 import type { VideoPipelineConfig } from "../render/video/types";
-import { createPlayerCanvas, drawVideoFreezeFrame } from "../render/playerCanvas";
+import { createPlayerCanvas, drawVideoFreezeFrame, resetPlayerCanvas } from "../render/playerCanvas";
 
 export interface MediaPlayerPanelProps {
   /** dockview 面板 API；独立窗口宿主传替身（恒为激活）。 */
@@ -68,6 +69,7 @@ const SVG_FILTER_ID = "hp-player-svg-filter";
 
 export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.Element {
   const app = useApp();
+  const foreground = usePanelForeground(panelApi);
   const trackVideoPlayback = usePanelSettingValue("stats", "trackVideoPlayback", panelApi) !== false;
   const selectedIsAudio = app.selectedFile?.media_type === "audio";
   const playbackTracker = usePlaybackStatsTracker({
@@ -409,17 +411,20 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     };
   }, []);
 
-  // 选中变化 → 预载元数据（不出声）
+  // 选中变化 → 预载元数据（不出声；仅前台且为音视频文件时触发 ffprobe/session）
   useEffect(() => {
     const file = app.selectedFile;
-    if (!app.repoId || !file) {
+    if (!foreground || !app.repoId || !file) {
+      return;
+    }
+    if (file.media_type !== "video" && file.media_type !== "audio") {
       return;
     }
     if (loadedFileIdRef.current === file.id) {
       return;
     }
     void loadSourceForFile(file.id, false);
-  }, [app.repoId, app.selectedFile, loadSourceForFile]);
+  }, [foreground, app.repoId, app.selectedFile, loadSourceForFile]);
 
   // 冻结帧画布通过 render/playerCanvas.ts 统一创建（满足 check:render 规则 ⑧）
   useEffect(() => {
@@ -434,10 +439,17 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     host.appendChild(canvas);
     freezeCanvasRef.current = canvas;
     return () => {
+      resetPlayerCanvas(freezeCanvasRef.current);
       freezeCanvasRef.current = null;
       canvas.remove();
     };
   }, []);
+
+  useEffect(() => {
+    if (!freezeVisible || !foreground) {
+      resetPlayerCanvas(freezeCanvasRef.current);
+    }
+  }, [freezeVisible, foreground]);
 
   // 侧栏 160ms 进退场动画挂载管理
   useEffect(() => {
@@ -508,11 +520,12 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     eqEnabled: pSettings.eqEnabled,
     eqBandsDb,
     audioDelayMs,
+    visible: foreground,
   });
 
-  // 实时性能统计（仅在 OSD 开启或侧栏信息分组展开时采样）
+  // 实时性能统计（仅在 OSD 开启或侧栏信息分组展开且前台可见时采样）
   const statsActive = pSettings.showPerformanceOsd || (railOpen && settingsHandle.railSections.stats);
-  const runtimeStats = usePlayerStats(videoRef, statsActive, videoUrl);
+  const runtimeStats = usePlayerStats(videoRef, statsActive, videoUrl, foreground);
 
   useDismissableLayer({
     active: volumeOpen,
@@ -700,7 +713,7 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
     hostRef: gpuHostRef,
     videoRef,
     active: !isAudio && Boolean(videoUrl),
-    visible: Boolean(panelApi.isVisible),
+    visible: foreground,
     videoKey: videoUrl,
     config: pipelineConfig,
   });
@@ -935,6 +948,7 @@ export function MediaPlayerPanel({ api: panelApi }: MediaPlayerPanelProps): JSX.
               subtitleOpacity={pSettings.subtitleOpacity}
               subtitleBgOpacity={pSettings.subtitleBgOpacity}
               streamOffsetSec={streamOffsetSec}
+              visible={foreground}
             />
           )}
 

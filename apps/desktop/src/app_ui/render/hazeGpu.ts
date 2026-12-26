@@ -98,7 +98,7 @@ export async function createHazeGpuRenderer(
 
   let device: GpuDeviceLike;
   try {
-    const adapter = (await requestPreferredAdapter(gpu, "high_performance")) as GpuAdapterLike | null;
+    const adapter = (await requestPreferredAdapter(gpu, "low_power")) as GpuAdapterLike | null;
     if (!adapter) return null;
     device = (await adapter.requestDevice()) as GpuDeviceLike;
   } catch {
@@ -185,8 +185,26 @@ export async function createHazeGpuRenderer(
   let destroyed = false;
   let dirty = true;
   let lastDrawAt = -Infinity;
+  let cachedCssW = canvas.clientWidth || 1;
+  let cachedCssH = canvas.clientHeight || 1;
+  let lastWantW = 0;
+  let lastWantH = 0;
   const startedAt = performance.now();
   const uniformData = new Float32Array(UNIFORM_FLOATS);
+
+  const resizeObserver =
+    typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver((entries) => {
+          const rect = entries[0]?.contentRect;
+          const nextW = rect ? rect.width || 1 : canvas.clientWidth || 1;
+          const nextH = rect ? rect.height || 1 : canvas.clientHeight || 1;
+          if (Math.abs(nextW - cachedCssW) < 0.5 && Math.abs(nextH - cachedCssH) < 0.5) return;
+          cachedCssW = nextW;
+          cachedCssH = nextH;
+          dirty = true;
+        })
+      : null;
+  resizeObserver?.observe(canvas);
 
   const writeUniforms = (elapsedMs: number, pixelW: number, pixelH: number): void => {
     const layers = current.layersPerCluster ?? 2;
@@ -250,16 +268,16 @@ export async function createHazeGpuRenderer(
 
   const renderAt = (now: number, force = false): void => {
     if (destroyed) return;
-    const cssW = canvas.clientWidth || 1;
-    const cssH = canvas.clientHeight || 1;
-    const [wantW, wantH] = computeHazeRenderSize(cssW, cssH);
-    const resized = canvas.width !== wantW || canvas.height !== wantH;
-    if (!force && !dirty && !resized && now - lastDrawAt < HAZE_GPU_FRAME_INTERVAL_MS) {
+    if (!force && !dirty && now - lastDrawAt < HAZE_GPU_FRAME_INTERVAL_MS) {
       return;
     }
+    const [wantW, wantH] = computeHazeRenderSize(cachedCssW, cachedCssH);
+    const resized = wantW !== lastWantW || wantH !== lastWantH || canvas.width !== wantW || canvas.height !== wantH;
     lastDrawAt = now;
     dirty = false;
     if (resized) {
+      lastWantW = wantW;
+      lastWantH = wantH;
       canvas.width = wantW;
       canvas.height = wantH;
     }
@@ -326,6 +344,14 @@ export async function createHazeGpuRenderer(
       destroyed = true;
       running = false;
       if (raf) cancelAnimationFrame(raf);
+      resizeObserver?.disconnect();
+      try {
+        (context as unknown as { unconfigure?: () => void }).unconfigure?.();
+      } catch {
+        /* 忽略反配置异常 */
+      }
+      canvas.width = 0;
+      canvas.height = 0;
       noiseTexture.destroy();
       uniformBuffer.destroy();
       device.destroy();

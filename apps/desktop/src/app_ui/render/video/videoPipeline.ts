@@ -127,7 +127,11 @@ export function createVideoPipeline(
   const pacer = createFramePacer(config.probedFps);
   let rvfcHandle = 0;
   let rafHandle = 0;
+  let pausedRenderRaf = 0;
   let initInFlight = false;
+  let contextUnconfigured = false;
+  let cachedHostWidth = Math.max(1, host.clientWidth || 1);
+  let cachedHostHeight = Math.max(1, host.clientHeight || 1);
   let lastStructuralKey = "";
   let lastNumericKey = "";
   let lastTelemetryEmitMs = 0;
@@ -264,6 +268,46 @@ export function createVideoPipeline(
       window.cancelAnimationFrame(rafHandle);
       rafHandle = 0;
     }
+    if (pausedRenderRaf) {
+      window.cancelAnimationFrame(pausedRenderRaf);
+      pausedRenderRaf = 0;
+    }
+  };
+
+  const isVideoPlaying = (): boolean => !video.paused && !video.ended;
+
+  const syncCanvasSize = (): { cw: number; ch: number } => {
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const cssW = cachedHostWidth;
+    const cssH = cachedHostHeight;
+    const cw = Math.max(1, Math.round(cssW * dpr));
+    const ch = Math.max(1, Math.round(cssH * dpr));
+    if (canvas && (canvas.width !== cw || canvas.height !== ch)) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+    return { cw, ch };
+  };
+
+  const releaseEnhanceStagesForConfig = (cfg: VideoPipelineConfig) => {
+    if (cfg.superResEngine !== "anime4k" && anime4kStage) {
+      anime4kStage.destroy();
+      anime4kStage = null;
+    }
+    if (cfg.superResEngine !== "general" && generalStage) {
+      generalStage.destroy();
+      generalStage = null;
+    }
+  };
+
+  const ensureEnhanceStagesForConfig = (cfg: VideoPipelineConfig) => {
+    if (!device) return;
+    if (cfg.superResEngine === "anime4k" && midFormat === "rgba16float" && !anime4kStage) {
+      anime4kStage = createAnime4kStage(device);
+    }
+    if (cfg.superResEngine === "general" && !generalStage) {
+      generalStage = createGeneralEnhanceStage(device, midFormat);
+    }
   };
 
   const ensureSourceRing = (sw: number, sh: number): boolean => {
@@ -303,20 +347,12 @@ export function createVideoPipeline(
     return mixedTex;
   };
 
-  const syncCanvasSize = (): { cw: number; ch: number } => {
-    const dpr = Math.max(1, window.devicePixelRatio || 1);
-    const cssW = Math.max(1, host.clientWidth || 1);
-    const cssH = Math.max(1, host.clientHeight || 1);
-    const cw = Math.max(1, Math.round(cssW * dpr));
-    const ch = Math.max(1, Math.round(cssH * dpr));
-    if (canvas && (canvas.width !== cw || canvas.height !== ch)) {
-      canvas.width = cw;
-      canvas.height = ch;
-    }
-    return { cw, ch };
-  };
-
-  const ingestVideoFrame = (advanceSlot: boolean, nowMs?: number, meta?: RvfcMeta): boolean => {
+  const ingestVideoFrame = (
+    advanceSlot: boolean,
+    nowMs?: number,
+    meta?: RvfcMeta,
+    sharedEncoder?: ReturnType<GpuDeviceLike["createCommandEncoder"]>,
+  ): boolean => {
     if (destroyed || !device || !pDeband || !uDeband || !linearSampler) return false;
     if (typeof device.importExternalTexture !== "function") return false;
     if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) return false;
@@ -343,7 +379,7 @@ export function createVideoPipeline(
           { binding: 2, resource: { buffer: uDeband } },
         ],
       });
-      const encoder = device.createCommandEncoder();
+      const encoder = sharedEncoder ?? device.createCommandEncoder();
       const pass1 = encoder.beginRenderPass({
         colorAttachments: [{ view: targetTex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
       });
@@ -351,7 +387,9 @@ export function createVideoPipeline(
       pass1.setBindGroup(0, bgDeband);
       pass1.draw(3);
       pass1.end();
-      device.queue.submit([encoder.finish()]);
+      if (!sharedEncoder) {
+        device.queue.submit([encoder.finish()]);
+      }
 
       if (advanceSlot) {
         hasPrevFrame = hasCurrFrame;
@@ -379,6 +417,7 @@ export function createVideoPipeline(
     pacingState: VideoPacingState,
     metrics: TelemetryPacingMetrics,
     overrideTarget?: GpuTextureLike,
+    sharedEncoder?: ReturnType<GpuDeviceLike["createCommandEncoder"]>,
   ): boolean => {
     if (destroyed || !device || !context || !canvas || !pScale || !pPost || !pTemporal) return false;
     if (!uTemporal || !uScaleH || !uScaleV || !uPost || !blueNoiseTex || !linearSampler) return false;
@@ -425,7 +464,7 @@ export function createVideoPipeline(
             : 255;
 
     try {
-      const encoder = device.createCommandEncoder();
+      const encoder = sharedEncoder ?? device.createCommandEncoder();
       const useBlend = !overrideTarget && hasPrevFrame && Boolean(prevTex) && mixAlpha > 0.01 && mixAlpha < 0.99;
       let inputTex: GpuTextureLike = currTex;
 
@@ -681,8 +720,27 @@ export function createVideoPipeline(
   };
 
   const redrawSingleFrame = () => {
+    if (destroyed || !visible || !device || !needsGpuPipeline(config)) return;
+    if (config.framePacingMode === "off" && typeof device.createCommandEncoder === "function") {
+      const sharedEncoder = device.createCommandEncoder();
+      if (!ingestVideoFrame(false, undefined, undefined, sharedEncoder)) return;
+      if (!presentFrame(1, "off", zeroMetrics(), undefined, sharedEncoder)) {
+        // Fallback: commit nothing invalid
+      }
+      return;
+    }
     if (!ingestVideoFrame(false)) return;
     presentFrame(1, config.framePacingMode === "off" ? "off" : "locked", zeroMetrics());
+  };
+
+  const scheduleSinglePausedRender = () => {
+    if (destroyed || !visible || !device || !needsGpuPipeline(config)) return;
+    if (pausedRenderRaf) return;
+    pausedRenderRaf = window.requestAnimationFrame(() => {
+      pausedRenderRaf = 0;
+      if (destroyed || !visible || !device || !needsGpuPipeline(config)) return;
+      redrawSingleFrame();
+    });
   };
 
   const startRafLoopIfNeeded = () => {
@@ -691,10 +749,25 @@ export function createVideoPipeline(
       restorePlaybackRate();
       return;
     }
+    if (!isVideoPlaying()) {
+      if (rafHandle) {
+        window.cancelAnimationFrame(rafHandle);
+        rafHandle = 0;
+      }
+      restorePlaybackRate();
+      return;
+    }
     if (rafHandle) return;
     const tick = (now: number) => {
       rafHandle = 0;
-      if (destroyed || !visible || !device || !needsGpuPipeline(config) || config.framePacingMode === "off") {
+      if (
+        destroyed ||
+        !visible ||
+        !device ||
+        !needsGpuPipeline(config) ||
+        config.framePacingMode === "off" ||
+        !isVideoPlaying()
+      ) {
         restorePlaybackRate();
         return;
       }
@@ -724,14 +797,19 @@ export function createVideoPipeline(
   };
 
   const scheduleNextRvfc = () => {
-    if (destroyed || !visible || !device || !needsGpuPipeline(config)) return;
+    if (destroyed || !visible || !device || !needsGpuPipeline(config) || !isVideoPlaying()) return;
     const v = video as RvfcVideoElement;
     if (typeof v.requestVideoFrameCallback === "function") {
       rvfcHandle = v.requestVideoFrameCallback((now, meta) => {
         rvfcHandle = 0;
-        const ok = ingestVideoFrame(true, now, meta);
-        if (ok && config.framePacingMode === "off") {
-          presentFrame(1, "off", zeroMetrics());
+        if (config.framePacingMode === "off") {
+          const sharedEncoder = device?.createCommandEncoder();
+          const ok = ingestVideoFrame(true, now, meta, sharedEncoder);
+          if (ok && sharedEncoder) {
+            presentFrame(1, "off", zeroMetrics(), undefined, sharedEncoder);
+          }
+        } else {
+          ingestVideoFrame(true, now, meta);
         }
         scheduleNextRvfc();
       });
@@ -747,8 +825,54 @@ export function createVideoPipeline(
   };
 
   const startLoops = () => {
+    if (!isVideoPlaying()) return;
     scheduleNextRvfc();
     startRafLoopIfNeeded();
+  };
+
+  const onVideoPlay = () => {
+    if (!visible || destroyed || !device || !needsGpuPipeline(config)) return;
+    startLoops();
+  };
+  const onVideoPauseOrEnd = () => {
+    stopLoops();
+    restorePlaybackRate();
+  };
+  const onVideoSeekOrData = () => {
+    if (!visible || destroyed || !device || !needsGpuPipeline(config)) return;
+    if (!isVideoPlaying()) {
+      scheduleSinglePausedRender();
+    }
+  };
+  video.addEventListener("play", onVideoPlay);
+  video.addEventListener("pause", onVideoPauseOrEnd);
+  video.addEventListener("ended", onVideoPauseOrEnd);
+  video.addEventListener("seeked", onVideoSeekOrData);
+  video.addEventListener("loadeddata", onVideoSeekOrData);
+
+  const resizeObserver =
+    typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver((entries) => {
+          const rect = entries[0]?.contentRect;
+          const nextW = Math.max(1, Math.round(rect ? rect.width : host.clientWidth || 1));
+          const nextH = Math.max(1, Math.round(rect ? rect.height : host.clientHeight || 1));
+          if (nextW === cachedHostWidth && nextH === cachedHostHeight) return;
+          cachedHostWidth = nextW;
+          cachedHostHeight = nextH;
+          if (visible && device && needsGpuPipeline(config) && !isVideoPlaying()) {
+            scheduleSinglePausedRender();
+          }
+        })
+      : null;
+  resizeObserver?.observe(host);
+
+  const detachObserversAndVideo = () => {
+    resizeObserver?.disconnect();
+    video.removeEventListener("play", onVideoPlay);
+    video.removeEventListener("pause", onVideoPauseOrEnd);
+    video.removeEventListener("ended", onVideoPauseOrEnd);
+    video.removeEventListener("seeked", onVideoSeekOrData);
+    video.removeEventListener("loadeddata", onVideoSeekOrData);
   };
 
   const fallbackToDom = (reason: string) => {
@@ -925,21 +1049,54 @@ export function createVideoPipeline(
       } else if (next.framePacingMode !== "off" && prevPacing === "off") {
         startRafLoopIfNeeded();
       }
-      redrawSingleFrame();
+      releaseEnhanceStagesForConfig(next);
+      ensureEnhanceStagesForConfig(next);
+      scheduleSinglePausedRender();
     },
     setVisible(nextVisible: boolean) {
+      if (visible === nextVisible) return;
       visible = nextVisible;
       if (!visible) {
         stopLoops();
         restorePlaybackRate();
+        destroyIntermediates();
+        anime4kStage?.destroy();
+        generalStage?.destroy();
+        anime4kStage = null;
+        generalStage = null;
+        if (context) {
+          try {
+            (context as unknown as { unconfigure?: () => void }).unconfigure?.();
+            contextUnconfigured = true;
+          } catch {
+            /* 忽略反配置异常 */
+          }
+        }
+        if (canvas) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
       } else if (device && needsGpuPipeline(config)) {
-        redrawSingleFrame();
-        startLoops();
+        if (context && contextUnconfigured) {
+          try {
+            context.configure({ device, format: swapFormat, alphaMode: "opaque" });
+            contextUnconfigured = false;
+          } catch {
+            /* 忽略 */
+          }
+        }
+        ensureEnhanceStagesForConfig(config);
+        syncCanvasSize();
+        if (isVideoPlaying()) {
+          startLoops();
+        } else {
+          scheduleSinglePausedRender();
+        }
       }
     },
     redrawPaused() {
-      if (device && visible && needsGpuPipeline(config)) {
-        redrawSingleFrame();
+      if (device && visible && needsGpuPipeline(config) && !isVideoPlaying()) {
+        scheduleSinglePausedRender();
       }
     },
     resetTemporalHistory() {
@@ -1007,6 +1164,7 @@ export function createVideoPipeline(
     },
     destroy() {
       destroyed = true;
+      detachObserversAndVideo();
       stopLoops();
       restorePlaybackRate();
       destroyGpu();

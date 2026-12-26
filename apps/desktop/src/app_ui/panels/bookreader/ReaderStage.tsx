@@ -191,6 +191,12 @@ export function ReaderStage({
    * 每次都让面板重算并重画整块正文会明显掉帧，而小于 0.01% 的变化在界面上
    * 根本看不出来。用 ref 而不是 state：它只用于比较，不参与渲染。
    */
+  /**
+   * 滚动位置上报 rAF 合并句柄（高刷滚动下最多每帧读一次 DOM 几何）。
+   */
+  const scrollRafRef = useRef<number | null>(null);
+  const pdfPageHeightsRef = useRef<Map<number, number>>(new Map());
+  const [pdfVisibleRange, setPdfVisibleRange] = useState<[number, number]>([0, 7]);
   const reportedFractionRef = useRef(0);
 
   const columns = readerColumnsPerScreen(settings.viewMode);
@@ -456,7 +462,12 @@ export function ReaderStage({
   const handleScroll = useCallback(
     (e: UIEvent<HTMLDivElement>) => {
       const el = e.currentTarget;
-      reportPosition();
+      if (scrollRafRef.current === null) {
+        scrollRafRef.current = requestAnimationFrame(() => {
+          scrollRafRef.current = null;
+          reportPosition();
+        });
+      }
       if (
         shouldLoadMorePages(
           settings.viewMode,
@@ -471,6 +482,17 @@ export function ReaderStage({
       }
     },
     [hasMore, onNeedMore, reportPosition, settings.viewMode],
+  );
+
+  // 卸载时清理滚动 rAF
+  useEffect(
+    () => () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    },
+    [],
   );
 
   /**
@@ -748,51 +770,108 @@ export function ReaderStage({
    * 复制两份必然漂移（改一处的渲染、另一处还是旧的）。
    */
   const isPdf = pages[0]?.format === "pdf";
+  const shouldWindowPdf = isPdf && !paged && pages.length > 8;
 
-  const flowContent = useMemo(
-    () => (
+  // PDF 连续滚动页窗口化：仅挂载视口 ±2 页的 <BookBlocks>，窗口外保留实测高度占位
+  useEffect(() => {
+    if (!shouldWindowPdf) {
+      pdfPageHeightsRef.current.clear();
+      return;
+    }
+    const host = hostRef.current;
+    const flow = flowRef.current;
+    if (!host || !flow || typeof IntersectionObserver === "undefined") return;
+
+    const visibleSet = new Set<number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const el = entry.target as HTMLElement;
+          const idx = Number(el.dataset.pageIndex ?? "-1");
+          if (!Number.isInteger(idx) || idx < 0) continue;
+          if (entry.isIntersecting) {
+            visibleSet.add(idx);
+          } else {
+            visibleSet.delete(idx);
+            const h = el.offsetHeight;
+            if (h > 40) pdfPageHeightsRef.current.set(idx, h);
+          }
+        }
+        if (visibleSet.size === 0) return;
+        let min = Infinity;
+        let max = -1;
+        for (const idx of visibleSet) {
+          if (idx < min) min = idx;
+          if (idx > max) max = idx;
+        }
+        const nextStart = Math.max(0, min - 2);
+        const nextEnd = Math.min(pages.length - 1, max + 2);
+        setPdfVisibleRange((prev) =>
+          prev[0] === nextStart && prev[1] === nextEnd ? prev : [nextStart, nextEnd],
+        );
+      },
+      { root: host, rootMargin: "900px 0px", threshold: 0.01 },
+    );
+
+    const els = flow.querySelectorAll<HTMLElement>("[data-page-index]");
+    for (const el of els) observer.observe(el);
+    return () => observer.disconnect();
+  }, [shouldWindowPdf, pages.length]);
+
+  const flowContent = useMemo(() => {
+    const [pdfStart, pdfEnd] = pdfVisibleRange;
+    return (
       <>
         <div className="vr-content br-content">
-          {pages.map((item, index) => (
-            <div
-              key={index}
-              className="br-page"
-              data-page-index={index}
-              data-page-break-before={
-                item.format === "epub" && item.section > 0 ? "" : undefined
-              }
-            >
-              {item.format === "text" ? (
-                <p className="vr-text">{item.text}</p>
-              ) : item.format === "pdf" && (pdfZoom !== 1 || pdfRotation !== 0) ? (
-                <div
-                  className="br-pdf-stage-wrap"
-                  style={{
-                    transform: `scale(${pdfZoom}) rotate(${pdfRotation}deg)`,
-                  }}
-                >
+          {pages.map((item, index) => {
+            const pdfOutsideWindow =
+              shouldWindowPdf && (index < pdfStart || index > pdfEnd);
+            const cachedPdfH = pdfPageHeightsRef.current.get(index);
+            return (
+              <div
+                key={index}
+                className="br-page"
+                data-page-index={index}
+                data-page-break-before={
+                  item.format === "epub" && item.section > 0 ? "" : undefined
+                }
+                style={
+                  pdfOutsideWindow
+                    ? { minHeight: `${cachedPdfH ?? Math.max(400, size.height || 640)}px` }
+                    : undefined
+                }
+              >
+                {pdfOutsideWindow ? null : item.format === "text" ? (
+                  <p className="vr-text">{item.text}</p>
+                ) : item.format === "pdf" && (pdfZoom !== 1 || pdfRotation !== 0) ? (
+                  <div
+                    className="br-pdf-stage-wrap"
+                    style={{
+                      transform: `scale(${pdfZoom}) rotate(${pdfRotation}deg)`,
+                    }}
+                  >
+                    <BookBlocks
+                      blocks={item.blocks ?? []}
+                      imageFallback={t("viewer.imageUnavailable")}
+                    />
+                  </div>
+                ) : (
                   <BookBlocks
                     blocks={item.blocks ?? []}
                     imageFallback={t("viewer.imageUnavailable")}
                   />
-                </div>
-              ) : (
-                <BookBlocks
-                  blocks={item.blocks ?? []}
-                  imageFallback={t("viewer.imageUnavailable")}
-                />
-              )}
-            </div>
-          ))}
+                )}
+              </div>
+            );
+          })}
         </div>
         {loading && <div className="vr-more dim">{t("common.loading")}</div>}
         {!loading && !hasMore && (
           <div className="vr-more dim">{t("bookreader.endOfBook")}</div>
         )}
       </>
-    ),
-    [hasMore, loading, pages, pdfRotation, pdfZoom, t],
-  );
+    );
+  }, [hasMore, loading, pages, pdfRotation, pdfVisibleRange, pdfZoom, shouldWindowPdf, size.height, t]);
 
   return (
     <div

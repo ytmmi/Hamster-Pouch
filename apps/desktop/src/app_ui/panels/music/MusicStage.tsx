@@ -38,6 +38,7 @@
  */
 
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -459,7 +460,7 @@ export function MusicStage(props: MusicStageProps) {
  * - 样式 2 的封面嵌在唱片圆心 → 占位**不写文字**，圆心直接变成唱片自己的一部分
  *   （盘心），因为那圈东西的本义是"唱片的中轴"，不是"墙上的画框"。
  */
-function CoverVisual({
+const CoverVisual = memo(function CoverVisual({
   coverUrl,
   coverColor = null,
   title,
@@ -485,17 +486,17 @@ function CoverVisual({
       {label ? <span className="player-cover-name">{title}</span> : null}
     </span>
   );
-}
+});
 
 /** 曲名 + 艺人（两种样式的排版不同，文字内容一致）。 */
-function TrackHeading({ title, artist }: { title: string; artist: string | null }) {
+const TrackHeading = memo(function TrackHeading({ title, artist }: { title: string; artist: string | null }) {
   return (
     <div className="player-track">
       <div className="player-track-title">{title}</div>
       {artist ? <div className="player-track-artist">{artist}</div> : null}
     </div>
   );
-}
+});
 
 /** 进度条（样式 1 两端带时间，样式 2 只有一条细线）。 */
 function SeekBar({
@@ -707,7 +708,7 @@ function repeatLabelKey(mode: RepeatMode): TranslationKey {
 }
 
 /** 音量（细条 + 图标；样式 2 里它淡到几乎只是提示，但不至于逼用户切样式调音量）。 */
-function VolumeBar({
+const VolumeBar = memo(function VolumeBar({
   volume,
   onVolume,
   onVolumeCommit,
@@ -739,7 +740,7 @@ function VolumeBar({
       />
     </div>
   );
-}
+});
 
 
 /**
@@ -854,16 +855,22 @@ function useLyricFill(
     [paint],
   );
 
-  // 播放中：每帧一次。
+  // 播放中：rAF 驱动（样式写入节流至 ~30fps，换行切换立即写）。
   useEffect(() => {
     if (!playing || !synced || !items || items.length === 0) return;
     let raf = 0;
-    const step = () => {
+    let lastPaintAt = 0;
+    const step = (now: number) => {
       const live = readPositionMs?.();
       const base = typeof live === "number" && Number.isFinite(live) ? live : coarseRef.current;
       const clock = base + LYRIC_LEAD_MS;
-      sync(activeLrcIndex(items, clock));
-      paint(clock);
+      const prevIdx = indexRef.current;
+      const nextIdx = activeLrcIndex(items, clock);
+      sync(nextIdx);
+      if (nextIdx !== prevIdx || now - lastPaintAt >= 33) {
+        lastPaintAt = now;
+        paint(clock);
+      }
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);

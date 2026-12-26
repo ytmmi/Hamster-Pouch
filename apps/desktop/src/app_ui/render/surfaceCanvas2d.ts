@@ -54,6 +54,41 @@ export function createCanvas2dSurface(
   let disposed = false;
   let contextLosses = 0;
   let generation = 0;
+  let currentSource: ImageSource | null = null;
+  let needsReloadOnVisible = false;
+  let fetchAbort: AbortController | null = null;
+  let cachedBackground = deps.background;
+
+  function resolveBackground(): string {
+    const raw = deps.background.trim();
+    if (!raw.startsWith("var(") || !raw.endsWith(")")) {
+      cachedBackground = deps.background;
+      return cachedBackground;
+    }
+    if (typeof globalThis.getComputedStyle !== "function" || !host) {
+      cachedBackground = deps.background;
+      return cachedBackground;
+    }
+    const varName = raw.slice(4, -1).split(",")[0]?.trim();
+    if (!varName) {
+      cachedBackground = deps.background;
+      return cachedBackground;
+    }
+    try {
+      const value = globalThis.getComputedStyle(host).getPropertyValue(varName).trim();
+      cachedBackground = value || deps.background;
+    } catch {
+      cachedBackground = deps.background;
+    }
+    return cachedBackground;
+  }
+
+  function cancelInflightFetch(): void {
+    if (fetchAbort) {
+      fetchAbort.abort();
+      fetchAbort = null;
+    }
+  }
 
   const stats: SurfaceStats = {
     backend: "canvas2d",
@@ -79,7 +114,7 @@ export function createCanvas2dSurface(
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // 背景色与 `.iv-stage` 的 `--media-bg` 取同一来源（deps.background），否则 dom↔canvas2d 的
     // SSIM 会在透明区域直接掉下来。
-    ctx.fillStyle = deps.background;
+    ctx.fillStyle = cachedBackground;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     // 只画**正在显示的那份内容**，并用它自己的几何：换图期间旧位图不会被新图的
     // 尺寸/变换拉变形（D247）。
@@ -99,11 +134,13 @@ export function createCanvas2dSurface(
     stats.lastFrameMs = performance.now() - started;
   }
 
+  const flushDraw = (): void => {
+    if (disposed || !visible) return;
+    draw();
+  };
+
   function requestDraw(): void {
-    scheduleFrame(() => {
-      if (disposed || !visible) return;
-      draw();
-    });
+    scheduleFrame(flushDraw);
   }
 
   function onContextLost(event: Event): void {
@@ -143,11 +180,69 @@ export function createCanvas2dSurface(
     resizeBackingStore();
   }
 
-  async function loadBitmap(url: string): Promise<ImageBitmap> {
-    const response = await fetch(url);
+  async function loadBitmap(url: string, signal?: AbortSignal): Promise<ImageBitmap> {
+    const response = signal ? await fetch(url, { signal }) : await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const blob = await response.blob();
     return createImageBitmap(blob);
+  }
+
+  async function applyUrlSource(source: ImageSource): Promise<SurfaceResult> {
+    if (disposed) return surfaceFail("decode-failed", false, "surface disposed");
+    if (source.kind !== "url") {
+      // S1 只有 url 源（LOD0/LOD1 都从 asset URL 取）；bitmap/element 留给 S2 之后再开。
+      return surfaceFail("decode-failed", false, "canvas2d 暂只接受 URL 源");
+    }
+    currentSource = source;
+    if (!visible) {
+      needsReloadOnVisible = true;
+      return SURFACE_OK;
+    }
+    needsReloadOnVisible = false;
+    cancelInflightFetch();
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    fetchAbort = controller;
+    const gen = ++generation;
+    // 新内容**自带**几何：它的尺寸与变换与旧内容互不相干（D247）。
+    const content: CanvasContent = { bitmap: null, natural: source.natural, view: latestView };
+    pending = content;
+    let next: ImageBitmap;
+    try {
+      next = await loadBitmap(source.url, controller?.signal);
+    } catch (error) {
+      if (pending === content) pending = null;
+      if (controller?.signal.aborted || gen !== generation) {
+        return SURFACE_OK;
+      }
+      hooks.onFailed?.({
+        code: "decode-failed",
+        retryable: false,
+        detail: error instanceof Error ? error.message : String(error),
+      });
+      return surfaceFail("decode-failed", false, source.url);
+    } finally {
+      if (fetchAbort === controller) fetchAbort = null;
+    }
+    if (disposed || gen !== generation) {
+      next.close();
+      if (pending === content) pending = null;
+      return SURFACE_OK;
+    }
+    content.bitmap = next;
+    if (!isKnownSize(content.natural)) {
+      if (next.width > 0 && next.height > 0) {
+        content.natural = { width: next.width, height: next.height };
+        hooks.onNatural?.(content.natural);
+      }
+    }
+    const previous = node;
+    node = content;
+    if (pending === content) pending = null;
+    previous?.bitmap?.close();
+    stats.uploads += 1;
+    stats.uploadedBytes += next.width * next.height * 4;
+    requestDraw();
+    return SURFACE_OK;
   }
 
   return {
@@ -155,53 +250,12 @@ export function createCanvas2dSurface(
     mount(nextHost: HTMLElement): void {
       if (disposed) return;
       host = nextHost;
+      resolveBackground();
       attachCanvas();
       requestDraw();
     },
     async setSource(source: ImageSource): Promise<SurfaceResult> {
-      if (disposed) return surfaceFail("decode-failed", false, "surface disposed");
-      if (source.kind !== "url") {
-        // S1 只有 url 源（LOD0/LOD1 都从 asset URL 取）；bitmap/element 留给 S2 之后再开。
-        return surfaceFail("decode-failed", false, "canvas2d 暂只接受 URL 源");
-      }
-      const gen = ++generation;
-      // 新内容**自带**几何：它的尺寸与变换与旧内容互不相干（D247）。
-      const content: CanvasContent = { bitmap: null, natural: source.natural, view: latestView };
-      pending = content;
-      let next: ImageBitmap;
-      try {
-        next = await loadBitmap(source.url);
-      } catch (error) {
-        if (pending === content) pending = null;
-        if (gen === generation) {
-          hooks.onFailed?.({
-            code: "decode-failed",
-            retryable: false,
-            detail: error instanceof Error ? error.message : String(error),
-          });
-        }
-        return surfaceFail("decode-failed", false, source.url);
-      }
-      if (disposed || gen !== generation) {
-        next.close();
-        if (pending === content) pending = null;
-        return SURFACE_OK;
-      }
-      content.bitmap = next;
-      if (!isKnownSize(content.natural)) {
-        if (next.width > 0 && next.height > 0) {
-          content.natural = { width: next.width, height: next.height };
-          hooks.onNatural?.(content.natural);
-        }
-      }
-      const previous = node;
-      node = content;
-      if (pending === content) pending = null;
-      previous?.bitmap?.close();
-      stats.uploads += 1;
-      stats.uploadedBytes += next.width * next.height * 4;
-      requestDraw();
-      return SURFACE_OK;
+      return applyUrlSource(source);
     },
     setView(nextView: ViewTransform, nextViewport: Size, nextDpr: number): void {
       if (disposed) return;
@@ -218,23 +272,49 @@ export function createCanvas2dSurface(
       requestDraw();
     },
     setVisible(nextVisible: boolean): void {
-      if (disposed) return;
+      if (disposed || visible === nextVisible) return;
       visible = nextVisible;
-      if (canvas) canvas.style.visibility = visible ? "" : "hidden";
-      if (visible) requestDraw();
+      if (!visible) {
+        cancelInflightFetch();
+        generation += 1;
+        node?.bitmap?.close();
+        pending?.bitmap?.close();
+        node = null;
+        pending = null;
+        if (currentSource) needsReloadOnVisible = true;
+        if (canvas) {
+          canvas.width = 0;
+          canvas.height = 0;
+          canvas.style.visibility = "hidden";
+        }
+        return;
+      }
+      if (canvas) {
+        canvas.style.visibility = "";
+        resizeBackingStore();
+      }
+      if (needsReloadOnVisible && currentSource) {
+        void applyUrlSource(currentSource);
+      } else {
+        requestDraw();
+      }
     },
     dispose(): void {
       if (disposed) return;
       disposed = true;
       generation += 1;
+      cancelInflightFetch();
       if (canvas) {
         canvas.removeEventListener("contextlost", onContextLost);
+        canvas.width = 0;
+        canvas.height = 0;
         if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
       }
       node?.bitmap?.close();
       pending?.bitmap?.close();
       node = null;
       pending = null;
+      currentSource = null;
       ctx = null;
       canvas = null;
       host = null;

@@ -16,6 +16,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { useWindowFocused } from "../core/windowLifecycleStore";
 import { createHazeCanvas2dRenderer } from "./hazeCanvas2d";
 import { createHazeGpuRenderer, type HazeGpuOptions, type HazeRenderer } from "./hazeGpu";
 
@@ -49,9 +50,11 @@ export function useHazeGpu(
 ): UseHazeGpuResult {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<HazeRenderer | null>(null);
+  const drawnOnceRef = useRef(false);
   const [state, setState] = useState<HazeGpuState>("idle");
   const [reason, setReason] = useState<string | null>(null);
   const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
+  const windowFocused = useWindowFocused();
 
   // 选项放 ref：颜色/层数变了不该重建设备，只该重写 uniform 或重染色。
   const optionsRef = useRef(options);
@@ -67,7 +70,9 @@ export function useHazeGpu(
   }, []);
 
   useEffect(() => {
-    if (!enabled) {
+    // 不可见时直接销毁渲染器以回收 WebGPU 纹理/上下文及 Canvas2D 离屏缓冲
+    if (!enabled || !active) {
+      drawnOnceRef.current = false;
       setState("idle");
       setReason(null);
       return;
@@ -77,6 +82,7 @@ export function useHazeGpu(
 
     let cancelled = false;
     let created: HazeRenderer | null = null;
+    drawnOnceRef.current = false;
     setState("idle");
 
     const init =
@@ -115,29 +121,29 @@ export function useHazeGpu(
       rendererRef.current = null;
       created?.destroy();
     };
-  }, [enabled, mode]);
+  }, [enabled, active, mode]);
 
   // 颜色 / 底色 / 层数变化：不重建渲染器，只更新选项。
   useEffect(() => {
     rendererRef.current?.setOptions(options);
   }, [options]);
 
-  // 可见性与减少动效：不可见停表；减少动效时画一帧静态画面后停表。
+  // 可见性、失焦与减少动效：不可见已销毁；可见但失焦保留冻结帧停 rAF；减少动效只画一帧。
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !active) return;
     const renderer = rendererRef.current;
     if (!renderer) return;
-    if (!active) {
+    if (reducedMotion || !windowFocused) {
       renderer.stop();
-      return;
-    }
-    if (reducedMotion) {
-      renderer.stop();
-      renderer.drawOnce();
+      if (!drawnOnceRef.current) {
+        renderer.drawOnce();
+        drawnOnceRef.current = true;
+      }
     } else {
+      drawnOnceRef.current = true;
       renderer.start();
     }
-  }, [enabled, active, state, reducedMotion]);
+  }, [enabled, active, state, reducedMotion, windowFocused]);
 
   return { canvasRef, state, reason };
 }
