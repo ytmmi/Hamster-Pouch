@@ -1,6 +1,6 @@
 /** 可切换数据显示系统：柱状图 / 时段热力图 / 折线图 / 占比环形图 / 明细表。 */
 
-import { useMemo, useState, type JSX } from "react";
+import { memo, useMemo, useState, type JSX } from "react";
 
 import type { Translate } from "../../i18n";
 import type {
@@ -41,7 +41,7 @@ function formatMetricValue(category: StatsMainCategory, val: number): string {
   return val.toLocaleString();
 }
 
-export function StatsCharts({
+export const StatsCharts = memo(function StatsCharts({
   category,
   chartType,
   onChangeChartType,
@@ -449,4 +449,4 @@ export function StatsCharts({
       )}
     </div>
   );
-}
+});

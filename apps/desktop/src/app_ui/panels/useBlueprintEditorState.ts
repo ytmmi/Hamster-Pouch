@@ -9,7 +9,7 @@
  * 与运行时状态（`blueprintRuntime` 的生效蓝图与当前层）是两回事：这里是编辑器自己的副本。
  */
 
-import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { makeEmptyBlueprint, type BlueprintGraph } from "@hamster-pouch/config";
 
@@ -84,7 +84,10 @@ export function useBlueprintEditorState(): BlueprintEditorState {
   const [newName, setNewName] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<BlueprintViewMode>("canvas");
+  const [viewMode, setViewModeState] = useState<BlueprintViewMode>("canvas");
+  const viewModeRef = useRef<BlueprintViewMode>("canvas");
+  const docRef = useRef<BlueprintGraph>(doc);
+  docRef.current = doc;
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   /** 画布渲染视口中心（世界坐标）：新增节点落点用。 */
@@ -99,20 +102,35 @@ export function useBlueprintEditorState(): BlueprintEditorState {
   /** 刷新计数：派生状态（未接通灰显/端口测量/JSON 文本）的重算触发点。 */
   const [refreshKey, setRefreshKey] = useState(0);
 
-  /** 统一变更文档并同步 JSON 文本。 */
+  const setViewMode: Dispatch<SetStateAction<BlueprintViewMode>> = useCallback((action) => {
+    setViewModeState((prev) => {
+      const next = typeof action === "function" ? action(prev) : action;
+      viewModeRef.current = next;
+      if (next === "json" && prev !== "json") {
+        setJsonText(JSON.stringify(docRef.current, null, 2));
+      }
+      return next;
+    });
+  }, []);
+
+  /** 统一变更文档；仅在 JSON 视图下同步 JSON 文本（画布模式惰性序列化，避免拖拽卡顿）。 */
   const mutate = useCallback((next: BlueprintGraph) => {
+    docRef.current = next;
     setDoc(next);
-    setJsonText(JSON.stringify(next, null, 2));
+    if (viewModeRef.current === "json") {
+      setJsonText(JSON.stringify(next, null, 2));
+    }
   }, []);
 
   /**
-   * 刷新：不改文档，只把**派生状态**重算一次（并把 JSON 文本与当前文档重新对齐，
-   * 覆盖"用户在 JSON 视图里改了文本但没同步"的中间状态）。
+   * 刷新：不改文档，只把**派生状态**重算一次（处于 JSON 视图时同步对齐 JSON 文本）。
    */
   const refresh = useCallback(() => {
-    setJsonText(JSON.stringify(doc, null, 2));
+    if (viewModeRef.current === "json") {
+      setJsonText(JSON.stringify(docRef.current, null, 2));
+    }
     setRefreshKey((n) => n + 1);
-  }, [doc]);
+  }, []);
 
   /** JSON 视图 → 文档：解析成功才替换文档（缺 `position` 的节点按槽位补齐），失败只记错误。 */
   const syncFromJson = useCallback(() => {

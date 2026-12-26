@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type DragEvent,
   type JSX,
@@ -47,6 +48,8 @@ interface ContextMenuState {
 
 export function AlbumPanel(): JSX.Element {
   const app = useApp();
+  const appRef = useRef(app);
+  appRef.current = app;
   const { t } = app;
   const [openAdd, setOpenAdd] = useState(false);
   const [albums, setAlbums] = useState<AlbumItem[]>([]);
@@ -136,16 +139,20 @@ export function AlbumPanel(): JSX.Element {
   }, []);
 
   const loadAlbums = useCallback(async () => {
-    if (!app.repoId) {
+    const repoId = appRef.current.repoId;
+    if (!repoId) {
       setAlbums([]);
       return;
     }
     try {
-      setAlbums(await api.albumList({ repoId: app.repoId }));
+      setAlbums(await api.albumList({ repoId }));
     } catch (e) {
-      app.status(t("album.listFailed", { err: errorTextOf(t, e) }), "error");
+      appRef.current.status(
+        appRef.current.t("album.listFailed", { err: errorTextOf(appRef.current.t, e) }),
+        "error",
+      );
     }
-  }, [app]);
+  }, [app.repoId]);
 
   useEffect(() => {
     void loadAlbums();
@@ -301,17 +308,16 @@ export function AlbumPanel(): JSX.Element {
   const computeDropKind = useCallback(
     (sourceAlbumId: string, targetAlbumId: string): DropKind | null => {
       if (sourceAlbumId === targetAlbumId) return "conflict";
-      const byId = new Map(albums.map((a) => [a.id, a]));
-      if (!byId.has(sourceAlbumId) || !byId.has(targetAlbumId)) return null;
+      if (!albumById.has(sourceAlbumId) || !albumById.has(targetAlbumId)) return null;
       // 目标在拖拽方子树内 → 互相包含，必须禁止
-      if (isDescendantOf(targetAlbumId, sourceAlbumId, byId)) return "conflict";
-      const source = effectiveMediaType(sourceAlbumId, byId);
-      const target = effectiveMediaType(targetAlbumId, byId);
+      if (isDescendantOf(targetAlbumId, sourceAlbumId, albumById)) return "conflict";
+      const source = effectiveMediaType(sourceAlbumId, albumById);
+      const target = effectiveMediaType(targetAlbumId, albumById);
       if (sameMediaType(source, target)) return "match";
       if (containsMedia(target, source)) return "contain";
       return "conflict";
     },
-    [albums],
+    [albumById],
   );
 
   /**
@@ -327,13 +333,12 @@ export function AlbumPanel(): JSX.Element {
   const insertConflict = useCallback(
     (sourceAlbumId: string, targetAlbumId: string): boolean => {
       if (sourceAlbumId === targetAlbumId) return true;
-      const byId = new Map(albums.map((a) => [a.id, a]));
-      const target = byId.get(targetAlbumId);
+      const target = albumById.get(targetAlbumId);
       if (!target) return true;
       const newParentId = target.parent_album_id;
-      return newParentId !== null && isDescendantOf(newParentId, sourceAlbumId, byId);
+      return newParentId !== null && isDescendantOf(newParentId, sourceAlbumId, albumById);
     },
-    [albums],
+    [albumById],
   );
 
   // 拖拽相册到目标相册：改变 parent_album_id（后端再做一次禁环校验）
@@ -389,9 +394,8 @@ export function AlbumPanel(): JSX.Element {
     const target = albums.find((a) => a.id === targetAlbumId);
     if (!album || !target || albumId === targetAlbumId) return;
     const newParentId = target.parent_album_id;
-    const byId = new Map(albums.map((a) => [a.id, a]));
     // 新父级是自己的后代（或就是自己）→ 互相包含，禁止
-    if (newParentId !== null && isDescendantOf(newParentId, albumId, byId)) {
+    if (newParentId !== null && isDescendantOf(newParentId, albumId, albumById)) {
       app.status(t("album.moveCycle"), "error");
       return;
     }

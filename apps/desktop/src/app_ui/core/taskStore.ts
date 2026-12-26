@@ -93,6 +93,13 @@ export function useTask(): TaskProgress | null {
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 
+const getHasActiveTask = () => store.get() !== null;
+
+/** 仅订阅「当前是否有后台任务」布尔值，避免扫描 12.5Hz 进度帧触发树面板高频重渲染。 */
+export function useHasActiveTask(): boolean {
+  return useSyncExternalStore(store.subscribe, getHasActiveTask, getHasActiveTask);
+}
+
 /** 宿主每次渲染后绑定最新的 status / refresh / t（不是订阅，不会触发重渲染）。 */
 export function bindTaskActions(next: TaskActions) {
   actions = next;

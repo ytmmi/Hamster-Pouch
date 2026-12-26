@@ -5,13 +5,13 @@
  * 别名不在添加时填写，只能在添加后于条目上重命名。
  */
 
-import { Fragment, useCallback, useEffect, useRef, useState, type JSX } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import * as api from "../shared/api";
 import { errorTextOf } from "../shared/api/response";
 import { useApp } from "../core/AppContext";
 import { patchProgramItem, useProgramStore } from "../core/programStore";
-import { getTask, setTask, useTask } from "../core/taskStore";
+import { getTask, setTask, useHasActiveTask } from "../core/taskStore";
 import { useDismissableLayer } from "../menu/useDismissableLayer";
 import { usePanelMarks } from "../core/panelMarksStore";
 import { useClickScan, useSourceHealth } from "../core/useSourceHealth";
@@ -38,9 +38,11 @@ import { UnexcludeModal } from "./source/UnexcludeModal";
 
 export function SourcePanel(): JSX.Element {
   const app = useApp();
+  const appRef = useRef(app);
+  appRef.current = app;
   const { t } = app;
-  // 任务进度走独立 store：进度变化只重渲染本面板与浮窗，不再波及所有面板
-  const task = useTask();
+  // 仅订阅「是否有任务」布尔值：扫描 12.5Hz 进度帧不再触发整棵目录树重渲染
+  const hasActiveTask = useHasActiveTask();
   const [nodes, setNodes] = useState<SourceTreeNode[]>([]);
   // 已展开的节点（key = 节点 key）；默认空集 = 不展开子树
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
@@ -60,8 +62,14 @@ export function SourcePanel(): JSX.Element {
   const { marks, persist: persistMarks } = usePanelMarks(app.repoId);
   const programStore = useProgramStore(app.repoId, app.refreshKey);
   const programRoots = programStore.roots;
-  const programRootPrefixes = toProgramRootPrefixes(programRoots);
-  const programMarksById = new Map(programStore.items.map((item) => [item.file_id, item.marks]));
+  const programRootPrefixes = useMemo(
+    () => toProgramRootPrefixes(programRoots),
+    [programRoots],
+  );
+  const programMarksById = useMemo(
+    () => new Map(programStore.items.map((item) => [item.file_id, item.marks])),
+    [programStore.items],
+  );
 
   const toggleProgramDirMark = useCallback(
     async (fileId: string, token: string, nextOn: boolean) => {
@@ -88,22 +96,26 @@ export function SourcePanel(): JSX.Element {
   );
 
   const load = useCallback(async () => {
-    if (!app.repoId) {
+    const repoId = appRef.current.repoId;
+    if (!repoId) {
       setNodes([]);
       setExclusions([]);
       return;
     }
     try {
       const [tree, excluded] = await Promise.all([
-        api.sourceTree({ repoId: app.repoId }),
-        api.sourceExclusions({ repoId: app.repoId }),
+        api.sourceTree({ repoId }),
+        api.sourceExclusions({ repoId }),
       ]);
       setNodes(tree);
       setExclusions(excluded.items);
     } catch (e) {
-      app.status(app.t("source.treeFailed", { err: errorTextOf(app.t, e) }), "error");
+      appRef.current.status(
+        appRef.current.t("source.treeFailed", { err: errorTextOf(appRef.current.t, e) }),
+        "error",
+      );
     }
-  }, [app]);
+  }, [app.repoId]);
 
   useEffect(() => {
     void load();
@@ -906,7 +918,7 @@ export function SourcePanel(): JSX.Element {
             <SourceContextMenu
               menu={menu}
               nodes={nodes}
-              taskActive={task !== null}
+              taskActive={hasActiveTask}
               menuKind={menuKind}
               openMarkSub={openMarkSub}
               marks={marks}

@@ -21,16 +21,19 @@ export function BookProfilePanel(): JSX.Element {
   const app = useApp();
   const { repoId, selectedFile } = app;
   const fileId = selectedFile?.id ?? null;
-  const identity = useReaderBookIdentity(repoId, selectedFile);
+  const isBook = selectedFile?.media_type === "text" || selectedFile?.media_type === "pdf";
+  const effectiveFile = isBook ? selectedFile : null;
+  const effectiveFileId = isBook ? fileId : null;
+  const identity = useReaderBookIdentity(repoId, effectiveFile);
   const [toc, setToc] = useState<BookTocItem[]>([]);
 
   useEffect(() => {
-    if (!repoId || !fileId) {
+    if (!repoId || !effectiveFileId) {
       setToc([]);
       return;
     }
     let cancelled = false;
-    void bookToc({ repoId, fileId })
+    void bookToc({ repoId, fileId: effectiveFileId })
       .then((res) => {
         if (!cancelled) setToc(res.entries);
       })
@@ -40,7 +43,7 @@ export function BookProfilePanel(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [repoId, fileId]);
+  }, [repoId, effectiveFileId]);
 
   const heroBackdropUrl =
     identity.override?.kind === "image"
@@ -96,12 +99,12 @@ export function BookProfilePanel(): JSX.Element {
   return (
     <WorkProfileShell
       panelId="bookprofile"
-      fileId={fileId}
+      fileId={effectiveFileId}
       coverUrl={heroBackdropUrl}
       coverSlot={
-        selectedFile ? (
+        effectiveFile ? (
           <BookCoverArt
-            name={bookDisplayName(selectedFile.relative_path)}
+            name={bookDisplayName(effectiveFile.relative_path)}
             coverUrl={identity.coverUrl}
             override={identity.override}
           />

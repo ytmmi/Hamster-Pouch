@@ -37,21 +37,66 @@ const STRUCTURAL_TYPES: BlueprintNode["type"][] = ["layout_block", "group", "con
  * 旧图用 `memberOf` 表达"这个面板属于哪个组"，新图统一写 `组 --contains--> 面板`。
  * 两者都算"接好了"，因此都放行（否则老蓝图会被整片标灰，而它们本来是能用的）。
  */
+interface EdgeIndex {
+  containsIn: Map<string, string[]>;
+  memberOfOut: Map<string, string[]>;
+  onIn: Map<string, string[]>;
+  firesIn: Set<string>;
+  firesOrGuardsIn: Set<string>;
+}
+
+function buildEdgeIndex(edges: readonly BlueprintGraph["edges"][number][]): EdgeIndex {
+  const containsIn = new Map<string, string[]>();
+  const memberOfOut = new Map<string, string[]>();
+  const onIn = new Map<string, string[]>();
+  const firesIn = new Set<string>();
+  const firesOrGuardsIn = new Set<string>();
+  for (const e of edges) {
+    if (e.kind === "contains") {
+      let arr = containsIn.get(e.to);
+      if (!arr) {
+        arr = [];
+        containsIn.set(e.to, arr);
+      }
+      arr.push(e.from);
+    } else if (e.kind === "memberOf") {
+      let arr = memberOfOut.get(e.from);
+      if (!arr) {
+        arr = [];
+        memberOfOut.set(e.from, arr);
+      }
+      arr.push(e.to);
+    } else if (e.kind === "on") {
+      let arr = onIn.get(e.to);
+      if (!arr) {
+        arr = [];
+        onIn.set(e.to, arr);
+      }
+      arr.push(e.from);
+    } else if (e.kind === "fires") {
+      firesIn.add(e.to);
+      firesOrGuardsIn.add(e.to);
+    } else if (e.kind === "guards") {
+      firesOrGuardsIn.add(e.to);
+    }
+  }
+  return { containsIn, memberOfOut, onIn, firesIn, firesOrGuardsIn };
+}
+
 function hasStructuralParent(
   node: BlueprintNode,
-  graph: BlueprintGraph,
+  edgeIndex: EdgeIndex,
   byKey: ReadonlySet<string>,
 ): boolean {
-  const attached = graph.edges.some(
-    (e) => e.kind === "contains" && e.to === node.key && byKey.has(e.from),
-  );
-  if (attached) {
+  const parents = edgeIndex.containsIn.get(node.key);
+  if (parents && parents.some((from) => byKey.has(from))) {
     return true;
   }
   if (node.type === "control") {
-    return graph.edges.some(
-      (e) => e.kind === "memberOf" && e.from === node.key && byKey.has(e.to),
-    );
+    const groups = edgeIndex.memberOfOut.get(node.key);
+    if (groups && groups.some((to) => byKey.has(to))) {
+      return true;
+    }
   }
   return false;
 }
@@ -63,8 +108,11 @@ function hasStructuralParent(
  * （插件未安装/未启用/API 不兼容）或未填 `panel_id` —— 无从判定，不在此处标记
  * （面板缺失本身已按"未接通"处理）。
  */
-function panelHasClass(graph: BlueprintGraph, controlKey: string): boolean | undefined {
-  const control = graph.nodes.find((n) => n.key === controlKey);
+function panelHasClass(
+  byKeyMap: ReadonlyMap<string, BlueprintNode>,
+  controlKey: string,
+): boolean | undefined {
+  const control = byKeyMap.get(controlKey);
   if (!control || control.type !== "control") return undefined;
   const panelId = control.panel_id?.trim();
   if (!panelId) return undefined;
@@ -82,19 +130,17 @@ function nodeTypeRegistered(node: BlueprintNode): boolean {
 }
 
 /** 节点是否还有触发来源（与后端校验口径一致）。 */
-function hasSource(node: BlueprintNode, graph: BlueprintGraph): boolean {
+function hasSource(node: BlueprintNode, edgeIndex: EdgeIndex): boolean {
   switch (node.type) {
     case "event":
       return (
         node.target !== undefined ||
-        graph.edges.some((e) => e.kind === "on" && e.to === node.key)
+        (edgeIndex.onIn.get(node.key)?.length ?? 0) > 0
       );
     case "condition":
-      return graph.edges.some((e) => e.kind === "fires" && e.to === node.key);
+      return edgeIndex.firesIn.has(node.key);
     case "action":
-      return graph.edges.some(
-        (e) => (e.kind === "fires" || e.kind === "guards") && e.to === node.key,
-      );
+      return edgeIndex.firesOrGuardsIn.has(node.key);
     default:
       return true;
   }
@@ -155,16 +201,14 @@ function effectiveObject(
  */
 function triggerScopeMismatches(
   event: BlueprintNode,
-  graph: BlueprintGraph,
+  edgeIndex: EdgeIndex,
   byKey: ReadonlyMap<string, BlueprintNode>,
 ): boolean {
   const expected = event.trigger ? SCOPE_FOR_TRIGGER[event.trigger] : undefined;
   if (!expected) {
     return false;
   }
-  const sourceKeys = graph.edges
-    .filter((e) => e.kind === "on" && e.to === event.key)
-    .map((e) => e.from);
+  const sourceKeys = edgeIndex.onIn.get(event.key) ? [...edgeIndex.onIn.get(event.key)!] : [];
   if (sourceKeys.length === 0) {
     // 兼容旧图：没有 `on` 入边时按 `target` 反查（与运行时 `eventMatches` 同序）。
     if (event.target) {
@@ -174,7 +218,7 @@ function triggerScopeMismatches(
     }
   }
   const objects = sourceKeys
-    .map((key) => effectiveObject(key, graph, byKey))
+    .map((key) => effectiveObject(key, {} as BlueprintGraph, byKey))
     .filter((node): node is BlueprintNode => node !== undefined);
   if (objects.length === 0) {
     return false;
@@ -208,6 +252,7 @@ function triggerScopeMismatches(
 export function analyzeUnlinked(graph: BlueprintGraph): BlueprintUnlinkedMap {
   const byKey = new Set(graph.nodes.map((n) => n.key));
   const byKeyMap = new Map(graph.nodes.map((n) => [n.key, n] as const));
+  const edgeIndex = buildEdgeIndex(graph.edges);
   const result: BlueprintUnlinkedMap = {};
   const mark = (key: string, reason: BlueprintUnlinkedReason) => {
     if (!result[key]) {
@@ -231,7 +276,7 @@ export function analyzeUnlinked(graph: BlueprintGraph): BlueprintUnlinkedMap {
       case "class": {
         if (!node.control || !byKey.has(node.control)) {
           mark(node.key, "missing-control");
-        } else if (panelHasClass(graph, node.control) === false) {
+        } else if (panelHasClass(byKeyMap, node.control) === false) {
           // 类目挂在**无类目**的面板下：宿主内置面板是硬错误（保存时被拒），
           // 插件注册面板是未接通——两种情况在画布上都先灰显提示。
           mark(node.key, "panel-has-no-class");
@@ -292,44 +337,28 @@ export function analyzeUnlinked(graph: BlueprintGraph): BlueprintUnlinkedMap {
           mark(node.key, "missing-target");
         }
         break;
-      case "overlay":
+      case "overlay": {
         // 浮层必须连在界面上（`界面 --contains--> 浮层`）才算"属于本页"；
         // 断开连接 = 未接通（与 hp-core `warnings` 口径一致），运行时也不显示。
-        if (
-          !graph.edges.some((e) => {
-            if (e.kind !== "contains" || e.to !== node.key) {
-              return false;
-            }
-            return graph.nodes.find((n) => n.key === e.from)?.type === "interface";
-          })
-        ) {
+        const parents = edgeIndex.containsIn.get(node.key);
+        if (!parents || !parents.some((from) => byKeyMap.get(from)?.type === "interface")) {
           mark(node.key, "missing-interface");
         }
         break;
+      }
       default:
         break;
     }
-    // **结构父缺失**（D108，与后端 `blueprint_warnings::collect_issues` 逐项同口径）：
-    // 「新增不再自动连线」之后，新摆下的布局块/标签组/面板默认是断开的——它不与任何
-    // 页面/容器相连，套用布局时不会被对账到。把它归入同一种可见状态（灰显「未接通」），
-    // 使用者拖一条线接回去即恢复。
-    // 判据：`contains` 入边（父节点须存在）；面板另有兼容旧图的 `面板 --memberOf--> 标签组`。
-    // **放在 `switch` 之后**：`mark` 只记第一个原因，这样"面板缺 panel_id"等**既有原因**
-    // 不会被这条新口径顶掉（原因码只用于提示与自检，不落库）。
-    if (STRUCTURAL_TYPES.includes(node.type) && !hasStructuralParent(node, graph, byKey)) {
+    if (STRUCTURAL_TYPES.includes(node.type) && !hasStructuralParent(node, edgeIndex, byKey)) {
       mark(node.key, "missing-parent");
     }
-    if (CHAIN_TYPES.includes(node.type) && !hasSource(node, graph)) {
+    if (CHAIN_TYPES.includes(node.type) && !hasSource(node, edgeIndex)) {
       mark(
         node.key,
         node.type === "event" ? "missing-object-source" : "missing-trigger",
       );
     }
-    // **触发方式与对象 `scope` 错配**（D138）：图是合法的、引用也都在，画布上是一条
-    // 彩色接好的链，但运行时永远不会命中（`scope` 决定"哪种交互才轮到它"）。
-    // 用户看到的就是"点了没反应且无任何提示"——必须与缺引用一样灰显出来。
-    // 只给事件节点标：它才是 `trigger` 的载体，也最贴近"这条链为什么不生效"。
-    if (node.type === "event" && !result[node.key] && triggerScopeMismatches(node, graph, byKeyMap)) {
+    if (node.type === "event" && !result[node.key] && triggerScopeMismatches(node, edgeIndex, byKeyMap)) {
       mark(node.key, "scope-trigger-mismatch");
     }
   }

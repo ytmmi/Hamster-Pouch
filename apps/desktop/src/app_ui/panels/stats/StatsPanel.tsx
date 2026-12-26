@@ -1,6 +1,6 @@
 /** 数据统计面板（`stats`）：总览、分类统计、日历系统、图表切换与排行明细。 */
 
-import { useCallback, useEffect, useMemo, useState, type JSX } from "react";
+import { useEffect, useMemo, useState, type JSX } from "react";
 
 import { useApp } from "../../core/AppContext";
 import type { PanelRenderCtx } from "../../core/panelRegistry";
@@ -81,6 +81,7 @@ export function StatsPanel({ api }: { api: PanelRenderCtx["api"] }): JSX.Element
   const [preset, setPreset] = useState<StatsDatePreset>("30d");
   const [granularity, setGranularity] = useState<"day" | "week" | "month">("day");
   const [selectedDate, setSelectedDate] = useState<string | null>(() => toLocalDateStr(new Date()));
+  const [manualRefreshTick, setManualRefreshTick] = useState(0);
 
   const [overview, setOverview] = useState<StatsOverviewResult | null>(null);
   const [calendarDays, setCalendarDays] = useState<StatsCalendarDay[]>([]);
@@ -107,22 +108,63 @@ export function StatsPanel({ api }: { api: PanelRenderCtx["api"] }): JSX.Element
 
   const range = useMemo(() => dateRangeFromPreset(preset), [preset]);
   const backendCat = toBackendCategory(category);
+  const calCat = category === "overview" ? "all" : backendCat;
+  const hmCat = backendCat === "annotation" ? "import" : backendCat;
   const [leftKind, rightKind] = toRankingKinds(category);
 
-  const loadAll = useCallback(async () => {
-    if (!repoId) return;
-    const calCat = category === "overview" ? "all" : backendCat;
-    const hmCat = backendCat === "annotation" ? "import" : backendCat;
-    const [ov, cal, ts, hm, rl, rr] = await Promise.all([
-      statsOverview(repoId),
-      statsCalendar({ repoId, category: calCat }),
-      statsTimeseries({
-        repoId,
-        category: backendCat,
-        granularity,
-        startDate: range.startDate,
-        endDate: range.endDate,
-      }),
+  // 1. 仓库总览：仅在仓库切换 / 面板回到前台 / 手动刷新时拉取
+  useEffect(() => {
+    if (!active || !repoId) return;
+    let cancelled = false;
+    void statsOverview(repoId)
+      .then((ov) => {
+        if (!cancelled) setOverview(ov);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [active, repoId, manualRefreshTick]);
+
+  // 2. 日历热力：仅在分类变更 / 仓库切换 / 手动刷新时拉取
+  useEffect(() => {
+    if (!active || !repoId) return;
+    let cancelled = false;
+    void statsCalendar({ repoId, category: calCat })
+      .then((cal) => {
+        if (!cancelled) setCalendarDays(cal.days);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [active, repoId, calCat, manualRefreshTick]);
+
+  // 3. 时间序列：随分类 / 粒度 / 日期范围按需拉取
+  useEffect(() => {
+    if (!active || !repoId) return;
+    let cancelled = false;
+    void statsTimeseries({
+      repoId,
+      category: backendCat,
+      granularity,
+      startDate: range.startDate,
+      endDate: range.endDate,
+    })
+      .then((ts) => {
+        if (!cancelled) setPoints(ts.points);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [active, repoId, backendCat, granularity, range.startDate, range.endDate, manualRefreshTick]);
+
+  // 4. 时段热力与双榜排行：不随粒度切换重查
+  useEffect(() => {
+    if (!active || !repoId) return;
+    let cancelled = false;
+    void Promise.all([
       statsHeatmap({
         repoId,
         category: hmCat,
@@ -143,19 +185,18 @@ export function StatsPanel({ api }: { api: PanelRenderCtx["api"] }): JSX.Element
         endDate: range.endDate,
         limit: 10,
       }),
-    ]);
-    setOverview(ov);
-    setCalendarDays(cal.days);
-    setPoints(ts.points);
-    setHeatmapCells(hm);
-    setRankLeft({ kind: leftKind, items: rl.items });
-    setRankRight({ kind: rightKind, items: rr.items });
-  }, [repoId, category, backendCat, granularity, range.startDate, range.endDate, leftKind, rightKind]);
-
-  useEffect(() => {
-    if (!active || !repoId) return;
-    loadAll().catch(() => undefined);
-  }, [active, repoId, loadAll]);
+    ])
+      .then(([hm, rl, rr]) => {
+        if (cancelled) return;
+        setHeatmapCells(hm);
+        setRankLeft({ kind: leftKind, items: rl.items });
+        setRankRight({ kind: rightKind, items: rr.items });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [active, repoId, hmCat, leftKind, rightKind, range.startDate, range.endDate, manualRefreshTick]);
 
   useEffect(() => {
     if (!active || !repoId || !selectedDate) {
@@ -223,7 +264,11 @@ export function StatsPanel({ api }: { api: PanelRenderCtx["api"] }): JSX.Element
               </button>
             ))}
           </div>
-          <button type="button" className="stats-refresh-btn" onClick={() => void loadAll()}>
+          <button
+            type="button"
+            className="stats-refresh-btn"
+            onClick={() => setManualRefreshTick((n) => n + 1)}
+          >
             {t("stats.refresh")}
           </button>
         </div>

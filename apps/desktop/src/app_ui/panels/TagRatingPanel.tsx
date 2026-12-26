@@ -4,7 +4,7 @@
  * 仓库 tag 列表已独立为「tag表」组件。
  */
 
-import { useCallback, useEffect, useState, type JSX } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 
 import * as api from "../shared/api";
 import { errorTextOf } from "../shared/api/response";
@@ -14,39 +14,45 @@ import type { FileTagItem } from "../shared/types";
 
 export function TagRatingPanel(): JSX.Element {
   const app = useApp();
+  const appRef = useRef(app);
+  appRef.current = app;
   const [manualTags, setManualTags] = useState<FileTagItem[]>([]);
   const [autoTags, setAutoTags] = useState<FileTagItem[]>([]);
   const [autoCollapsed, setAutoCollapsed] = useState(false);
   const [rating, setRating] = useState(0);
 
-  const load = useCallback(async () => {
-    if (!app.repoId || !app.selectedFile) {
+  const repoId = app.repoId;
+  const selectedFileId = app.selectedFile?.id ?? null;
+
+  useEffect(() => {
+    if (!repoId || !selectedFileId) {
       setManualTags([]);
       setAutoTags([]);
       setRating(0);
       return;
     }
-    try {
-      const grouped = await api.tagForFile({
-        repoId: app.repoId,
-        fileId: app.selectedFile.id,
+    let cancelled = false;
+    void Promise.all([
+      api.tagForFile({ repoId, fileId: selectedFileId }),
+      api.ratingGet({ repoId, fileId: selectedFileId }),
+    ])
+      .then(([grouped, nextRating]) => {
+        if (cancelled) return;
+        setManualTags(grouped.manual);
+        setAutoTags(grouped.auto);
+        setRating(nextRating ?? 0);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        appRef.current.status(
+          appRef.current.t("tag.loadFailed", { err: errorTextOf(appRef.current.t, e) }),
+          "error",
+        );
       });
-      setManualTags(grouped.manual);
-      setAutoTags(grouped.auto);
-      setRating(
-        (await api.ratingGet({
-          repoId: app.repoId,
-          fileId: app.selectedFile.id,
-        })) ?? 0,
-      );
-    } catch (e) {
-      app.status(app.t("tag.loadFailed", { err: errorTextOf(app.t, e) }), "error");
-    }
-  }, [app]);
-
-  useEffect(() => {
-    void load();
-  }, [load, app.repoId, app.selectedFile, app.refreshKey]);
+    return () => {
+      cancelled = true;
+    };
+  }, [repoId, selectedFileId, app.refreshKey]);
 
   const addTag = async (name: string) => {
     if (!app.repoId || !app.selectedFile) return;

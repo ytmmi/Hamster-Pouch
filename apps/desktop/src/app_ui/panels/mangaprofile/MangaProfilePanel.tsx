@@ -29,6 +29,8 @@ export function MangaProfilePanel(): JSX.Element {
   const app = useApp();
   const { t, repoId, selectedFile } = app;
   const fileId = selectedFile?.id ?? null;
+  const isManga = Boolean(selectedFile?.marks.includes("manga"));
+  const effectiveFileId = isManga ? fileId : null;
 
   const [meta, setMeta] = useState<MangaMetaView | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
@@ -38,7 +40,7 @@ export function MangaProfilePanel(): JSX.Element {
   const [previews, setPreviews] = useState<Array<{ key: string; url: string; index: number }>>([]);
 
   useEffect(() => {
-    if (!repoId || !fileId) {
+    if (!repoId || !effectiveFileId) {
       setMeta(null);
       setCoverUrl(null);
       setActiveChapterKey(null);
@@ -49,8 +51,8 @@ export function MangaProfilePanel(): JSX.Element {
     let cancelled = false;
     void (async () => {
       const [metaRes, coverRes] = await Promise.allSettled([
-        mangaMeta(repoId, fileId),
-        mangaCover(repoId, fileId),
+        mangaMeta(repoId, effectiveFileId),
+        mangaCover(repoId, effectiveFileId),
       ]);
       if (cancelled) return;
       const cover = coverRes.status === "fulfilled" ? coverRes.value : null;
@@ -63,10 +65,10 @@ export function MangaProfilePanel(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [repoId, fileId]);
+  }, [repoId, effectiveFileId]);
 
   useEffect(() => {
-    if (!repoId || !fileId || !meta || meta.encrypted) {
+    if (!repoId || !effectiveFileId || !meta || meta.encrypted) {
       setAllPageKeys([]);
       setPreviews([]);
       return;
@@ -74,7 +76,7 @@ export function MangaProfilePanel(): JSX.Element {
     let cancelled = false;
     void (async () => {
       try {
-        const pageList = await mangaPages(repoId, fileId, activeChapterKey);
+        const pageList = await mangaPages(repoId, effectiveFileId, activeChapterKey);
         if (cancelled) return;
         setAllPageKeys(pageList.pages);
         setPreviews([]);
@@ -88,26 +90,37 @@ export function MangaProfilePanel(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [repoId, fileId, meta, activeChapterKey]);
+  }, [repoId, effectiveFileId, meta, activeChapterKey]);
 
   useEffect(() => {
-    if (!repoId || !fileId || allPageKeys.length === 0) return;
+    if (!repoId || !effectiveFileId || allPageKeys.length === 0) return;
     let cancelled = false;
     const loadedKeys = new Set(previews.map((p) => p.key));
     const slice = allPageKeys.slice(0, visibleLimit);
+    const pending: Array<{ key: string; index: number }> = [];
+    for (let i = 0; i < slice.length; i += 1) {
+      if (!loadedKeys.has(slice[i])) {
+        pending.push({ key: slice[i], index: i });
+      }
+    }
+    if (pending.length === 0) return;
     void (async () => {
       const additions: Array<{ key: string; url: string; index: number }> = [];
-      for (let i = 0; i < slice.length; i += 1) {
-        if (cancelled) break;
-        const key = slice[i];
-        if (loadedKeys.has(key)) continue;
-        try {
-          const img = await mangaPageImage(repoId, fileId, key, activeChapterKey, 480);
-          additions.push({ key, url: assetUrl(img.path), index: i });
-        } catch {
-          // skip broken page
+      let cursor = 0;
+      const workers = Math.min(3, pending.length);
+      const run = async () => {
+        while (!cancelled && cursor < pending.length) {
+          const item = pending[cursor];
+          cursor += 1;
+          try {
+            const img = await mangaPageImage(repoId, effectiveFileId, item.key, activeChapterKey, 480);
+            additions.push({ key: item.key, url: assetUrl(img.path), index: item.index });
+          } catch {
+            // skip broken page
+          }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: workers }, () => run()));
       if (!cancelled && additions.length > 0) {
         setPreviews((prev) => {
           const next = [...prev, ...additions];
@@ -120,7 +133,7 @@ export function MangaProfilePanel(): JSX.Element {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repoId, fileId, activeChapterKey, allPageKeys, visibleLimit]);
+  }, [repoId, effectiveFileId, activeChapterKey, allPageKeys, visibleLimit]);
 
   const dispatchRead = (chapterKey?: string | null, pageIndex = 0) => {
     if (!fileId) return;
@@ -214,7 +227,7 @@ export function MangaProfilePanel(): JSX.Element {
   return (
     <WorkProfileShell
       panelId="mangaprofile"
-      fileId={fileId}
+      fileId={effectiveFileId}
       coverUrl={coverUrl}
       coverAspect="3/4"
       extraMeta={

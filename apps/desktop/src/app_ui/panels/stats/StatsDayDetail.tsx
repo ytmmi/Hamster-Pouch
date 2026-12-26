@@ -1,6 +1,6 @@
 /** 日历点击下钻：单日导入媒体、音乐播放、程序运行与批注明细。 */
 
-import type { JSX } from "react";
+import { memo, type JSX } from "react";
 
 import type { Translate } from "../../i18n";
 import type { StatsDayDetailResult } from "../../shared/types";
@@ -13,7 +13,7 @@ export interface StatsDayDetailProps {
   t: Translate;
 }
 
-export function StatsDayDetail({
+export const StatsDayDetail = memo(function StatsDayDetail({
   selectedDate,
   detail,
   loading,
@@ -131,4 +131,4 @@ export function StatsDayDetail({
       )}
     </div>
   );
-}
+});

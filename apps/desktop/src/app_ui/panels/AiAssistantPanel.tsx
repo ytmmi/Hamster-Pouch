@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import "./aiAssistant.css";
 import { useApp } from "../core/AppContext";
@@ -56,8 +56,66 @@ function playAssistantChime(kind: "done" | "approval"): void {
   }
 }
 
+const AssistantMessageItemView = memo(function AssistantMessageItemView({
+  m,
+  displayLevel,
+  t,
+}: {
+  m: AssistantMessageItem;
+  displayLevel: DisplayLevel;
+  t: ReturnType<typeof useApp>["t"];
+}): JSX.Element {
+  return (
+    <div
+      className={`ai-msg ai-msg-${m.role} ${m.is_compacted ? "ai-msg-compacted" : ""}`}
+    >
+      <div className="ai-msg-header">
+        <span>
+          {m.role === "user"
+            ? t("ai.panel.roleUser")
+            : m.role === "assistant"
+              ? t("ai.panel.roleAssistant")
+              : t("ai.panel.roleTool", { name: m.tool_name ?? "tool" })}
+        </span>
+        {displayLevel !== "concise" && (
+          <span className="ai-msg-meta">
+            Turn {m.turn_index}
+            {displayLevel === "detailed" && ` · ~${m.token_estimate} tok`}
+            {m.is_masked && t("ai.panel.masked")}
+            {m.is_compacted && t("ai.panel.compacted")}
+          </span>
+        )}
+      </div>
+      <div className="ai-msg-body">
+        {m.role === "tool" ? (
+          <details open={displayLevel === "detailed"}>
+            <summary>
+              {m.is_masked
+                ? m.masked_summary
+                : t("ai.panel.viewToolOutput", { len: m.content.length })}
+            </summary>
+            <pre className="ai-tool-pre">{m.content}</pre>
+          </details>
+        ) : m.role === "assistant" ? (
+          m.content ? (
+            <MarkdownView text={m.content} />
+          ) : (
+            <div className="ai-msg-text">
+              {m.tool_calls_json ? t("ai.panel.callingTool") : ""}
+            </div>
+          )
+        ) : (
+          <div className="ai-msg-text">{m.content}</div>
+        )}
+      </div>
+    </div>
+  );
+});
+
 export function AiAssistantPanel({ api: panelApi }: { api?: PanelRenderCtx["api"] }): JSX.Element {
   const app = useApp();
+  const appRef = useRef(app);
+  appRef.current = app;
   const { t, repoId } = app;
 
   const rawDisplayLevel = useHostSettingValue("ai.displayLevel", panelApi);
@@ -85,6 +143,10 @@ export function AiAssistantPanel({ api: panelApi }: { api?: PanelRenderCtx["api"
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+  const activeSessionIdRef = useRef(activeSessionId);
+  activeSessionIdRef.current = activeSessionId;
+  const streamBufRef = useRef("");
+  const streamRafRef = useRef<number | null>(null);
 
   const loadProviders = useCallback(async () => {
     try {
@@ -157,81 +219,103 @@ export function AiAssistantPanel({ api: panelApi }: { api?: PanelRenderCtx["api"
   }, [messages.length, streamingText, pendingApproval]);
 
   useEffect(() => {
-    let unlistenDelta: (() => void) | undefined;
-    let unlistenDone: (() => void) | undefined;
-    let unlistenErr: (() => void) | undefined;
-    let unlistenApproval: (() => void) | undefined;
-    let unlistenStats: (() => void) | undefined;
-    let unlistenTool: (() => void) | undefined;
-    let unlistenProviders: (() => void) | undefined;
+    let cancelled = false;
+    const unlisteners: Array<() => void> = [];
+    const track = (promise: Promise<() => void>) => {
+      void promise
+        .then((u) => {
+          if (cancelled) u();
+          else unlisteners.push(u);
+        })
+        .catch(() => {
+          /* ignore non-Tauri runtime */
+        });
+    };
 
-    void (async () => {
-      try {
-        unlistenProviders = await listenHp("assistant.providersChanged", () => {
-          void loadProviders();
-        });
-        unlistenDelta = await listenHp<{ session_id: string; delta: string }>(
-          "assistant.delta",
-          (ev) => {
-            if (ev.payload.session_id !== activeSessionId) return;
-            setStreamingText((prev) => prev + ev.payload.delta);
-          },
-        );
-        unlistenTool = await listenHp<{ session_id: string }>("assistant.toolResult", (ev) => {
-          if (ev.payload.session_id !== activeSessionId) return;
-          setStreamingText("");
-          void loadSessionDetail(activeSessionId);
-        });
-        unlistenStats = await listenHp<{
-          session_id: string;
-          tokens: number;
-          trigger_tokens: number;
-        }>("assistant.contextStats", (ev) => {
-          if (ev.payload.session_id !== activeSessionId) return;
+    const flushStream = () => {
+      streamRafRef.current = null;
+      setStreamingText(streamBufRef.current);
+    };
+    const resetStreamBuf = () => {
+      streamBufRef.current = "";
+      if (streamRafRef.current !== null) {
+        window.cancelAnimationFrame(streamRafRef.current);
+        streamRafRef.current = null;
+      }
+      setStreamingText("");
+    };
+
+    track(
+      listenHp("assistant.providersChanged", () => {
+        void loadProviders();
+      }),
+    );
+    track(
+      listenHp<{ session_id: string; delta: string }>("assistant.delta", (ev) => {
+        if (ev.payload.session_id !== activeSessionIdRef.current) return;
+        streamBufRef.current += ev.payload.delta;
+        if (streamRafRef.current === null) {
+          streamRafRef.current = window.requestAnimationFrame(flushStream);
+        }
+      }),
+    );
+    track(
+      listenHp<{ session_id: string }>("assistant.toolResult", (ev) => {
+        const sid = activeSessionIdRef.current;
+        if (ev.payload.session_id !== sid) return;
+        resetStreamBuf();
+        void loadSessionDetail(sid);
+      }),
+    );
+    track(
+      listenHp<{ session_id: string; tokens: number; trigger_tokens: number }>(
+        "assistant.contextStats",
+        (ev) => {
+          if (ev.payload.session_id !== activeSessionIdRef.current) return;
           setContextTokens(ev.payload.tokens);
           setTriggerTokens(ev.payload.trigger_tokens);
-        });
-        unlistenApproval = await listenHp<PendingApprovalEvent>(
-          "assistant.approvalRequired",
-          (ev) => {
-            if (ev.payload.session_id !== activeSessionId) return;
-            setPendingApproval(ev.payload);
-            if (soundRef.current) playAssistantChime("approval");
-          },
-        );
-        unlistenDone = await listenHp<{ session_id: string }>("assistant.done", (ev) => {
-          if (ev.payload.session_id !== activeSessionId) return;
-          setStreaming(false);
-          setStreamingText("");
-          setPendingApproval(null);
-          if (soundRef.current) playAssistantChime("done");
-          void loadSessionDetail(activeSessionId);
-        });
-        unlistenErr = await listenHp<{ session_id: string; error: string }>(
-          "assistant.error",
-          (ev) => {
-            if (ev.payload.session_id !== activeSessionId) return;
-            setStreaming(false);
-            setStreamingText("");
-            setPendingApproval(null);
-            app.status(ev.payload.error, "error");
-          },
-        );
-      } catch {
-        /* ignore non-Tauri runtime */
-      }
-    })();
+        },
+      ),
+    );
+    track(
+      listenHp<PendingApprovalEvent>("assistant.approvalRequired", (ev) => {
+        if (ev.payload.session_id !== activeSessionIdRef.current) return;
+        setPendingApproval(ev.payload);
+        if (soundRef.current) playAssistantChime("approval");
+      }),
+    );
+    track(
+      listenHp<{ session_id: string }>("assistant.done", (ev) => {
+        const sid = activeSessionIdRef.current;
+        if (ev.payload.session_id !== sid) return;
+        setStreaming(false);
+        resetStreamBuf();
+        setPendingApproval(null);
+        if (soundRef.current) playAssistantChime("done");
+        void loadSessionDetail(sid);
+      }),
+    );
+    track(
+      listenHp<{ session_id: string; error: string }>("assistant.error", (ev) => {
+        if (ev.payload.session_id !== activeSessionIdRef.current) return;
+        setStreaming(false);
+        resetStreamBuf();
+        setPendingApproval(null);
+        appRef.current.status(ev.payload.error, "error");
+      }),
+    );
 
     return () => {
-      unlistenDelta?.();
-      unlistenDone?.();
-      unlistenErr?.();
-      unlistenApproval?.();
-      unlistenStats?.();
-      unlistenTool?.();
-      unlistenProviders?.();
+      cancelled = true;
+      if (streamRafRef.current !== null) {
+        window.cancelAnimationFrame(streamRafRef.current);
+        streamRafRef.current = null;
+      }
+      for (const u of unlisteners) {
+        u();
+      }
     };
-  }, [activeSessionId, app, loadSessionDetail, loadProviders]);
+  }, [loadSessionDetail, loadProviders]);
 
   const handleDisplayLevelChange = async (next: DisplayLevel) => {
     try {
@@ -449,50 +533,7 @@ export function AiAssistantPanel({ api: panelApi }: { api?: PanelRenderCtx["api"
         )}
 
         {visibleMessages.map((m) => (
-          <div
-            key={m.id}
-            className={`ai-msg ai-msg-${m.role} ${m.is_compacted ? "ai-msg-compacted" : ""}`}
-          >
-            <div className="ai-msg-header">
-              <span>
-                {m.role === "user"
-                  ? t("ai.panel.roleUser")
-                  : m.role === "assistant"
-                    ? t("ai.panel.roleAssistant")
-                    : t("ai.panel.roleTool", { name: m.tool_name ?? "tool" })}
-              </span>
-              {displayLevel !== "concise" && (
-                <span className="ai-msg-meta">
-                  Turn {m.turn_index}
-                  {displayLevel === "detailed" && ` · ~${m.token_estimate} tok`}
-                  {m.is_masked && t("ai.panel.masked")}
-                  {m.is_compacted && t("ai.panel.compacted")}
-                </span>
-              )}
-            </div>
-            <div className="ai-msg-body">
-              {m.role === "tool" ? (
-                <details open={displayLevel === "detailed"}>
-                  <summary>
-                    {m.is_masked
-                      ? m.masked_summary
-                      : t("ai.panel.viewToolOutput", { len: m.content.length })}
-                  </summary>
-                  <pre className="ai-tool-pre">{m.content}</pre>
-                </details>
-              ) : m.role === "assistant" ? (
-                m.content ? (
-                  <MarkdownView text={m.content} />
-                ) : (
-                  <div className="ai-msg-text">
-                    {m.tool_calls_json ? t("ai.panel.callingTool") : ""}
-                  </div>
-                )
-              ) : (
-                <div className="ai-msg-text">{m.content}</div>
-              )}
-            </div>
-          </div>
+          <AssistantMessageItemView key={m.id} m={m} displayLevel={displayLevel} t={t} />
         ))}
 
         {streaming && streamingText && (

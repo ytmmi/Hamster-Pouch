@@ -216,6 +216,19 @@ export function viewportCenterToWorld(
 }
 
 /**
+ * 计算三次贝塞尔连线的保守包围盒（包含端点与水平控制点，并外扩 `margin` 像素）。
+ * 用于 O(1) 排除远离指针或刀痕的连线，避免每帧对全部连线做 16 段采样。
+ */
+export function edgeCurveBoundingBox(a: Point, b: Point, margin = 0): RectBox {
+  const dx = Math.max(24, Math.abs(b.x - a.x) * 0.5);
+  const minX = Math.min(a.x, b.x, a.x + dx, b.x - dx) - margin;
+  const maxX = Math.max(a.x, b.x, a.x + dx, b.x - dx) + margin;
+  const minY = Math.min(a.y, b.y) - margin;
+  const maxY = Math.max(a.y, b.y) + margin;
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
+/**
  * 把画布上的贝塞尔连线采样成折线。
  * 控制点与 `BlueprintCanvas.edgePath` 保持一致（水平外扩 `max(24, |dx|/2)`）。
  */

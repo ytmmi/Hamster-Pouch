@@ -1,6 +1,6 @@
 /** 统计面板顶部 KPI 指标卡与近期动态摘要。 */
 
-import type { JSX } from "react";
+import { memo, type JSX } from "react";
 
 import type { Translate } from "../../i18n";
 import type { StatsOverviewResult } from "../../shared/types";
@@ -11,7 +11,7 @@ export interface StatsOverviewCardsProps {
   t: Translate;
 }
 
-export function StatsOverviewCards({ overview, t }: StatsOverviewCardsProps): JSX.Element {
+export const StatsOverviewCards = memo(function StatsOverviewCards({ overview, t }: StatsOverviewCardsProps): JSX.Element {
   return (
     <div className="stats-overview-section">
       <div className="stats-kpi-grid">
@@ -86,4 +86,4 @@ export function StatsOverviewCards({ overview, t }: StatsOverviewCardsProps): JS
       </div>
     </div>
   );
-}
+});

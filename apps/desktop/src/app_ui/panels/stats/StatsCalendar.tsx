@@ -1,6 +1,6 @@
 /** 统计面板日历系统：月历网格 + 年贡献热力图双模式，支持点击日期下钻。 */
 
-import { useMemo, useState, type JSX } from "react";
+import { memo, useMemo, useState, type JSX } from "react";
 
 import type { Translate } from "../../i18n";
 import type { StatsCalendarDay } from "../../shared/types";
@@ -35,7 +35,7 @@ function dayTooltip(day: StatsCalendarDay | undefined, date: string): string {
   return parts.join(" · ");
 }
 
-export function StatsCalendar({
+export const StatsCalendar = memo(function StatsCalendar({
   days,
   selectedDate,
   onSelectDate,
@@ -243,4 +243,4 @@ export function StatsCalendar({
       </div>
     </div>
   );
-}
+});

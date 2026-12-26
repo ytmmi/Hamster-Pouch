@@ -13,6 +13,7 @@ import { filterAndSortBooks } from "../panels/bookpreview/bookPreviewFilter.ts";
 import { filterAndSortMangaItems } from "../panels/mangapreview/mangaPreviewHelpers.ts";
 import { sortPrograms } from "../panels/programpreview/programView.ts";
 import { convertBookPages } from "../panels/bookreader/zhConvert.ts";
+import { edgeCurveBoundingBox, pointInRect, sampleEdgeCurve } from "../panels/blueprintGeometry.ts";
 
 test("createUrlResolver evicts least-recently-used entries when exceeding maxEntries", async () => {
   let calls = 0;
@@ -194,4 +195,33 @@ test("convertBookPages caches converted pages via WeakMap and separates s2t/t2s"
   const t2s = convertBookPages([p1], "t2s");
   assert.notEqual(t2s[0], firstS2t[0]);
   assert.equal(convertBookPages([p1], "t2s")[0], t2s[0]);
+});
+
+test("blueprintGeometry.edgeCurveBoundingBox strictly contains all sampled curve points", () => {
+  const cases = [
+    [
+      { x: 0, y: 0 },
+      { x: 200, y: 120 },
+    ],
+    [
+      { x: 400, y: 300 },
+      { x: 100, y: 50 },
+    ],
+    [
+      { x: 10, y: 10 },
+      { x: 12, y: 200 },
+    ],
+  ] as const;
+
+  for (const [a, b] of cases) {
+    const box = edgeCurveBoundingBox(a, b, 0);
+    const samples = sampleEdgeCurve(a, b, 24);
+    for (const pt of samples) {
+      assert.equal(
+        pointInRect(pt, box),
+        true,
+        `sample (${pt.x}, ${pt.y}) outside box ${JSON.stringify(box)}`,
+      );
+    }
+  }
 });

@@ -212,11 +212,11 @@ fn check_repo_id(open_id: &str, repo_id: &str) -> HpResult<()> {
 /// 顺序：先仓库库后全局库。仓库库持有更多未落盘的索引写入，先关它能让 WAL
 /// checkpoint 尽早发生；全局库最后关，是因为其它收尾步骤可能还要读它。
 pub(crate) fn close_all_databases(state: &AppState) {
-    if let Ok(mut guard) = state.repo.lock() {
-        if let Some(open) = guard.take() {
-            open.read_pool.shrink_all();
-            open.db.shrink_memory();
-        }
+    if let Ok(mut guard) = state.repo.lock()
+        && let Some(open) = guard.take()
+    {
+        open.read_pool.shrink_all();
+        open.db.shrink_memory();
     }
     if let Ok(mut guard) = state.global_db.lock() {
         *guard = None;

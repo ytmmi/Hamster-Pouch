@@ -17,6 +17,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type DragEvent,
@@ -93,6 +94,8 @@ interface MenuState {
 
 export function TagTablePanel(): JSX.Element {
   const app = useApp();
+  const appRef = useRef(app);
+  appRef.current = app;
   const [roots, setRoots] = useState<TagTreeNode[]>([]);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [keyword, setKeyword] = useState("");
@@ -120,16 +123,20 @@ export function TagTablePanel(): JSX.Element {
   useDismissableLayer({ active: menu !== null, onDismiss: () => setMenu(null) });
 
   const load = useCallback(async () => {
-    if (!app.repoId) {
+    const repoId = appRef.current.repoId;
+    if (!repoId) {
       setRoots([]);
       return;
     }
     try {
-      setRoots(await api.tagTree(app.repoId));
+      setRoots(await api.tagTree(repoId));
     } catch (e) {
-      app.status(app.t("tagtable.loadFailed", { err: errorTextOf(app.t, e) }), "error");
+      appRef.current.status(
+        appRef.current.t("tagtable.loadFailed", { err: errorTextOf(appRef.current.t, e) }),
+        "error",
+      );
     }
-  }, [app]);
+  }, [app.repoId]);
 
   useEffect(() => {
     void load();
@@ -305,14 +312,17 @@ export function TagTablePanel(): JSX.Element {
     </div>
   );
 
-  const kw = keyword.trim().toLowerCase();
-  let shown = roots;
-  if (kw) {
-    shown = filterTree(shown, (n) => n.name.toLowerCase().includes(kw));
-  }
-  if (crossOnly) {
-    shown = filterTree(shown, (n) => n.is_cross);
-  }
+  const shown = useMemo(() => {
+    const kw = keyword.trim().toLowerCase();
+    let list = roots;
+    if (kw) {
+      list = filterTree(list, (n) => n.name.toLowerCase().includes(kw));
+    }
+    if (crossOnly) {
+      list = filterTree(list, (n) => n.is_cross);
+    }
+    return list;
+  }, [roots, keyword, crossOnly]);
 
   const renderNodes = (nodes: TagTreeNode[], depth: number, parentKey: string) =>
     nodes.map((node) => {

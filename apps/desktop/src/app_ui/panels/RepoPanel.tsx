@@ -8,7 +8,7 @@
  * `repoDisplay.ts`（纯函数，门禁按行为断言）。
  */
 
-import { useCallback, useEffect, useState, type JSX } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 
 import * as api from "../shared/api";
 import { errorTextOf } from "../shared/api/response";
@@ -20,6 +20,8 @@ import type { RepoListItem } from "../shared/types";
 
 export function RepoPanel(): JSX.Element {
   const app = useApp();
+  const appRef = useRef(app);
+  appRef.current = app;
   const { t } = app;
   const [openCreate, setOpenCreate] = useState(false);
   const [openSwitch, setOpenSwitch] = useState(false);
@@ -42,9 +44,12 @@ export function RepoPanel(): JSX.Element {
     try {
       setRepos(await api.repoList());
     } catch (e) {
-      app.status(t("repo.listFailed", { err: errorTextOf(app.t, e) }), "error");
+      appRef.current.status(
+        appRef.current.t("repo.listFailed", { err: errorTextOf(appRef.current.t, e) }),
+        "error",
+      );
     }
-  }, [app]);
+  }, []);
 
   useEffect(() => {
     void load();

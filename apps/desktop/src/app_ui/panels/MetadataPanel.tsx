@@ -27,7 +27,7 @@
  * 「原始 JSON」——底账不丢信息，但不再用两堵 220px 的 JSON 墙把面板撑满。
  */
 
-import { Fragment, useEffect, useMemo, useState, type JSX } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import {
   resolveDateFormat,
@@ -52,6 +52,7 @@ import {
   formatSampleRate,
 } from "../shared/format";
 import { useHostSettingValue } from "../shared/settingValue";
+import { usePanelForeground } from "../shared/panelForeground";
 import type { FileMetadataResult } from "../shared/types";
 import {
   buildExifRows,
@@ -112,8 +113,19 @@ function MetaDetailSection({
   rawJson: string | null;
   t: Translate;
 }): JSX.Element {
+  const sectionRef = useRef<HTMLElement>(null);
+  const [rawOpen, setRawOpen] = useState(false);
+
+  useEffect(() => {
+    const details = sectionRef.current?.querySelector("details");
+    if (!details) return;
+    const onToggle = () => setRawOpen(details.open);
+    details.addEventListener("toggle", onToggle);
+    return () => details.removeEventListener("toggle", onToggle);
+  }, []);
+
   return (
-    <section className="meta-section">
+    <section ref={sectionRef} className="meta-section">
       <div className="section-title">{title}</div>
       {rows.length > 0 ? (
         <MetaRows rows={rows} />
@@ -122,7 +134,7 @@ function MetaDetailSection({
       )}
       <details className="meta-raw">
         <summary>{t("metadata.rawJson")}</summary>
-        <pre className="json-block">{pretty(rawJson)}</pre>
+        <pre className="json-block">{rawOpen ? pretty(rawJson) : ""}</pre>
       </details>
     </section>
   );
@@ -135,6 +147,9 @@ export interface MetadataPanelProps {
 
 export function MetadataPanel({ api: panelApi }: MetadataPanelProps = {}): JSX.Element {
   const app = useApp();
+  const appRef = useRef(app);
+  appRef.current = app;
+  const foreground = usePanelForeground(panelApi);
   const [meta, setMeta] = useState<FileMetadataResult | null>(null);
   const [probed, setProbed] = useState<ProbedFacts>(NO_FACTS);
 
@@ -144,45 +159,62 @@ export function MetadataPanel({ api: panelApi }: MetadataPanelProps = {}): JSX.E
     useHostSettingValue(SETTING_KEYS.dateShowTime, panelApi),
   );
 
+  const selectedFileId = app.selectedFile?.id ?? null;
+
   useEffect(() => {
+    if (!foreground) return;
     let cancelled = false;
-    const file = app.selectedFile;
-    if (!app.repoId || !file) {
+    const repoId = app.repoId;
+    if (!repoId || !selectedFileId) {
       setMeta(null);
       return;
     }
     void (async () => {
       try {
-        const result = await api.fileMetadata({ repoId: app.repoId!, fileId: file.id });
+        const result = await api.fileMetadata({ repoId, fileId: selectedFileId });
         if (!cancelled) setMeta(result);
       } catch (e) {
         if (!cancelled) {
           setMeta(null);
-          app.status(app.t("metadata.readFailed", { err: errorTextOf(app.t, e) }), "error");
+          appRef.current.status(
+            appRef.current.t("metadata.readFailed", { err: errorTextOf(appRef.current.t, e) }),
+            "error",
+          );
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [app, app.repoId, app.selectedFile, app.refreshKey]);
+  }, [app.repoId, selectedFileId, app.refreshKey, foreground]);
+
+  const mediaFacts = useMemo(() => parseMediaInfo(meta?.media_info_json), [meta]);
+  const exifFacts = useMemo(() => parseExifSummary(meta?.exif_json), [meta]);
 
   /**
    * 索引里取不到的那几项，前端按需探一次：图像解码取像素、视频容器取时长与像素、音频读时长。
-   *
-   * 视频**必须**有这条兜底：`media_info_json` 只在扫描时 ffprobe 可用才写入，早于该状态的
-   * 索引行永远是空的（库内实测存在这种行）。DOM 只给得出**尺寸与时长**；编码 / 码率 / 帧率
-   * 只有 ffprobe 缓存能给，拿不到就如实显示 `—`。
-   *
-   * 三者都**只对当前选中文件**做一次，且用令牌丢弃过期结果（快速切换不串数据）；
-   * 清理时解绑回调并释放媒体元素（音频/视频必须 `load()` 复位才会放开文件）。
+   * 已有索引缓存（image width/height、video width/height/durationMs、audio durationMs）时直接跳过前端探测。
    */
   useEffect(() => {
     setProbed(NO_FACTS);
+    if (!foreground) return;
     const repoId = app.repoId;
-    const file = app.selectedFile;
+    const file = appRef.current.selectedFile;
     const type = file?.media_type;
     if (!repoId || !file || (type !== "image" && type !== "video" && type !== "audio")) return;
+
+    // 已有完整缓存时跳过昂贵的前端解码/探测元素创建
+    if (type === "image" && file.width && file.height) {
+      setProbed({ width: file.width, height: file.height, durationMs: null });
+      return;
+    }
+    if (type === "video" && mediaFacts?.width && mediaFacts?.height && mediaFacts?.durationMs) {
+      return;
+    }
+    if (type === "audio" && mediaFacts?.durationMs) {
+      return;
+    }
+
     let cancelled = false;
     let release: (() => void) | undefined;
     void (async () => {
@@ -245,10 +277,7 @@ export function MetadataPanel({ api: panelApi }: MetadataPanelProps = {}): JSX.E
       cancelled = true;
       release?.();
     };
-  }, [app.repoId, app.selectedFile, app.refreshKey]);
-
-  const mediaFacts = useMemo(() => parseMediaInfo(meta?.media_info_json), [meta]);
-  const exifFacts = useMemo(() => parseExifSummary(meta?.exif_json), [meta]);
+  }, [app.repoId, selectedFileId, app.refreshKey, foreground, mediaFacts?.width, mediaFacts?.height, mediaFacts?.durationMs]);
 
   const rows = useMemo<MetaRow[]>(() => {
     if (!meta) return [];

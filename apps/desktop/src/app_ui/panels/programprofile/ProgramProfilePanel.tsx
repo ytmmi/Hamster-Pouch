@@ -44,6 +44,7 @@ import {
 } from "../../shared/api";
 import { ContextMenu } from "../../menu/ContextMenu";
 import { useDismissableLayer } from "../../menu/useDismissableLayer";
+import { usePanelForeground } from "../../shared/panelForeground";
 import { usePanelSettingValue, usePanelSwitch } from "../../shared/settingValue";
 import { ProgramTagBlock } from "./ProgramTagBlock";
 import { ProgramHero } from "./ProgramHero";
@@ -65,6 +66,7 @@ export function programMarkChoices(): string[] {
 
 export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JSX.Element {
   const app = useApp();
+  const foreground = usePanelForeground(api);
   const { t } = app;
   const repoId = app.repoId;
   const settingStyle = usePanelSettingValue(PROGRAM_PROFILE_PANEL_ID, PROGRAM_STYLE_SETTING_KEY, api);
@@ -149,8 +151,9 @@ export function ProgramProfilePanel({ api }: { api: PanelRenderCtx["api"] }): JS
   }, [repoId, fileId]);
 
   useEffect(() => {
+    if (!foreground) return;
     void reload();
-  }, [reload, app.refreshKey]);
+  }, [foreground, reload, app.refreshKey]);
 
   // 进程退出时刷新当前程序统计快照
   useEffect(() => {

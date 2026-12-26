@@ -48,7 +48,9 @@ import { BlueprintMinimap } from "./BlueprintMinimap";
 import { BlueprintHelpView } from "./BlueprintHelpView";
 import { NODE_CARD } from "./blueprintSlots";
 import {
+  edgeCurveBoundingBox,
   nearestWithin,
+  pointInRect,
   pointToPolylineDistance,
   pointToRectDistance,
   resolveEdgeAnchor,
@@ -171,6 +173,10 @@ export function BlueprintCanvas({
   /** 渲染出来的画布可见区域尺寸（小地图据此画视口指示框）。 */
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const viewportSizeRef = useRef(viewportSize);
+  const canvasRectRef = useRef<{ left: number; top: number } | null>(null);
+  const [dragOffset, setDragOffset] = useState<{ key: string; dx: number; dy: number } | null>(null);
+  const dragOffsetRef = useRef<{ key: string; dx: number; dy: number } | null>(null);
+  const dragRafRef = useRef<number | null>(null);
   const [tempEdge, setTempEdge] = useState<{
     fromKey: string;
     fromPort: string;
@@ -209,14 +215,16 @@ export function BlueprintCanvas({
   /** 最近一次节点拖拽计算出的文档（拖拽结束用于持久化位置）。 */
   const lastDragDoc = useRef<BlueprintGraph | null>(null);
   const dragRef = useRef<
-    | { kind: "node"; key: string; offX: number; offY: number }
+    | { kind: "node"; key: string; offX: number; offY: number; origX: number; origY: number }
     | { kind: "pan"; startX: number; startY: number; viewX: number; viewY: number }
     | { kind: "blade" }
     | null
   >(null);
 
   const toLocal = useCallback((clientX: number, clientY: number) => {
-    const rect = canvasRef.current!.getBoundingClientRect();
+    const cached = canvasRectRef.current;
+    const rect = cached ?? canvasRef.current!.getBoundingClientRect();
+    if (!cached) canvasRectRef.current = { left: rect.left, top: rect.top };
     return { x: clientX - rect.left, y: clientY - rect.top };
   }, []);
 
@@ -259,18 +267,24 @@ export function BlueprintCanvas({
     ): { x: number; y: number } | undefined => {
       const node = byKey.get(key);
       const id = portId ? portDomId(key, side, portId) : "";
-      return (
-        resolveEdgeAnchor({
-          measured: id ? portMap.current.get(id) : undefined,
-          card: cardMap.current.get(key),
-          offset: id ? portOffsets.current.get(id) : undefined,
-          world: node?.position,
-          side,
-          view,
-        }) ?? undefined
-      );
+      const base = resolveEdgeAnchor({
+        measured: id ? portMap.current.get(id) : undefined,
+        card: cardMap.current.get(key),
+        offset: id ? portOffsets.current.get(id) : undefined,
+        world: node?.position,
+        side,
+        view,
+      });
+      if (!base) return undefined;
+      if (dragOffset && dragOffset.key === key) {
+        return {
+          x: base.x + dragOffset.dx * view.zoom,
+          y: base.y + dragOffset.dy * view.zoom,
+        };
+      }
+      return base;
     },
-    [byKey, view],
+    [byKey, view, dragOffset],
   );
 
   /**
@@ -404,12 +418,20 @@ export function BlueprintCanvas({
       return;
     }
     const obs = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect();
+      canvasRectRef.current = { left: r.left, top: r.top };
       measurePorts();
       syncViewportSize();
       reportViewCenter();
     });
     obs.observe(el);
-    return () => obs.disconnect();
+    return () => {
+      obs.disconnect();
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+    };
   }, [measurePorts, syncViewportSize, reportViewCenter]);
 
   /**
@@ -453,6 +475,10 @@ export function BlueprintCanvas({
         if (!a || !b) {
           return;
         }
+        const bbox = edgeCurveBoundingBox(a, b, BLADE_HIT_TOLERANCE);
+        if (!segmentHitsRect(from, to, bbox)) {
+          return;
+        }
         if (segmentHitsPolyline(from, to, sampleEdgeCurve(a, b), BLADE_HIT_TOLERANCE)) {
           edges.push(index);
         }
@@ -493,6 +519,10 @@ export function BlueprintCanvas({
         const a = portPointFor(edge, "out");
         const b = portPointFor(edge, "in");
         if (!a || !b) {
+          continue;
+        }
+        const bbox = edgeCurveBoundingBox(a, b, EDGE_HIT_TOLERANCE);
+        if (!pointInRect(p, bbox)) {
           continue;
         }
         const distance = pointToPolylineDistance(p, sampleEdgeCurve(a, b));
@@ -568,6 +598,10 @@ export function BlueprintCanvas({
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     // 确保画布获得焦点，Delete/Backspace 键可删除选中节点/边。
     canvasRef.current?.focus();
+    if (canvasRef.current) {
+      const r = canvasRef.current.getBoundingClientRect();
+      canvasRectRef.current = { left: r.left, top: r.top };
+    }
     const target = e.target as HTMLElement;
     const local = toLocal(e.clientX, e.clientY);
     const nodeKey = target.closest("[data-node]")?.getAttribute("data-node");
@@ -622,6 +656,8 @@ export function BlueprintCanvas({
         key: node.key,
         offX: wp.x - pos.x,
         offY: wp.y - pos.y,
+        origX: pos.x,
+        origY: pos.y,
       };
       onSelect(node.key);
       setSelectedEdge(null);
@@ -666,18 +702,15 @@ export function BlueprintCanvas({
     }
     if (drag.kind === "node") {
       const wp = toWorld(local);
-      const next = {
-        x: Math.round(wp.x - drag.offX),
-        y: Math.round(wp.y - drag.offY),
-      };
-      const nextDoc: BlueprintGraph = {
-        ...doc,
-        nodes: doc.nodes.map((n) =>
-          n.key === drag.key ? { ...n, position: next } : n,
-        ),
-      };
-      lastDragDoc.current = nextDoc;
-      onChange(nextDoc);
+      const dx = Math.round(wp.x - drag.offX) - drag.origX;
+      const dy = Math.round(wp.y - drag.offY) - drag.origY;
+      dragOffsetRef.current = { key: drag.key, dx, dy };
+      if (dragRafRef.current === null) {
+        dragRafRef.current = window.requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          setDragOffset(dragOffsetRef.current);
+        });
+      }
     } else if (drag.kind === "pan") {
       setView({
         ...view,
@@ -742,13 +775,30 @@ export function BlueprintCanvas({
       }
       return;
     }
-    // 节点拖拽结束：位置已变更，持久化（保存文档，用户无需手动保存）。
+    // 节点拖拽结束：一次性提交瞬态位移到文档并持久化（避免拖拽过程中高频重算与序列化）。
     const drag = dragRef.current;
     if (drag?.kind === "node") {
-      const settled = lastDragDoc.current;
-      lastDragDoc.current = null;
-      if (settled && onPersist) {
-        onPersist(settled);
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      const delta = dragOffsetRef.current;
+      dragOffsetRef.current = null;
+      setDragOffset(null);
+      if (delta && delta.key === drag.key && (delta.dx !== 0 || delta.dy !== 0)) {
+        const nextDoc: BlueprintGraph = {
+          ...doc,
+          nodes: doc.nodes.map((n) =>
+            n.key === drag.key
+              ? { ...n, position: { x: drag.origX + delta.dx, y: drag.origY + delta.dy } }
+              : n,
+          ),
+        };
+        lastDragDoc.current = null;
+        onChange(nextDoc);
+        onPersist?.(nextDoc);
+      } else {
+        lastDragDoc.current = null;
       }
     }
     dragRef.current = null;
@@ -838,7 +888,11 @@ export function BlueprintCanvas({
         }}
       >
         {visibleNodes.map((node) => {
-          const pos = nodePos(node);
+          const basePos = nodePos(node);
+          const pos =
+            dragOffset && dragOffset.key === node.key
+              ? { x: basePos.x + dragOffset.dx, y: basePos.y + dragOffset.dy }
+              : basePos;
           const ins = nodePorts(node).filter((p) => p.side === "in");
           const outs = nodePorts(node).filter((p) => p.side === "out");
           const isUnlinked = unlinked?.has(node.key) ?? false;

@@ -15,6 +15,8 @@ import type { PluginLoadedPayload } from "../shared/types/events";
 
 export function PluginPanel(): JSX.Element {
   const app = useApp();
+  const appRef = useRef(app);
+  appRef.current = app;
   const [plugins, setPlugins] = useState<PluginItem[]>([]);
   const [states, setStates] = useState<Record<string, PluginStateItem | null>>({});
   const [taglib, setTaglib] = useState<api.TagLibStatus | null>(null);
@@ -25,8 +27,8 @@ export function PluginPanel(): JSX.Element {
     try {
       const list = await api.pluginList();
       setPlugins(list);
-      if (app.repoId) {
-        const repoId = app.repoId;
+      const repoId = appRef.current.repoId;
+      if (repoId) {
         const entries = await Promise.all(
           list.map(async (p) => [p.id, await api.pluginState(repoId, p.id)] as const),
         );
@@ -35,45 +37,36 @@ export function PluginPanel(): JSX.Element {
         setStates({});
       }
       // 词库装配状态：让「装了几个扩展、共多少个 tag、合并了多少重复」在界面可见。
-      // 扩展是纯数据包、不贡献面板，若不在这里显示，装了之后界面上毫无迹象。
       setTaglib(await api.taglibStatus());
     } catch (e) {
-      app.status(errorTextOf(app.t, e), "error");
+      appRef.current.status(errorTextOf(appRef.current.t, e), "error");
     }
-  }, [app]);
+  }, [app.repoId]);
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [app.repoId, app.refreshKey]);
+  }, [load, app.refreshKey]);
 
   /**
    * `plugin.loaded`（契约 §4，2026-09 补发射点）：**任何**窗口加载完插件后刷新本列表
-   * 与启用状态。刻意**不弹状态条**——本面板自己的「加载」按钮已经提示过，
-   * 再加一条只会变成噪音；事件的实质消费者就是这次刷新。
+   * 与启用状态。用 `cancelled` 标记防止卸载后竞态泄漏监听器。
    */
-  const unlistenRef = useRef<Array<() => void>>([]);
   useEffect(() => {
-    void (async () => {
-      try {
-        unlistenRef.current.push(
-          await listenHp<PluginLoadedPayload>("plugin.loaded", () => {
-            void load();
-          }),
-        );
-      } catch {
+    let cancelled = false;
+    let dispose: (() => void) | undefined;
+    void listenHp<PluginLoadedPayload>("plugin.loaded", () => {
+      void load();
+    })
+      .then((unlisten) => {
+        if (cancelled) unlisten();
+        else dispose = unlisten;
+      })
+      .catch(() => {
         /* 非 Tauri 运行时忽略 */
-      }
-    })();
+      });
     return () => {
-      for (const off of unlistenRef.current) {
-        try {
-          off();
-        } catch {
-          /* ignore */
-        }
-      }
-      unlistenRef.current = [];
+      cancelled = true;
+      dispose?.();
     };
   }, [load]);
 
